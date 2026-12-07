@@ -95,6 +95,16 @@ fun DetailHeader(
     onSubtitleClick: (() -> Unit)? = null,
     onSendToPc: (() -> Unit)? = null
 ) {
+    val hasCover = coverUrl.isNotBlank()
+    // 头部背景永远是深色封面图，浅色主题下用 onSurface 会对比度不足，因此有封面时统一白色系
+    val titleColor = if (hasCover) Color.White else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (hasCover) Color.White.copy(alpha = 0.82f)
+    else MaterialTheme.colorScheme.onSurfaceVariant
+    val metaColor = if (hasCover) Color.White.copy(alpha = 0.62f)
+    else LocalYunExtra.current.textFaint
+    val descColor = if (hasCover) Color.White.copy(alpha = 0.78f)
+    else MaterialTheme.colorScheme.onSurfaceVariant
+
     Box(modifier = modifier.fillMaxWidth()) {
         // 背景
         if (coverUrl.isNotBlank()) {
@@ -113,8 +123,9 @@ fun DetailHeader(
                     .height(230.dp)
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.35f),
-                            0.6f to Color.Black.copy(alpha = 0.55f),
+                            0f to Color.Black.copy(alpha = 0.45f),
+                            0.55f to Color.Black.copy(alpha = 0.62f),
+                            0.8f to Color.Black.copy(alpha = 0.35f),
                             1f to (if (LocalYunExtra.current.isDark) Color(0xFF0B0B0C) else Color(0xFFF8F9FA))
                         )
                     )
@@ -137,7 +148,7 @@ fun DetailHeader(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = titleColor,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -146,7 +157,7 @@ fun DetailHeader(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = subtitleColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (onSubtitleClick != null) {
@@ -158,7 +169,7 @@ fun DetailHeader(
                         Text(
                             text = metaLine,
                             style = MaterialTheme.typography.labelSmall,
-                            color = LocalYunExtra.current.textFaint,
+                            color = metaColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -171,7 +182,7 @@ fun DetailHeader(
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = descColor,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )

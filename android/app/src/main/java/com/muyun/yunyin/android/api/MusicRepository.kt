@@ -122,7 +122,7 @@ class MusicRepository(
 
     suspend fun searchArtists(keyword: String, page: Int = 1, num: Int = 20): Result<List<Artist>> = call {
         val data = service.search(keyword, SearchType.SINGER.apiValue, page, num).unwrap()
-        val explicit = data.pathArray("body.item_singer")
+        val explicit = (data.pathArray("body.item_singer") ?: data.pathArray("body.singer"))
             ?.mapNotNull { (it as? JsonObject)?.toArtistOrNull() }
             .orEmpty()
         explicit.ifEmpty { data.collectArtists() }
@@ -247,40 +247,77 @@ class MusicRepository(
     // 歌单 / 专辑 / 歌手 / 榜单
     // ------------------------------------------------------------------
 
+    /**
+     * 后端 `num` 上限为 100（>100 直接 422），长歌单/长榜单需要翻页拉全。
+     */
+    private suspend fun collectPagedSongs(
+        pageSize: Int = 100,
+        maxPages: Int = 10,
+        fetchPage: suspend (page: Int) -> Pair<List<Song>, Int?>
+    ): List<Song> {
+        val out = LinkedHashMap<String, Song>()
+        for (page in 1..maxPages) {
+            val (songs, total) = try {
+                fetchPage(page)
+            } catch (e: Exception) {
+                if (page == 1) throw e
+                break
+            }
+            songs.forEach { out.putIfAbsent(it.mid, it) }
+            if (songs.size < pageSize) break
+            if (total != null && total > 0 && out.size >= total) break
+        }
+        return out.values.toList()
+    }
+
     suspend fun playlistPage(id: Long): Result<SongListPage> = call {
-        val data = service.songlist(id).unwrap()
-        val songs = data.songsFrom("songlist", "songList", "list", "songs", "tracks", "body.songlist")
-        if (songs.isEmpty() && data.findString("title", "name", "dissname") == null) {
+        val first = service.songlist(id, 1, 100).unwrap()
+        val songs = collectPagedSongs { page ->
+            val data = if (page == 1) first else service.songlist(id, page, 100).unwrap()
+            data.songsFrom("songlist", "songList", "list", "songs", "tracks", "body.songlist") to
+                data.longAt("total_song_num", "dirinfo.songnum", "songnum")?.toInt()
+        }
+        if (songs.isEmpty() && first.findString("title", "name", "dissname") == null) {
             throw ApiException("歌单不存在或为空")
         }
         SongListPage(
-            title = data.strAt(
+            title = first.strAt(
                 "dirinfo.title", "dissname", "dirinfo.dissname", "name", "title", "songlistname"
-            ) ?: data.findString("dissname", "title", "name") ?: "歌单 $id",
+            ) ?: first.findString("dissname", "title", "name") ?: "歌单 $id",
             coverUrl = normalizeCover(
-                data.strAt(
+                first.strAt(
                     "dirinfo.picurl", "dirinfo.picUrl", "picurl", "cover", "dirinfo.cover", "logo"
-                ) ?: data.findString("picurl", "cover", "logo") ?: ""
+                ) ?: first.findString("picurl", "cover", "logo") ?: ""
             ),
-            desc = data.strAt("dirinfo.desc", "desc", "description", "introduction")
-                ?: data.findString("desc", "introduction") ?: "",
-            creator = data.strAt("dirinfo.nickname", "dirinfo.creator.name", "creator.name", "nickname")
-                ?: data.findString("nickname") ?: "",
-            playCount = data.longAt("dirinfo.visitnum", "dirinfo.play_count", "visitnum", "playCount") ?: 0L,
+            desc = first.strAt("dirinfo.desc", "desc", "description", "introduction")
+                ?: first.findString("desc", "introduction") ?: "",
+            creator = first.strAt(
+                "dirinfo.host_nick", "dirinfo.nickname", "dirinfo.creator.name",
+                "creator.name", "nickname", "host_nick"
+            ) ?: first.findString("host_nick", "nickname") ?: "",
+            playCount = first.longAt(
+                "dirinfo.listennum", "dirinfo.visitnum", "dirinfo.play_count",
+                "listennum", "visitnum", "playCount"
+            ) ?: 0L,
             songs = songs
         )
     }
 
     suspend fun albumPage(mid: String): Result<AlbumPage> = call {
         val meta = service.album(mid).unwrap()
-        val songsData = runCatching { service.albumSongs(mid).unwrap() }.getOrNull()
-        val songs = (songsData?.songsFrom("songlist", "songList", "list", "songs", "tracks") ?: emptyList())
-            .ifEmpty { meta.collectSongs() }
+        val songs = collectPagedSongs { page ->
+            val data = service.albumSongs(mid, page, 100).unwrap()
+            data.songsFrom("songlist", "songList", "list", "songs", "tracks") to
+                data.longAt("totalNum", "total_song_num")?.toInt()
+        }.ifEmpty { meta.collectSongs() }
 
         val basic = meta.pathObject("basicInfo")
             ?: meta.pathObject("album")
             ?: meta.walk().filterIsInstance<JsonObject>()
                 .firstOrNull { it.prim("albumMid") != null || it.prim("albumName") != null }
+
+        val singerObj = (meta.valueAt("singer.singerList") as? JsonArray)?.firstOrNull() as? JsonObject
+        val companyObj = meta.pathObject("company")
 
         val album = Album(
             mid = mid,
@@ -293,16 +330,18 @@ class MusicRepository(
                     ?: meta.strAt("albumPic", "album.pic", "pic")
                     ?: songs.firstOrNull()?.coverUrl().orEmpty()
             ),
-            singerName = (basic?.objList("singer", "singers")?.firstOrNull()
-                ?.str("name", "title"))
-                ?: meta.strAt("singerName", "singername") ?: songs.firstOrNull()?.artistText ?: "",
-            singerMid = (basic?.objList("singer", "singers")?.firstOrNull()
-                ?.str("mid", "singerMid"))
+            singerName = singerObj?.str("name", "singerName")
+                ?: (basic?.objList("singer", "singers")?.firstOrNull()?.str("name", "title"))
+                ?: meta.strAt("singerName", "singername")
+                ?: songs.firstOrNull()?.artistText ?: "",
+            singerMid = singerObj?.str("mid", "singerMid")
+                ?: (basic?.objList("singer", "singers")?.firstOrNull()?.str("mid", "singerMid"))
                 ?: meta.strAt("singerMid", "singer.mid") ?: "",
             publishDate = (basic?.str("publishDate", "publish_date", "pubtime")
                 ?: meta.strAt("publishDate", "pubtime")) ?: "",
-            company = (basic?.str("company", "companyName")
-                ?: meta.strAt("company")) ?: "",
+            company = companyObj?.str("name")
+                ?: basic?.str("company", "companyName")
+                ?: meta.strAt("company") ?: "",
             desc = (basic?.str("desc", "description", "introduction")
                 ?: meta.strAt("desc", "introduction")) ?: "",
             trackCount = songs.size
@@ -320,24 +359,31 @@ class MusicRepository(
         val albums = (albumsData?.collectAlbums() ?: emptyList())
             .ifEmpty { meta.collectAlbums() }
 
-        val info = meta.pathObject("singer_info")
+        val info = meta.pathObject("Info.Singer")
+            ?: meta.pathObject("singer_info")
             ?: meta.pathObject("singerInfo")
             ?: meta.pathObject("singer")
             ?: meta.walk().filterIsInstance<JsonObject>()
-                .firstOrNull { it.prim("singerMid") != null || it.prim("singerName") != null }
+                .firstOrNull { it.prim("SingerMid") != null || it.prim("singerMid") != null }
+
+        val baseInfo = meta.pathObject("Info.BaseInfo")
+        val fansCount = (meta.valueAt("Info.FansNum.Num") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+            ?: info?.long("fans", "fansCount") ?: 0L
 
         val artist = Artist(
             mid = mid,
-            name = info?.str("singerName", "singer_name", "name", "title")
-                ?: meta.strAt("singerName", "name") ?: songs.firstOrNull()?.singerNames?.firstOrNull() ?: "未知歌手",
+            name = info?.str("SingerName", "Name", "singerName", "singer_name", "name", "title")
+                ?: baseInfo?.str("Name")
+                ?: songs.firstOrNull()?.singerNames?.firstOrNull() ?: "未知歌手",
             picUrl = normalizeCover(
-                info?.str("singerPic", "pic", "picUrl", "avatar")
+                info?.str("SingerPic", "singerPic", "pic", "picUrl")
+                    ?: baseInfo?.str("Avatar", "BigAvatar")
                     ?: meta.strAt("singerPic", "pic") ?: ""
             ),
-            fansCount = info?.long("fans", "fansCount") ?: 0L,
+            fansCount = fansCount,
             songCount = songs.size,
             albumCount = albums.size,
-            desc = info?.str("desc", "description", "introduction") ?: ""
+            desc = info?.str("Desc", "desc", "description", "introduction") ?: ""
         )
         ArtistPage(artist, songs, albums)
     }
@@ -345,45 +391,70 @@ class MusicRepository(
     suspend fun topLists(): Result<List<TopList>> = call { parseTopLists(service.topLists().unwrap()) }
 
     suspend fun topDetail(id: Int): Result<SongListPage> = call {
-        val data = service.topDetail(id).unwrap()
-        val songs = data.songsFrom("songlist", "songList", "list", "songs", "tracks", "body.songlist")
+        val first = service.topDetail(id, 1, 100).unwrap()
+        val songs = collectPagedSongs { page ->
+            val data = if (page == 1) first else service.topDetail(id, page, 100).unwrap()
+            data.songsFrom(
+                "songInfoList", "songlist", "songList", "list", "songs", "tracks", "body.songlist"
+            ) to data.longAt("data.totalNum", "totalNum")?.toInt()
+        }
+        val data = first
+        // 真实结构：榜单信息在 data.data，歌曲在 data.songInfoList
+        val info: JsonObject = data.pathObject("data")
+            ?: data.pathObject("topInfo")
+            ?: (data as? JsonObject)
+            ?: JsonObject(emptyMap())
         SongListPage(
-            title = data.strAt("topInfo.title", "title", "name")
-                ?: data.findString("title", "name") ?: "榜单 $id",
+            title = info.str("title", "name", "titleDetail")
+                ?: data.strAt("topInfo.title", "title", "name")
+                ?: "榜单 $id",
             coverUrl = normalizeCover(
-                data.strAt("topInfo.cover", "topInfo.frontPicUrl", "cover", "pic")
-                    ?: data.findString("cover", "frontPicUrl") ?: ""
+                info.str("frontPicUrl", "headPicUrl", "mbFrontPicUrl", "cover", "pic")
+                    ?: data.strAt("topInfo.cover", "topInfo.frontPicUrl", "cover") ?: ""
             ),
-            desc = data.strAt("topInfo.intro", "updateTime", "update_time") ?: "",
-            creator = data.strAt("topInfo.updateTime", "updateTime") ?: "",
-            playCount = 0,
+            desc = stripHtml(info.str("intro", "desc", "updateTips")),
+            creator = info.str("period", "updateTime", "update_time") ?: "",
+            playCount = info.long("listenNum", "listenCount") ?: 0L,
             songs = songs
         )
     }
 
     private fun parseTopLists(data: JsonElement): List<TopList> {
         val out = LinkedHashMap<Int, TopList>()
-        for (path in listOf("toplist", "topList", "list", "items", "data")) {
-            val array = data.pathArray(path) ?: continue
-            for (element in array) {
-                val obj = element as? JsonObject ?: continue
-                val id = obj.int("topId", "top_id", "id") ?: continue
-                val name = obj.str("title", "name", "topName") ?: continue
-                val cover = obj.str("cover", "frontPicUrl", "headPicUrl", "pic")
-                    ?: obj.obj("topInfo")?.str("cover", "frontPicUrl")
-                    ?: continue
-                out[id] = TopList(
-                    id = id,
-                    name = name,
-                    coverUrl = normalizeCover(cover),
-                    updateTime = obj.str("updateTime", "update_time", "period") ?: "",
-                    songCount = obj.int("songCount", "song_count", "num") ?: 0
-                )
-            }
-            if (out.isNotEmpty()) break
+
+        fun addItem(element: JsonElement?) {
+            val obj = element as? JsonObject ?: return
+            val id = obj.int("topId", "top_id", "id") ?: return
+            val name = obj.str("title", "name", "topName") ?: return
+            val cover = obj.str("frontPicUrl", "headPicUrl", "mbFrontPicUrl", "cover", "pic")
+                ?: return
+            if (out.containsKey(id)) return
+            out[id] = TopList(
+                id = id,
+                name = name,
+                coverUrl = normalizeCover(cover),
+                updateTime = obj.str("updateTime", "period", "update_time") ?: "",
+                songCount = obj.int("totalNum", "songCount", "song_count") ?: 0
+            )
         }
-        if (out.isNotEmpty()) return out.values.toList()
-        return data.collectTopLists()
+
+        // /v1/top 真实结构：data.group[].toplist[]
+        val groups = data.pathArray("group") ?: data.pathArray("data.group")
+        if (groups != null) {
+            groups.forEach { group ->
+                (group as? JsonObject)?.pathArray("toplist")?.forEach { addItem(it) }
+            }
+        }
+
+        if (out.isEmpty()) {
+            for (path in listOf("toplist", "topList", "list", "items", "data")) {
+                data.pathArray(path)?.forEach { addItem(it) }
+                if (out.isNotEmpty()) break
+            }
+        }
+
+        if (out.isEmpty()) return data.collectTopLists()
+        return out.values.toList()
     }
 
     // ------------------------------------------------------------------
@@ -443,6 +514,14 @@ class MusicRepository(
         SearchType.MV -> searchMvs(keyword, page).map { it }
     }
 }
+
+/** 榜单/歌单简介里带 `<br>` 等 HTML，转成纯文本。 */
+private fun stripHtml(raw: String?): String = raw.orEmpty()
+    .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+    .replace(Regex("<[^>]+>"), "")
+    .replace("&nbsp;", " ")
+    .replace("&amp;", "&")
+    .trim()
 
 /** 统一给 UI 用的错误文案。 */
 fun Throwable.friendlyMessage(): String = when (this) {

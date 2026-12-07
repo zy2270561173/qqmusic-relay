@@ -1,5 +1,6 @@
 package com.muyun.yunyin.android.api
 
+import com.muyun.yunyin.android.model.qqCoverSize
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -266,5 +267,97 @@ class QqJsonTest {
         // 业务层会先判 code，再使用 data；这里确认结构可读
         assertEquals(401L, (error as JsonObject).long("code"))
         assertEquals("缺少或无效的 API Token", error.str("message"))
+    }
+
+    // ------------------------------------------------------------------
+    // 真机联调后补充的回归用例
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `封面尺寸会归一到 QQ 支持的档位`() {
+        // QQ 只提供 150/300/500/800，请求 200/400/600 会 404
+        assertEquals(150, qqCoverSize(100))
+        assertEquals(300, qqCoverSize(200))
+        assertEquals(300, qqCoverSize(300))
+        assertEquals(500, qqCoverSize(400))
+        assertEquals(500, qqCoverSize(500))
+        assertEquals(800, qqCoverSize(600))
+        assertEquals(800, qqCoverSize(1000))
+
+        val song = com.muyun.yunyin.android.model.Song(
+            mid = "0027oMO61wWi55",
+            name = "晴天",
+            albumMid = "000MkMni19ClKG"
+        )
+        assertTrue(song.coverUrl(200).contains("T002R300x300M000000MkMni19ClKG"))
+        assertTrue(song.coverUrl(600).contains("T002R800x800M000000MkMni19ClKG"))
+
+        val album = com.muyun.yunyin.android.model.Album(mid = "000MkMni19ClKG", name = "叶惠美")
+        assertTrue(album.coverUrl(400).contains("T002R500x500"))
+    }
+
+    @Test
+    fun `推荐歌单的 cover 对象能解析`() {
+        // /v1/recommend?type=songlist 实际返回：data.List[].Playlist.basic
+        val data = (parse(
+            """{"code":0,"data":{"Msg":"","List":[
+                 {"Playlist":{"basic":{
+                   "tid":7765479196,
+                   "title":"抖音热门BGM丨近期火遍全网的歌",
+                   "desc":"刷抖音总被BGM打动",
+                   "play_cnt":1583000,
+                   "song_cnt":118,
+                   "creator":{"nick":"张大佛爷","avatar":"https://pic6.y.qq.com/a.jpg"},
+                   "cover":{"small_url":"https://music-file.y.qq.com/s.jpg",
+                            "medium_url":"https://music-file.y.qq.com/m.jpg",
+                            "big_url":"https://music-file.y.qq.com/b.jpg"}
+                 }}}]}}"""
+        ) as JsonObject)["data"]!!
+        val playlists = data.collectPlaylists()
+        assertEquals(1, playlists.size)
+        val playlist = playlists.first()
+        assertEquals(7765479196L, playlist.id)
+        assertEquals("抖音热门BGM丨近期火遍全网的歌", playlist.name)
+        assertEquals(1583000L, playlist.playCount)
+        assertEquals("张大佛爷", playlist.creator)
+        assertEquals("https://music-file.y.qq.com/m.jpg", playlist.coverUrl)
+        assertEquals(118, playlist.songCount)
+    }
+
+    @Test
+    fun `歌手与专辑曲目外层包 songInfo 也能解析`() {
+        val data = (parse(
+            """{"code":0,"data":{"singerMid":"0025NhlN2yWrP4","totalNum":30,"songList":[
+                 {"songInfo":{"mid":"0027oMO61wWi55","name":"晴天","interval":269,
+                   "singer":[{"mid":"0025NhlN2yWrP4","name":"周杰伦"}],
+                   "album":{"mid":"000MkMni19ClKG","name":"叶惠美"}},"listenCount":100},
+                 {"songInfo":{"mid":"0039MnYb0qxYhV","name":"七里香","interval":299,
+                   "singer":[{"mid":"0025NhlN2yWrP4","name":"周杰伦"}],
+                   "album":{"mid":"000MkMni19ClKG","name":"七里香"}}}
+               ]}}"""
+        ) as JsonObject)["data"]!!
+        val songs = data.songsFrom("songList")
+        assertEquals(2, songs.size)
+        assertEquals("晴天", songs[0].name)
+        assertEquals("周杰伦", songs[0].artistText)
+    }
+
+    @Test
+    fun `歌手搜索的 singerMID 大写字段能正确解析`() {
+        // /v1/search?type=singer 实际返回 body.singer[]，mid 字段名为 singerMID（大写 MID）
+        val data = (parse(
+            """{"code":0,"data":{"body":{"singer":[
+                 {"singerMID":"0025NhlN2yWrP4","singerName":"周杰伦 (Jay Chou)",
+                  "singerPic":"http://y.gtimg.cn/music/photo_new/T001R150x150M0000025NhlN2yWrP4_10.jpg",
+                  "songNum":3000,"albumNum":43,"mvNum":10428},
+                 {"singerMID":"","singerName":"无 mid 的脏数据"}
+               ]}}}"""
+        ) as JsonObject)["data"]!!
+        val artists = data.pathArray("body.singer")!!
+            .mapNotNull { (it as? JsonObject)?.toArtistOrNull() }
+        assertEquals(1, artists.size)
+        assertEquals("0025NhlN2yWrP4", artists[0].mid)
+        assertEquals("周杰伦 (Jay Chou)", artists[0].name)
+        assertEquals(43, artists[0].albumCount)
     }
 }

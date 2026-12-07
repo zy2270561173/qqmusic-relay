@@ -180,7 +180,8 @@ fun JsonElement.headerString(paths: Array<String>, fallbackKeys: Array<String>):
 // Song
 // ---------------------------------------------------------------------------
 
-private fun JsonObject.songMid(): String? = str("mid", "songmid", "songMid", "song_mid")
+private fun JsonObject.songMid(): String? =
+    str("mid", "songmid", "songMid", "songMID", "song_mid", "MID")
 
 private fun JsonObject.songName(): String? =
     str("name", "title", "songname", "songName", "song_name")
@@ -265,7 +266,12 @@ fun JsonElement.collectSongs(): List<Song> {
 fun JsonElement.songsFrom(vararg paths: String): List<Song> {
     for (path in paths) {
         val array = pathArray(path) ?: continue
-        val songs = array.mapNotNull { (it as? JsonObject)?.toSongOrNull() }
+        val songs = array.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            // 歌手/专辑曲目接口会包一层 { songInfo: {...} }
+            val inner = obj.obj("songInfo", "song", "track", "songData") ?: obj
+            inner.toSongOrNull()
+        }
         if (songs.isNotEmpty()) return songs.distinctBy { it.mid }
     }
     return collectSongs()
@@ -279,10 +285,11 @@ private val playlistNameKeys = arrayOf("title", "name", "dissname", "songlistnam
 
 fun JsonObject.looksLikePlaylist(): Boolean {
     val hasId = long("content_id", "dissid", "dissId", "tid", "playlistId") != null
-    val hasCover = str("cover", "coverUrl", "imgurl", "img", "pic", "logo") != null
+    val hasCover = coverUrlString() != null
     val hasName = str(*playlistNameKeys) != null
-    // 有封面 + 名称 + id/复制文案，且不是歌曲对象
-    return hasName && hasCover && (hasId || str("copywriter", "listenCount", "play_count", "playCount") != null)
+    // 有封面 + 名称 + id/播放量，且不是歌曲对象
+    return hasName && hasCover &&
+        (hasId || long("play_cnt", "listenCount", "play_count", "playCount", "playNum") != null)
 }
 
 fun JsonObject.toPlaylistOrNull(): Playlist? {
@@ -290,11 +297,11 @@ fun JsonObject.toPlaylistOrNull(): Playlist? {
     if (looksLikeSong()) return null
     val id = long("content_id", "dissid", "dissId", "tid", "playlistId", "id") ?: return null
     val name = str(*playlistNameKeys) ?: return null
-    val cover = str("cover", "coverUrl", "imgurl", "img", "pic", "logo") ?: ""
-    val playCount = long("play_count", "playCount", "listenCount", "visitnum", "playnum") ?: 0L
+    val cover = coverUrlString() ?: ""
+    val playCount = long("play_cnt", "play_count", "playCount", "listenCount", "visitnum", "playnum", "playNum") ?: 0L
     val desc = str("copywriter", "desc", "description", "introduction", "subtitle") ?: ""
     val creator = obj("creator", "user", "owner")?.str("name", "nick", "nickname", "title") ?: ""
-    val count = int("song_cnt", "songCount", "song_count", "total_song_num", "num") ?: 0
+    val count = int("song_cnt", "songCount", "song_count", "total_song_num", "num", "totalNum") ?: 0
     return Playlist(
         id = id,
         name = name,
@@ -318,15 +325,16 @@ fun JsonElement.collectPlaylists(): List<Playlist> {
 }
 
 fun JsonObject.looksLikeAlbum(): Boolean {
-    val hasAlbumKeys = prim("albumMid") != null || prim("album_mid") != null ||
-        prim("albumName") != null || prim("album_name") != null || prim("albummid") != null
+    val hasAlbumKeys = prim("albumMid") != null || prim("albumMID") != null ||
+        prim("album_mid") != null || prim("albumName") != null ||
+        prim("album_name") != null || prim("albummid") != null
     val name = str("albumName", "album_name", "albumname", "name", "title") ?: return false
     return hasAlbumKeys && name.isNotBlank()
 }
 
 fun JsonObject.toAlbumOrNull(): Album? {
     if (!looksLikeAlbum()) return null
-    val mid = str("albumMid", "album_mid", "albummid") ?: return null
+    val mid = str("albumMid", "albumMID", "album_mid", "albummid") ?: return null
     val name = str("albumName", "album_name", "albumname", "name", "title") ?: return null
     val pic = str("pic", "albumPic", "album_pic", "cover", "picUrl") ?: ""
     val singerObj = arr("singer", "singers")?.firstOrNull() as? JsonObject
@@ -359,24 +367,29 @@ fun JsonElement.collectAlbums(): List<Album> {
 }
 
 fun JsonObject.looksLikeArtist(): Boolean {
-    val hasKeys = prim("singerMid") != null || prim("singer_mid") != null ||
-        prim("singerName") != null || prim("singer_name") != null || prim("singerPic") != null
-    val name = str("singerName", "singer_name", "name", "title") ?: return false
+    val hasKeys = prim("singerMid") != null || prim("singerMID") != null ||
+        prim("singer_mid") != null || prim("SingerMid") != null ||
+        prim("singerName") != null || prim("SingerName") != null ||
+        prim("singer_name") != null || prim("singerPic") != null
+    val name = str("singerName", "SingerName", "singer_name", "name", "title") ?: return false
     return hasKeys && name.isNotBlank()
 }
 
 fun JsonObject.toArtistOrNull(): Artist? {
     if (!looksLikeArtist()) return null
-    val name = str("singerName", "singer_name", "name", "title") ?: return null
-    val mid = str("singerMid", "singer_mid", "mid") ?: name
-    val pic = str("singerPic", "pic", "picUrl", "avatar", "img") ?: ""
+    val name = str("singerName", "SingerName", "singer_name", "Name", "name", "title")
+        ?: return null
+    // singerMID 是手机搜索接口的字段名（大写 MID）；不能回退成名字，否则会打开错误的歌手页
+    val mid = str("singerMid", "singerMID", "singer_mid", "SingerMid", "mid", "SingerMID")
+        ?: return null
+    val pic = str("singerPic", "SingerPic", "pic", "picUrl", "avatar", "img") ?: ""
     return Artist(
         mid = mid,
         name = name,
         picUrl = normalizeCover(pic),
         fansCount = long("fans", "fansCount", "fanscount", "fans_num") ?: 0L,
-        songCount = int("songCount", "song_count", "songnum") ?: 0,
-        albumCount = int("albumCount", "album_count", "albumnum") ?: 0,
+        songCount = int("songCount", "song_count", "songnum", "songNum") ?: 0,
+        albumCount = int("albumCount", "album_count", "albumnum", "albumNum") ?: 0,
         desc = str("desc", "description", "introduction") ?: ""
     )
 }
@@ -427,6 +440,14 @@ fun JsonElement.unwrapData(): JsonElement {
     }
     return obj["data"] ?: this
 }
+
+/**
+ * 歌单封面：推荐接口里 `basic.cover` 是对象
+ * `{small_url, medium_url, big_url, default_url}`，其它接口则直接给字符串。
+ */
+fun JsonObject.coverUrlString(): String? =
+    str("cover", "coverUrl", "imgurl", "img", "pic", "picUrl", "logo", "frontPicUrl", "headPicUrl")
+        ?: obj("cover")?.str("medium_url", "big_url", "default_url", "small_url", "url", "picUrl")
 
 /** 相对图片路径补全；QQ 的图片多为 `//y.gtimg.cn/...` 或完整 https。 */
 fun normalizeCover(raw: String): String {

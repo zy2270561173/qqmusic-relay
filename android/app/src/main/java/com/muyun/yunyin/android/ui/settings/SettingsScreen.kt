@@ -103,7 +103,7 @@ fun SettingsScreen(
                         )
                         Text(
                             text = when (auth) {
-                                is AuthState.LoggedIn -> "登录状态有效，/v1 接口使用会话 Cookie"
+                                is AuthState.LoggedIn -> "已登录，/v1 接口优先使用自动获取的 Token"
                                 else -> if (settings.token.isNotBlank()) {
                                     "当前使用 API Token 覆盖模式"
                                 } else "请返回登录页使用账号密码登录"

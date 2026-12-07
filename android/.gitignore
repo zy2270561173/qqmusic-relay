@@ -26,3 +26,6 @@ Thumbs.db
 secrets.properties
 
 *.tar
+
+# 真机调试临时产物
+.debug/

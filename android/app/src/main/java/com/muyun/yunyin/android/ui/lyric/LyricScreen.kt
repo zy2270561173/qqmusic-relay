@@ -208,8 +208,9 @@ fun LyricScreen(
                                     positionMs = playerState.positionMs,
                                     isActive = isActive,
                                     fontSize = if (isActive) 20.sp else 16.sp,
-                                    activeColor = Color.White,
-                                    inactiveColor = Color.White.copy(alpha = if (isActive) 0.95f else 0.45f)
+                                    activeColor = if (line.hasWordByWord) Color(0xFF22C55E)
+                                    else Color.White,
+                                    inactiveColor = Color.White.copy(alpha = if (isActive) 0.92f else 0.45f)
                                 )
                                 if (settings.showTranslation && !line.translation.isNullOrBlank()) {
                                     Spacer(Modifier.height(4.dp))

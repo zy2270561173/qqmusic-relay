@@ -26,7 +26,10 @@ data class Song(
 
     fun coverUrl(size: Int = 500): String = when {
         picUrl.startsWith("http") -> picUrl
-        albumMid.isNotBlank() -> "https://y.gtimg.cn/music/photo_new/T002R${size}x${size}M000$albumMid.jpg"
+        albumMid.isNotBlank() -> {
+            val s = qqCoverSize(size)
+            "https://y.gtimg.cn/music/photo_new/T002R${s}x${s}M000$albumMid.jpg"
+        }
         else -> ""
     }
 }
@@ -45,7 +48,10 @@ data class Album(
 ) {
     fun coverUrl(size: Int = 500): String = when {
         picUrl.startsWith("http") -> picUrl
-        mid.isNotBlank() -> "https://y.gtimg.cn/music/photo_new/T002R${size}x${size}M000$mid.jpg"
+        mid.isNotBlank() -> {
+            val s = qqCoverSize(size)
+            "https://y.gtimg.cn/music/photo_new/T002R${s}x${s}M000$mid.jpg"
+        }
         else -> ""
     }
 }
@@ -62,7 +68,10 @@ data class Artist(
 ) {
     fun coverUrl(size: Int = 300): String = when {
         picUrl.startsWith("http") -> picUrl
-        mid.isNotBlank() -> "https://y.gtimg.cn/music/photo_new/T001R${size}x${size}M000$mid.jpg"
+        mid.isNotBlank() -> {
+            val s = qqCoverSize(size)
+            "https://y.gtimg.cn/music/photo_new/T001R${s}x${s}M000$mid.jpg"
+        }
         else -> ""
     }
 }
@@ -183,6 +192,17 @@ enum class PlayMode(val icon: String, val label: String) {
             else -> SEQUENCE
         }
     }
+}
+
+/**
+ * QQ 音乐封面只提供 150/300/500/800 四档，其它尺寸（200/400/600…）会直接 404。
+ * 这里就近归一到可用尺寸，避免整列表封面空白。
+ */
+fun qqCoverSize(size: Int): Int = when {
+    size <= 150 -> 150
+    size <= 300 -> 300
+    size <= 500 -> 500
+    else -> 800
 }
 
 fun formatDuration(seconds: Int): String {

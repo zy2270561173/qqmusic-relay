@@ -75,7 +75,7 @@ interface QqService {
     suspend fun songlist(
         @Path("id") id: Long,
         @Query("page") page: Int = 1,
-        @Query("num") num: Int = 500
+        @Query("num") num: Int = 100
     ): JsonElement
 
     @GET("v1/album/{mid}")
@@ -85,7 +85,7 @@ interface QqService {
     suspend fun albumSongs(
         @Path("mid") mid: String,
         @Query("page") page: Int = 1,
-        @Query("num") num: Int = 200
+        @Query("num") num: Int = 100
     ): JsonElement
 
     @GET("v1/singer/{mid}")
@@ -96,7 +96,7 @@ interface QqService {
         @Path("mid") mid: String,
         @Query("page") page: Int = 1,
         @Query("num") num: Int = 100,
-        @Query("order") order: String = "hot"
+        @Query("order") order: Int? = null
     ): JsonElement
 
     @GET("v1/singer/{mid}/albums")
@@ -104,7 +104,7 @@ interface QqService {
         @Path("mid") mid: String,
         @Query("page") page: Int = 1,
         @Query("num") num: Int = 100,
-        @Query("order") order: String = "time"
+        @Query("order") order: Int? = null
     ): JsonElement
 
     @GET("v1/top")

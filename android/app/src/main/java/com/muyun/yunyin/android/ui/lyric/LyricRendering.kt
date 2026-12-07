@@ -158,8 +158,8 @@ fun LyricPreview(
                 positionMs = positionMs,
                 isActive = true,
                 fontSize = 20.sp,
-                activeColor = Color.White,
-                inactiveColor = Color.White.copy(alpha = 0.8f)
+                activeColor = Color(0xFF22C55E),
+                inactiveColor = Color.White.copy(alpha = 0.88f)
             )
             if (showTranslation && !it.translation.isNullOrBlank()) {
                 Text(

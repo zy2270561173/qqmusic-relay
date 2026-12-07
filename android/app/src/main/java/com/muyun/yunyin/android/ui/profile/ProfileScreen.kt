@@ -159,7 +159,7 @@ fun ProfileScreen(
                     )
                     Text(
                         text = when (auth) {
-                            is AuthState.LoggedIn -> "已通过 qr_session 会话访问中转后端"
+                            is AuthState.LoggedIn -> "已登录 · 自动获取 API Token"
                             else -> if (settings.token.isNotBlank()) {
                                 "API Token 模式（未使用账号登录）"
                             } else "登录后可访问 /v1 接口"
