@@ -11,11 +11,19 @@ from fastapi.responses import FileResponse
 
 from ..config import ROOT, get_settings
 from ..errors import BadRequest, NotFound, RateLimited, Unauthorized
-from ..models import LoginBody, PasswordBody, ProfileBody
+from ..models import (
+    LoginBody,
+    PasswordBody,
+    PlaylistCreateBody,
+    PlaylistUpdateBody,
+    ProfileBody,
+    SongBody,
+    SongsBody,
+)
 from ..relay.bili import bili
 from ..relay.qq import relay
 from ..security import create_session, delete_session, login_guard, verify_password
-from ..services import request_log
+from ..services import request_log, user_library
 from ..services import settings as settings_service
 from ..services import users
 from .deps import SESSION_COOKIE, client_ip, session_user
@@ -179,6 +187,114 @@ async def avatar(user_id: int) -> FileResponse:
 async def rotate_token(session: dict = Depends(session_user)) -> dict[str, Any]:
     token = await users.rotate_token(session["user_id"])
     return {"code": 0, "data": {"token": token}}
+
+
+# ---------------------------------------------------------------- 成员歌单 / 收藏
+
+
+@router.get("/playlists")
+async def my_playlists(session: dict = Depends(session_user)) -> dict[str, Any]:
+    return {
+        "code": 0,
+        "data": await user_library.list_playlists(int(session["user_id"])),
+    }
+
+
+@router.post("/playlists")
+async def create_my_playlist(
+    body: PlaylistCreateBody, session: dict = Depends(session_user)
+) -> dict[str, Any]:
+    try:
+        playlist = await user_library.create_playlist(
+            int(session["user_id"]), body.name, body.description, body.cover
+        )
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return {"code": 0, "data": playlist}
+
+
+@router.get("/playlists/{playlist_id}")
+async def get_my_playlist(
+    playlist_id: int, session: dict = Depends(session_user)
+) -> dict[str, Any]:
+    playlist = await user_library.get_playlist(int(session["user_id"]), playlist_id)
+    if playlist is None:
+        raise NotFound("歌单不存在")
+    return {"code": 0, "data": playlist}
+
+
+@router.put("/playlists/{playlist_id}")
+async def update_my_playlist(
+    playlist_id: int, body: PlaylistUpdateBody, session: dict = Depends(session_user)
+) -> dict[str, Any]:
+    try:
+        playlist = await user_library.update_playlist(
+            int(session["user_id"]), playlist_id, body.name, body.description, body.cover
+        )
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    if playlist is None:
+        raise NotFound("歌单不存在")
+    return {"code": 0, "data": playlist}
+
+
+@router.delete("/playlists/{playlist_id}")
+async def delete_my_playlist(
+    playlist_id: int, session: dict = Depends(session_user)
+) -> dict[str, Any]:
+    ok = await user_library.delete_playlist(int(session["user_id"]), playlist_id)
+    if not ok:
+        raise NotFound("歌单不存在")
+    return {"code": 0, "data": None}
+
+
+@router.post("/playlists/{playlist_id}/songs")
+async def add_my_playlist_songs(
+    playlist_id: int, body: SongsBody, session: dict = Depends(session_user)
+) -> dict[str, Any]:
+    try:
+        added = await user_library.add_songs(
+            int(session["user_id"]), playlist_id, body.songs
+        )
+    except ValueError as exc:
+        raise NotFound(str(exc)) from exc
+    return {"code": 0, "data": {"added": added}}
+
+
+@router.delete("/playlists/{playlist_id}/songs/{song_id}")
+async def remove_my_playlist_song(
+    playlist_id: int, song_id: str, session: dict = Depends(session_user)
+) -> dict[str, Any]:
+    ok = await user_library.remove_song(int(session["user_id"]), playlist_id, song_id)
+    if not ok:
+        raise NotFound("歌单不存在")
+    return {"code": 0, "data": None}
+
+
+@router.get("/favorites")
+async def my_favorites(session: dict = Depends(session_user)) -> dict[str, Any]:
+    return {
+        "code": 0,
+        "data": await user_library.list_favorites(int(session["user_id"])),
+    }
+
+
+@router.post("/favorites")
+async def add_my_favorite(body: SongBody, session: dict = Depends(session_user)) -> dict[str, Any]:
+    try:
+        await user_library.add_favorite(int(session["user_id"]), body.song)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return {"code": 0, "data": None}
+
+
+@router.delete("/favorites/{song_id}")
+async def remove_my_favorite(
+    song_id: str, session: dict = Depends(session_user)
+) -> dict[str, Any]:
+    await user_library.remove_favorite(int(session["user_id"]), song_id)
+    return {"code": 0, "data": None}
+
 
 
 @router.put("/auth/password")

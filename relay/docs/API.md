@@ -396,3 +396,22 @@ QQ 音乐抖动或风控，稍后重试；持续出现请查看管理台请求�
 - `POST /api/auth/avatar`：请求体为图片原始字节（`Content-Type: image/png|image/jpeg|image/webp|image/gif`，≤2MB），返回新的 `avatar_url`。
 - `GET /api/avatar/{user_id}`：读取头像（公开，带缓存）。
 - VIP 由管理员在管理台「成员」页赠送（单个 30 天 / 全员一键 30 天），成员自身不能开通。
+
+---
+
+## 11. 成员歌单 / 收藏（按账号隔离）
+
+均需登录会话（`qr_session` Cookie）或成员 Token，只能操作自己的数据。
+
+- `GET /api/playlists`：我的歌单列表（含 `song_count`）
+- `POST /api/playlists`：`{"name":"...","description":"...","cover":"..."}` 创建
+- `GET /api/playlists/{id}`：歌单详情 + `songs`
+- `PUT /api/playlists/{id}`：改名/描述/封面
+- `DELETE /api/playlists/{id}`：删除
+- `POST /api/playlists/{id}/songs`：`{"songs":[...]}` 添加歌曲（自动去重）
+- `DELETE /api/playlists/{id}/songs/{song_id}`：移除歌曲
+- `GET /api/favorites`：我的收藏
+- `POST /api/favorites`：`{"song":{...}}` 收藏
+- `DELETE /api/favorites/{song_id}`：取消收藏
+
+不同成员的歌单、收藏互不可见；管理员也只看到自己的。

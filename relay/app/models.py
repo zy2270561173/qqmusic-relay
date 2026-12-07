@@ -50,6 +50,26 @@ class VipAllBody(BaseModel):
     days: int = 30
 
 
+class PlaylistCreateBody(BaseModel):
+    name: str
+    description: str = ""
+    cover: str = ""
+
+
+class PlaylistUpdateBody(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    cover: str | None = None
+
+
+class SongBody(BaseModel):
+    song: dict[str, Any]
+
+
+class SongsBody(BaseModel):
+    songs: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class CreateUserBody(BaseModel):
     username: str
     password: str
