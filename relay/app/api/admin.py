@@ -1,0 +1,440 @@
+"""管理 API：/admin/api/*。"""
+
+from __future__ import annotations
+
+import asyncio
+import platform
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import FileResponse
+
+from .. import __version__, db
+from ..config import ROOT, get_settings
+from ..errors import BadRequest, NotFound, RateLimited, Unauthorized
+from ..models import (
+    CacheClearBody,
+    CreateUserBody,
+    DocsBody,
+    LoginBody,
+    PasswordBody,
+    QrBody,
+    ResetPasswordBody,
+    SettingsBody,
+    SmtpTestBody,
+    UpdateUserBody,
+    VipAllBody,
+    VipBatchBody,
+    VipBody,
+)
+from ..relay.bili import bili
+from ..relay.qq import relay
+from ..security import create_session, delete_session, login_guard, verify_password
+from ..services import mailer, request_log
+from ..services import settings as settings_service
+from ..services import tokens as token_service
+from ..services import users
+from ..services.cache import cache
+from ..services.ntp import ntp
+from ..services.scheduler import scheduler
+from .deps import ADMIN_COOKIE, admin_user, client_ip
+
+router = APIRouter(prefix="/admin/api", tags=["admin"])
+_STARTED_AT = int(time.time())
+
+
+# ---------------------------------------------------------------- 认证
+
+
+@router.post("/auth/login")
+async def login(body: LoginBody, request: Request, response: Response) -> dict[str, Any]:
+    ip = client_ip(request)
+    guard_key = f"admin:{ip}:{body.username}"
+    wait = login_guard.blocked_for(guard_key)
+    if wait:
+        raise RateLimited(f"登录失败次数过多，请 {wait} 秒后再试")
+    user = await users.authenticate(body.username, body.password)
+    if user is None or user["role"] != "admin":
+        login_guard.fail(guard_key)
+        raise Unauthorized("用户名或密码错误")
+    login_guard.reset(guard_key)
+    session_id = await create_session(user["id"], user["role"], request.headers.get("user-agent"), ip)
+    response.set_cookie(
+        ADMIN_COOKIE,
+        session_id,
+        max_age=get_settings().session_ttl,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    return {"code": 0, "data": {"id": user["id"], "username": user["username"], "role": user["role"]}}
+
+
+@router.post("/auth/logout")
+async def logout(request: Request, response: Response) -> dict[str, Any]:
+    session_id = request.cookies.get(ADMIN_COOKIE)
+    if session_id:
+        await delete_session(session_id)
+    response.delete_cookie(ADMIN_COOKIE, path="/")
+    return {"code": 0, "data": None}
+
+
+@router.get("/auth/me")
+async def me(session: dict = Depends(admin_user)) -> dict[str, Any]:
+    user = await users.get_by_id(session["user_id"])
+    return {"code": 0, "data": {"id": user["id"], "username": user["username"], "role": user["role"]}}
+
+
+@router.put("/auth/password")
+async def change_password(body: PasswordBody, session: dict = Depends(admin_user)) -> dict[str, Any]:
+    user = await users.get_by_id(session["user_id"])
+    if not verify_password(body.old_password, user["password_hash"]):
+        raise BadRequest("原密码错误")
+    await users.set_password(user["id"], body.new_password)
+    return {"code": 0, "data": None}
+
+
+# ---------------------------------------------------------------- 概览
+
+
+@router.get("/overview")
+async def overview(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    members = await users.list_users()
+    return {
+        "code": 0,
+        "data": {
+            "version": __version__,
+            "uptime": int(time.time()) - _STARTED_AT,
+            "qq": await relay.status(),
+            "bili": await bili.status(),
+            "ntp": ntp.info(),
+            "requests": await request_log.summary(24),
+            "cache": cache.stats(),
+            "users": len(members),
+        },
+    }
+
+
+# ---------------------------------------------------------------- QQ 授权
+
+
+@router.get("/qq/status")
+async def qq_status(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await relay.status()}
+
+
+@router.post("/qq/qrcode")
+async def qq_qrcode(body: QrBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await relay.create_qr(body.kind)}
+
+
+@router.get("/qq/qrcode/{sid}")
+async def qq_qrcode_poll(sid: str, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await relay.poll_qr(sid)}
+
+
+@router.post("/qq/refresh")
+async def qq_refresh(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await relay.refresh()}
+
+
+@router.post("/qq/unbind")
+async def qq_unbind(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    await relay.unbind()
+    return {"code": 0, "data": await relay.status()}
+
+
+# ---------------------------------------------------------------- B 站
+
+
+@router.get("/bili/status")
+async def bili_status(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await bili.status()}
+
+
+@router.get("/bili/avatar")
+async def bili_avatar(_: dict = Depends(admin_user)) -> Response:
+    face = (await bili.status()).get("face") or ""
+    if not face:
+        raise NotFound("尚未绑定 B 站账号或没有头像")
+    content, content_type = await bili.fetch_image(face)
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=1800"},
+    )
+
+
+@router.post("/bili/qrcode")
+async def bili_qrcode(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await bili.create_qr()}
+
+
+@router.get("/bili/qrcode/{sid}")
+async def bili_qrcode_poll(sid: str, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await bili.poll_qr(sid)}
+
+
+@router.post("/bili/refresh")
+async def bili_refresh(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await bili.refresh_profile()}
+
+
+@router.post("/bili/unbind")
+async def bili_unbind(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    await bili.unbind()
+    return {"code": 0, "data": await bili.status()}
+
+
+# ---------------------------------------------------------------- 成员
+
+
+@router.get("/users")
+async def list_users(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await users.list_users()}
+
+
+@router.post("/users")
+async def create_user(body: CreateUserBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    try:
+        user, token = await users.create_user(body.username, body.password, body.role)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return {"code": 0, "data": {"user": user, "token": token}}
+
+
+@router.put("/users/{user_id}")
+async def update_user(user_id: int, body: UpdateUserBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    if await users.get_by_id(user_id) is None:
+        raise NotFound("成员不存在")
+    try:
+        if body.status is not None:
+            await users.set_status(user_id, body.status)
+        if body.role is not None:
+            if body.role not in {"admin", "member"}:
+                raise BadRequest("非法角色")
+            await db.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return {"code": 0, "data": None}
+
+
+@router.put("/users/{user_id}/password")
+async def reset_password(
+    user_id: int, body: ResetPasswordBody, _: dict = Depends(admin_user)
+) -> dict[str, Any]:
+    if await users.get_by_id(user_id) is None:
+        raise NotFound("成员不存在")
+    try:
+        await users.set_password(user_id, body.password)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return {"code": 0, "data": None}
+
+
+@router.post("/users/vip/all")
+async def grant_all_vip(body: VipAllBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    count = await users.grant_vip_all(body.days, role="member")
+    return {"code": 0, "data": {"count": count, "days": body.days}}
+
+
+@router.post("/users/vip/batch")
+async def grant_batch_vip(body: VipBatchBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    count = 0
+    for user_id in body.ids:
+        try:
+            await users.grant_vip(int(user_id), body.days)
+            count += 1
+        except ValueError:
+            continue
+    return {"code": 0, "data": {"count": count, "days": body.days}}
+
+
+@router.post("/users/{user_id}/vip")
+async def grant_user_vip(user_id: int, body: VipBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    try:
+        expires_at = await users.grant_vip(user_id, body.days)
+    except ValueError as exc:
+        raise NotFound(str(exc)) from exc
+    return {"code": 0, "data": {"vip_expires_at": expires_at, "days": body.days}}
+
+
+@router.post("/users/{user_id}/token")
+async def reset_user_token(user_id: int, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    if await users.get_by_id(user_id) is None:
+        raise NotFound("成员不存在")
+    return {"code": 0, "data": {"token": await users.rotate_token(user_id)}}
+
+
+# ---------------------------------------------------------------- Token
+
+
+@router.get("/tokens")
+async def list_tokens(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    members = [user for user in await users.list_users() if user.get("token_prefix")]
+    return {
+        "code": 0,
+        "data": {"global": await token_service.global_info(), "members": members},
+    }
+
+
+@router.post("/tokens/global/rotate")
+async def rotate_global(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": {"token": await token_service.rotate_global_token()}}
+
+
+# ---------------------------------------------------------------- 设置
+
+
+@router.get("/settings")
+async def get_settings_view(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": settings_service.public_view(await settings_service.get_all())}
+
+
+@router.put("/settings")
+async def update_settings(body: SettingsBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    values = dict(body.values)
+    if values.get("smtp_password") == "********":
+        values.pop("smtp_password", None)
+    await settings_service.set_many(values)
+    return {"code": 0, "data": settings_service.public_view(await settings_service.get_all())}
+
+
+# ---------------------------------------------------------------- 日志
+
+
+@router.get("/logs")
+async def logs(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    status: int | None = Query(None),
+    source: str | None = Query(None),
+    _: dict = Depends(admin_user),
+) -> dict[str, Any]:
+    return {"code": 0, "data": await request_log.recent(limit=limit, offset=offset, status=status, source=source)}
+
+
+# ---------------------------------------------------------------- 文档
+
+
+@router.get("/docs")
+async def get_docs(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    data = await settings_service.get_all()
+    markdown = data.get("docs_markdown") or ""
+    if not markdown:
+        path = Path(ROOT) / "docs" / "API.md"
+        if path.exists():
+            markdown = path.read_text(encoding="utf-8")
+    return {"code": 0, "data": {"markdown": markdown}}
+
+
+@router.put("/docs")
+async def put_docs(body: DocsBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    await settings_service.set_many({"docs_markdown": body.markdown})
+    return {"code": 0, "data": {"length": len(body.markdown)}}
+
+
+# ---------------------------------------------------------------- 系统
+
+
+@router.get("/system/info")
+async def system_info(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    settings = get_settings()
+    return {
+        "code": 0,
+        "data": {
+            "version": __version__,
+            "python": sys.version.split()[0],
+            "platform": platform.platform(),
+            "uptime": int(time.time()) - _STARTED_AT,
+            "data_dir": str(settings.data_dir),
+            "dist": {
+                "frontend": str(settings.frontend_dist) if settings.frontend_dist else None,
+                "admin": str(settings.admin_dist) if settings.admin_dist else None,
+            },
+            "ntp": ntp.info(),
+        },
+    }
+
+
+@router.get("/system/ntp")
+async def system_ntp(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": ntp.info()}
+
+
+@router.post("/system/ntp/sync")
+async def system_ntp_sync(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await ntp.sync()}
+
+
+@router.get("/system/cache")
+async def cache_info(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": {"stats": cache.stats(), "entries": await cache.snapshot()}}
+
+
+@router.post("/system/cache/clear")
+async def clear_cache(body: CacheClearBody | None = None, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    if body is not None and body.key:
+        deleted = await cache.delete(body.key)
+        return {"code": 0, "data": {"deleted": deleted, "key": body.key}}
+    await cache.clear()
+    return {"code": 0, "data": cache.stats()}
+
+
+@router.get("/system/scheduler")
+async def scheduler_info(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": scheduler.info()}
+
+
+@router.post("/system/scheduler/run")
+async def scheduler_run(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    status = await scheduler.run_once()
+    return {"code": 0, "data": {"status": status, "scheduler": scheduler.info()}}
+
+
+@router.post("/settings/smtp/test")
+async def smtp_test(body: SmtpTestBody | None = None, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    to = [body.to.strip()] if body is not None and body.to and body.to.strip() else None
+    ok, error = await mailer.send_mail(
+        "【QQ 音乐中转】测试邮件",
+        "这是一封来自 QQMusic Relay 的测试邮件。\n\n收到说明 SMTP 配置可用。",
+        to=to,
+    )
+    return {"code": 0, "data": {"ok": ok, "error": error}}
+
+
+@router.get("/logs/stats")
+async def log_stats(
+    hours: int = Query(24, ge=1, le=720),
+    _: dict = Depends(admin_user),
+) -> dict[str, Any]:
+    return {"code": 0, "data": await request_log.stats_by_path(hours)}
+
+
+@router.get("/system/backup")
+async def system_backup(_: dict = Depends(admin_user)) -> FileResponse:
+    config = get_settings()
+    source = config.data_dir / "relay.db"
+    backup_dir = config.data_dir / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    target = backup_dir / f"relay-{time.strftime('%Y%m%d-%H%M%S')}.db"
+
+    def _copy() -> None:
+        src = sqlite3.connect(str(source))
+        dst = sqlite3.connect(str(target))
+        try:
+            with dst:
+                src.backup(dst)
+        finally:
+            src.close()
+            dst.close()
+
+    await asyncio.to_thread(_copy)
+    files = sorted(backup_dir.glob("relay-*.db"), key=lambda item: item.stat().st_mtime)
+    for old in files[:-5]:
+        old.unlink(missing_ok=True)
+    return FileResponse(str(target), filename=target.name, media_type="application/octet-stream")

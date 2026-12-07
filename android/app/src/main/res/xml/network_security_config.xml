@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  局域网点歌走明文 HTTP（http://192.168.x.x:31888），
+  Android 9+ 默认禁止明文流量，这里显式放行。
+  同时保留 usesCleartextTraffic="true"，兼容用户在设置里填 http:// 的自建中转地址。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

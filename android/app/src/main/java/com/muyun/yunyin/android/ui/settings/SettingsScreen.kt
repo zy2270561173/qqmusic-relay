@@ -1,0 +1,509 @@
+package com.muyun.yunyin.android.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.muyun.yunyin.android.BuildConfig
+import com.muyun.yunyin.android.api.AuthState
+import com.muyun.yunyin.android.remote.LanState
+import com.muyun.yunyin.android.data.AppSettings
+import com.muyun.yunyin.android.data.ServiceLocator
+import com.muyun.yunyin.android.model.AudioQuality
+import com.muyun.yunyin.android.model.PlayMode
+import com.muyun.yunyin.android.player.PlayerController
+import com.muyun.yunyin.android.ui.detail.DetailTopBar
+import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+import kotlinx.coroutines.launch
+
+/**
+ * 设置页：对应桌面端 views/set。
+ * 数据源（baseUrl + Token）是必填项，其余是外观与播放偏好。
+ */
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenLan: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val settings by ServiceLocator.settings.state.collectAsState()
+    val auth by ServiceLocator.auth.state.collectAsState()
+    val lanState by ServiceLocator.lan.state.collectAsState()
+    var baseUrlInput by remember(settings.baseUrl) { mutableStateOf(settings.baseUrl) }
+    var tokenInput by remember(settings.token) { mutableStateOf(settings.token) }
+    var tokenVisible by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<TestResult?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        DetailTopBar(onBack = onBack, title = "设置")
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
+            SettingsSection(
+                title = "账号",
+                subtitle = "使用中转后端的账号登录（会话 Cookie qr_session）"
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (val a = auth) {
+                                is AuthState.LoggedIn -> a.user.displayName
+                                else -> "未登录"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when (auth) {
+                                is AuthState.LoggedIn -> "登录状态有效，/v1 接口使用会话 Cookie"
+                                else -> if (settings.token.isNotBlank()) {
+                                    "当前使用 API Token 覆盖模式"
+                                } else "请返回登录页使用账号密码登录"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalYunExtra.current.textFaint
+                        )
+                    }
+                    if (auth is AuthState.LoggedIn) {
+                        Text(
+                            text = "退出登录",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    scope.launch { ServiceLocator.auth.logout() }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            SettingsSection(
+                title = "连接电脑",
+                subtitle = "局域网遥控：把歌曲 / 歌单点给桌面端播放"
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (val lan = lanState) {
+                                is LanState.Connected -> lan.host.name
+                                is LanState.Connecting -> "正在连接…"
+                                else -> "未连接"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (lanState is LanState.Connected) {
+                                MaterialTheme.colorScheme.primary
+                            } else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when (val lan = lanState) {
+                                is LanState.Connected -> lan.host.endpoint + " · 点歌会插到当前播放之后"
+                                else -> "手机与电脑需在同一 WiFi；防火墙放行 UDP 31889 / TCP 31888"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalYunExtra.current.textFaint
+                        )
+                    }
+                    Text(
+                        text = "管理",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenLan)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            SettingsSection(title = "服务器", subtitle = "QQ 音乐中转后端地址") {
+                OutlinedTextField(
+                    value = baseUrlInput,
+                    onValueChange = { baseUrlInput = it },
+                    label = { Text("Base URL") },
+                    placeholder = { Text(AppSettings.DEFAULT_BASE_URL) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors()
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = tokenInput,
+                    onValueChange = { tokenInput = it },
+                    label = { Text("API Token（可选覆盖）") },
+                    placeholder = { Text("留空则使用账号登录的 Cookie") },
+                    singleLine = true,
+                    visualTransformation = if (tokenVisible) VisualTransformation.None
+                    else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { tokenVisible = !tokenVisible }) {
+                            Icon(
+                                imageVector = if (tokenVisible) Icons.Rounded.VisibilityOff
+                                else Icons.Rounded.Visibility,
+                                contentDescription = "显示/隐藏",
+                                tint = LocalYunExtra.current.textFaint
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors()
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PrimaryTextButton(
+                        label = if (testing) "测试中…" else "保存并测试",
+                        enabled = !testing,
+                        onClick = {
+                            testing = true
+                            testResult = null
+                            scope.launch {
+                                ServiceLocator.settings.update {
+                                    it.copy(
+                                        baseUrl = baseUrlInput.trim().trimEnd('/')
+                                            .ifBlank { AppSettings.DEFAULT_BASE_URL },
+                                        token = tokenInput.trim()
+                                    )
+                                }
+                                val health = ServiceLocator.repository.health()
+                                val session = if (tokenInput.isBlank()) {
+                                    ServiceLocator.auth.checkSession()
+                                } else null
+                                testResult = when {
+                                    health.isFailure -> TestResult(
+                                        false,
+                                        health.exceptionOrNull()?.message ?: "连接失败"
+                                    )
+                                    session is AuthState.LoggedIn -> TestResult(
+                                        true,
+                                        "连接成功，已登录 ${session.user.displayName}"
+                                    )
+                                    tokenInput.isNotBlank() -> TestResult(
+                                        true,
+                                        "连接成功（API Token 模式）"
+                                    )
+                                    else -> TestResult(
+                                        false,
+                                        "服务器可用，但会话无效，请返回登录页重新登录"
+                                    )
+                                }
+                                testing = false
+                            }
+                        }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (testing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                testResult?.let { result ->
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (result.ok) Icons.Rounded.CheckCircle
+                            else Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (result.ok) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = result.message,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (result.ok) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            SettingsSection(title = "音质", subtitle = "拿不到目标音质时后端会自动降档") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioQuality.entries.chunked(2).forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { quality ->
+                                SelectableChip(
+                                    label = quality.label,
+                                    selected = settings.quality == quality,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { ServiceLocator.settings.setQuality(quality) }
+                                )
+                            }
+                            if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            SettingsSection(title = "外观") {
+                SwitchRow(
+                    title = "深色模式",
+                    subtitle = "桌面端默认浅色，移动端默认深色以省电",
+                    checked = settings.darkTheme,
+                    onCheckedChange = { ServiceLocator.settings.setDarkTheme(it) }
+                )
+                SwitchRow(
+                    title = "跟随系统",
+                    subtitle = "随系统深色/浅色自动切换",
+                    checked = settings.followSystemTheme,
+                    onCheckedChange = { follow ->
+                        ServiceLocator.settings.setFollowSystem(
+                            follow = follow,
+                            systemDark = settings.darkTheme
+                        )
+                    }
+                )
+                SwitchRow(
+                    title = "播放页封面旋转",
+                    subtitle = "全屏播放页封面唱片旋转动画",
+                    checked = settings.rotateCover,
+                    onCheckedChange = { ServiceLocator.settings.setRotateCover(it) }
+                )
+            }
+
+            SettingsSection(title = "播放") {
+                Text(
+                    text = "默认播放模式",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayMode.entries.forEach { mode ->
+                        SelectableChip(
+                            label = mode.label,
+                            selected = settings.playMode == mode,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                PlayerController.setPlayMode(mode)
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SwitchRow(
+                    title = "显示歌词翻译",
+                    subtitle = "歌词页与播放页展示翻译行",
+                    checked = settings.showTranslation,
+                    onCheckedChange = { ServiceLocator.settings.setShowTranslation(it) }
+                )
+            }
+
+            SettingsSection(title = "关于") {
+                InfoRow("应用", "沄音 YunYin (Android)")
+                InfoRow("版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                InfoRow("包名", BuildConfig.APPLICATION_ID)
+                InfoRow("曲库", "QQ 音乐（qqmr 中转）")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "本项目是桌面端 AlgerMusicPlayer「沄音」的 Android 原生移植，" +
+                        "使用 Kotlin + Jetpack Compose + Media3 实现，非 WebView 套壳。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+private data class TestResult(val ok: Boolean, val message: String)
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = LocalYunExtra.current.divider,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = LocalYunExtra.current.textFaint
+)
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    subtitle: String? = null,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(LocalYunExtra.current.glass)
+            .padding(16.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalYunExtra.current.textFaint
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalYunExtra.current.textFaint
+                )
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SelectableChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                else LocalYunExtra.current.glass
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun PrimaryTextButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = androidx.compose.ui.graphics.Color.Black,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalYunExtra.current.textFaint,
+            modifier = Modifier.width(64.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}

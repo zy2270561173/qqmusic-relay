@@ -1,0 +1,19 @@
+[Unit]
+Description=QQMusic Relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/qqmusic-relay
+Environment=RELAY_HOST=0.0.0.0
+Environment=RELAY_PORT=10890
+Environment=RELAY_DATA_DIR=/opt/qqmusic-relay/data
+ExecStart=/opt/qqmusic-relay/.venv/bin/python run.py
+Restart=always
+RestartSec=5
+User=qqrelay
+Group=qqrelay
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,188 @@
+"""SQLite 持久层：建表与异步查询包装。"""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from pathlib import Path
+from typing import Any, Sequence
+
+from .config import get_settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member',
+    status TEXT NOT NULL DEFAULT 'active',
+    api_token_hash TEXT,
+    api_token_prefix TEXT,
+    nickname TEXT NOT NULL DEFAULT '',
+    avatar_path TEXT NOT NULL DEFAULT '',
+    avatar_updated_at INTEGER NOT NULL DEFAULT 0,
+    vip_expires_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    last_login_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    user_agent TEXT,
+    ip TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS qq_credential (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    musicid INTEGER NOT NULL DEFAULT 0,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'unbound',
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    last_checked_at INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS bili_account (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    uid INTEGER NOT NULL DEFAULT 0,
+    uname TEXT,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    cookies_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'unbound',
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS request_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    user_id INTEGER,
+    ip TEXT,
+    source TEXT,
+    cache_hit INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_request_logs_ts ON request_logs(ts);
+CREATE INDEX IF NOT EXISTS idx_request_logs_status ON request_logs(status);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    dedup_key TEXT NOT NULL UNIQUE,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    sent_at INTEGER,
+    error TEXT
+);
+"""
+
+_path: Path | None = None
+
+
+def configure(path: Path | None = None) -> Path:
+    """指定数据库文件路径；缺省为 data/relay.db。"""
+    global _path
+    target = path or get_settings().data_dir / "relay.db"
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _path = target
+    return target
+
+
+def _db_path() -> Path:
+    return _path or configure()
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(_db_path()), timeout=30.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_schema() -> None:
+    """建表 + 增量迁移（新表/新列自动补上，幂等）。"""
+    conn = _connect()
+    try:
+        conn.executescript(SCHEMA)
+        _migrate(conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    return {row[1] for row in rows}
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    if column not in _table_columns(conn, table):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """按版本增量迁移；只加不删，便于老库直接升级。"""
+    # v2: 成员昵称 / 头像 / VIP
+    _ensure_column(conn, "users", "nickname", "nickname TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "users", "avatar_path", "avatar_path TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "users", "avatar_updated_at", "avatar_updated_at INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "users", "vip_expires_at", "vip_expires_at INTEGER NOT NULL DEFAULT 0")
+    conn.execute("PRAGMA user_version = 2")
+
+
+def _run_execute(sql: str, params: Sequence[Any]) -> int:
+    conn = _connect()
+    try:
+        cursor = conn.execute(sql, params)
+        conn.commit()
+        return int(cursor.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def _run_fetchall(sql: str, params: Sequence[Any]) -> list[dict[str, Any]]:
+    conn = _connect()
+    try:
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def _run_fetchone(sql: str, params: Sequence[Any]) -> dict[str, Any] | None:
+    conn = _connect()
+    try:
+        row = conn.execute(sql, params).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+async def execute(sql: str, params: Sequence[Any] = ()) -> int:
+    """执行写语句并返回 lastrowid。"""
+    return await asyncio.to_thread(_run_execute, sql, tuple(params))
+
+
+async def fetchall(sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(_run_fetchall, sql, tuple(params))
+
+
+async def fetchone(sql: str, params: Sequence[Any] = ()) -> dict[str, Any] | None:
+    return await asyncio.to_thread(_run_fetchone, sql, tuple(params))

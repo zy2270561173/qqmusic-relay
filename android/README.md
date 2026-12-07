@@ -1,0 +1,348 @@
+# 沄音 YunYin · Android
+
+桌面端 **AlgerMusicPlayer「沄音」** 的 Android **原生**移植版：Kotlin + Jetpack Compose + Media3，
+不是 HBuilderX / Capacitor / WebView 套壳。
+
+- 包名 / applicationId：`com.muyun.yunyin.android`
+- minSdk 24，targetSdk / compileSdk 35
+- 曲库：QQ 音乐（通过自建 `qqmr` 中转后端 `/v1/*`）
+- 登录：QQMusic Relay 账号 + 密码 → 服务端下发 `qr_session` Cookie（也支持 API Token 覆盖）
+
+---
+
+## 1. 当前完成度
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| 账号登录 | ✅ | `POST /api/auth/login`，CookieJar 持久化 `qr_session`；`/api/auth/me` 校验；登出清 Cookie |
+| 启动门禁 | ✅ | 启动先读设置 → `/api/auth/me` 判断会话 → 未登录进登录页，已登录直接首页 |
+| 首页 | ✅ | 每日推荐 Hero、推荐歌单、热门榜单、新碟上架（有数据时）、新歌速递 |
+| 搜索 | ✅ | 搜索框 + 单曲/歌手/专辑/歌单/MV 五类 Tab、热搜、搜索历史 |
+| 歌单广场 | ✅ | 推荐歌单两列网格、下拉刷新按钮 |
+| 排行榜 | ✅ | 榜单列表 + 榜单详情 |
+| 歌单 / 专辑 / 歌手详情 | ✅ | 头部信息 + 播放全部 / 随机 + 曲目列表；歌手页含「热门歌曲 / 专辑」切换 |
+| 播放 | ✅ | ExoPlayer（Media3）+ 后台播放 + MediaSession 通知栏 / 锁屏控制 |
+| 全屏播放页 | ✅ | 模糊封面背景、旋转唱片、三行歌词预览、进度拖动、播放模式、收藏、音质切换、系统音量 |
+| 歌词页 | ✅ | 逐字（QRC）高亮、自动滚动、点击行跳转、翻译/罗马音字段展示 |
+| 播放队列 | ✅ | 底部抽屉：队列、当前项、切歌、移除、清空、模式切换 |
+| 我的 | ✅ | 账号信息、收藏/历史入口、数据源状态、退出登录 |
+| 收藏 / 历史 | ✅ | DataStore 本地持久化 |
+| 设置 | ✅ | 账号、baseUrl、可选 Token、音质、深色/跟随系统、旋转封面、默认播放模式、歌词翻译 |
+| **局域网连接电脑** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；「我的/设置」显示状态、可断开 |
+| **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
+| **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
+| 单元测试 | ✅ | 19 个用例：QQ JSON 解析 + 局域网协议（`scripts/run_unit_tests.bat`） |
+| 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
+
+---
+
+## 2. 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 语言 / UI | Kotlin 2.2.10、Jetpack Compose（Material3 1.3.1，Compose 1.7.6） |
+| 导航 | Navigation-Compose 2.8.5（单 Activity） |
+| 播放 | Media3 1.5.1：`ExoPlayer` + `MediaSessionService` + `MediaController` |
+| 网络 | OkHttp 4.12 + Retrofit 2.11 + kotlinx.serialization 1.7.3 |
+| 图片 | Coil 2.7.0（内存 + 128MB 磁盘缓存） |
+| 持久化 | DataStore-Preferences（设置）、SharedPreferences（Cookie）、文件（播放队列） |
+| 构建 | AGP 8.12.0 + Gradle 8.14.3 + JDK 17/21 |
+
+> 说明：中转后端返回的是**动态 QQ 原始 JSON**，所以 Retrofit 只负责拼 URL / 发请求，
+> 响应统一转成 `JsonElement`，由容错解析层处理（见第 6 节）。这样后端换 CGI、
+> 增删外层包装都不会导致页面空白。
+
+---
+
+## 3. 目录结构
+
+```
+app/src/main/java/com/muyun/yunyin/android/
+├── YunYinApp.kt              Application：初始化依赖容器 + Coil ImageLoader
+├── MainActivity.kt           唯一 Activity（edge-to-edge、通知权限）
+├── data/
+│   ├── ServiceLocator.kt     极简依赖容器（替代 Hilt）
+│   ├── SettingsRepository.kt DataStore 设置（baseUrl / token / 音质 / 主题…）
+│   ├── MusicStore.kt         收藏、播放历史、搜索历史
+│   └── CookieStore.kt        持久化 CookieJar（qr_session）
+├── remote/                  局域网遥控（桌面端点歌）
+│   ├── LanModels.kt         发现包 / 手动地址解析 / 协议常量
+│   ├── LanDiscovery.kt      UDP 广播探测 + 监听（绑定 31889）
+│   ├── LanClient.kt         /api/info、/api/search、/api/request、/api/status
+│   └── LanRepository.kt     连接状态、扫描、自动重连、点歌/点歌单
+├── api/
+│   ├── ApiClient.kt          OkHttp + Retrofit + 动态 baseUrl/Token 拦截器
+│   ├── QqService.kt          /v1/* 与 /api/auth/* 接口定义
+│   ├── QqJson.kt             QQ 原始 JSON 容错解析（核心）
+│   ├── MusicRepository.kt    业务仓库：搜索/详情/歌单/专辑/歌手/榜单/推荐/歌词/播放地址
+│   └── AuthRepository.kt     登录、会话校验、登出
+├── model/Models.kt           Song / Album / Artist / Playlist / TopList / Lyric …
+├── player/
+│   ├── PlaybackService.kt    MediaSessionService（后台播放 + 通知）
+│   ├── PlayerController.kt   单例：队列、播放模式、状态 StateFlow
+│   ├── SongUrlResolver.kt    自定义 URI → QQ CDN 直链（数据源层解析）
+│   └── MediaItems.kt         Song ↔ MediaItem
+└── ui/
+    ├── AppNavigation.kt      登录门禁 + 底部 Tab + NavHost
+    ├── theme/                配色（#22C55E）、圆角、排版
+    ├── components/           通用组件（SongRow、卡片、加载/错误态、全局歌曲菜单…）
+    ├── lan/                  连接电脑页（发现 / 手动连接 / 状态）
+    ├── home/ search/ detail/ player/ lyric/ settings/ profile/ queue/ login/
+```
+
+---
+
+## 4. 构建
+
+### 4.1 环境要求
+
+| 项 | 要求 |
+|---|---|
+| JDK | 17 或 21（本机为 Zulu 21） |
+| Android SDK | Platform **35** + Build-Tools **35.0.0** |
+| Gradle | 使用仓库自带 wrapper（8.14.3，走腾讯云镜像） |
+| 网络 | 首次构建需访问 `maven.aliyun.com`（已在 `settings.gradle.kts` 配好镜像） |
+
+`ANDROID_HOME` 未设置时，可用 `local.properties` 指定：
+
+```properties
+sdk.dir=C\:\\Users\\<你的用户名>\\AppData\\Local\\Android\\Sdk
+```
+
+（本工程已按本机路径写入 `local.properties`，换机器请改这一行。）
+
+### 4.2 构建命令
+
+```bat
+cd F:\code\GitHub项目\AlgerMusicPlayer-Android
+gradlew.bat assembleDebug
+```
+
+产物：`app\build\outputs\apk\debug\app-debug.apk`
+
+Release 包（未签名，需自行配置签名）：
+
+```bat
+gradlew.bat assembleRelease
+```
+
+### 4.3 已知构建问题
+
+1. **工程路径含中文**（`GitHub项目`）：AGP 会拒绝构建。
+   已在 `gradle.properties` 加入 `android.overridePathCheck=true` 放行。
+2. **单元测试**：`gradlew testDebugUnitTest` 在中文路径下会因 JVM `@argfile`
+   编码问题报 `ClassNotFoundException`（工程本身没问题）。请改用：
+
+   ```bat
+   scripts\run_unit_tests.bat
+   ```
+
+   该脚本直接以命令行参数传 classpath，绕过 argfile。输出 `OK (10 tests)` 即通过。
+3. 若 Gradle 发行版下载失败，可把 `gradle/wrapper/gradle-wrapper.properties` 的
+   `distributionUrl` 换成其它可达镜像（当前为 `mirrors.cloud.tencent.com`）。
+
+---
+
+## 5. 安装与首次使用
+
+```bat
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+或把 APK 传到手机点击安装（需允许「安装未知来源应用」）。
+
+首次启动：
+
+1. 进入登录页，可点「服务器地址」修改 baseUrl（默认 `https://qqmr.muysky.cn`）。
+2. 输入 QQMusic Relay 的**账号 + 密码** → 登录。
+   - 成功后服务端下发 `qr_session` Cookie，App 持久化保存，下次启动免登录。
+3. 登录成功自动进入首页；「我的 → 退出登录」会清空本地会话。
+
+**可选：API Token 模式**（二选一）——「我的 → 设置 → 服务器」里填 `X-API-Token`。
+填了 Token 就优先用 Token，不再要求账号登录。
+
+**音质**：设置页可选 臻品母带 / FLAC / OGG 640k / OGG 320k / MP3 320k / 128k。
+后端拿不到目标音质会自动降档，实际音质由响应头 `X-Quality-Used` 决定。
+
+---
+
+## 6. 局域网连接电脑与点歌
+
+### 6.1 发现与连接
+
+| 环节 | 实现 |
+|---|---|
+| 自动发现 | 向 `255.255.255.255:31889` 发送 UTF-8 文本 `YUNYIN_DISCOVERY_V1`（每 700ms 重发一次，窗口 2.6s） |
+| 接收 | 优先把 `DatagramSocket` 绑定到 31889 并开启 `broadcast`/`soTimeout`，既能收探测的单播回复，也能收桌面端每 3 秒的广播 `beacon`；端口被占用时回落到临时端口 |
+| 手动兜底 | 支持 `192.168.1.10:31888`、`192.168.1.10`、`http://192.168.1.10:31888/` |
+| 校验 | `GET /api/info` 成功后标记已连接并持久化（SharedPreferences `yunyin_lan`） |
+| 自动重连 | `Application.onCreate` 里静默重连上次的电脑；失败保持未连接 |
+| 明文 HTTP | `usesCleartextTraffic="true"` + `res/xml/network_security_config.xml` 显式放行，否则 Android 9+ 直接拦截 |
+
+> 独立 `OkHttpClient`：不经过中转后端那套 baseUrl 重写拦截器，否则局域网请求会被改写。
+
+### 6.2 点歌 / 点歌单
+
+- **任意歌曲**：列表行「更多」按钮或长按 → 全局歌曲菜单 →「点歌到电脑」（未连接时引导去连接页）。
+- **播放页**：底部投送按钮，直接点当前歌曲。
+- **整张歌单**：歌单详情页顶部「点给电脑」，把 App 已加载的曲目按顺序下发。
+- 请求体：
+
+```json
+{
+  "songs": [
+    { "id": 97773, "mid": "0027oMO61wWi55", "name": "晴天", "artist": "周杰伦",
+      "album": "叶惠美", "picUrl": "https://...", "duration": 269, "source": "qq" }
+  ],
+  "priority": "next"
+}
+```
+
+单曲同时附带 `song` 字段以兼容老版本；`priority=next` 让桌面端插到当前播放之后，
+播完自动回到原歌单（桌面端队列逻辑已就绪）。
+
+### 6.3 常见失败原因
+
+1. 手机与电脑不在同一网段（尤其路由器开了 AP 隔离）。
+2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
+3. 桌面端「局域网远程控制」未开启。
+4. 公司/校园网禁止广播，只能手动 IP。
+
+## 7. 关键实现
+
+### 7.1 播放链路
+
+```
+点击歌曲
+  → PlayerController.play(songs, index)
+  → MediaController.setMediaItems([ yunyin://song/{mid} … ])
+  → ExoPlayer 加载
+      → ResolvingDataSource.Resolver 拦截自定义 URI
+          → GET /v1/song/{mid}/url?quality=…（含 X-API-Token / Cookie）
+          → data.midurlinfo[0].purl + data.sip[0] → 真实直链（缓存 60s）
+      → DefaultHttpDataSource 拉流播放
+  → MediaSessionService 前台服务 + 通知栏/锁屏控制
+```
+
+队列里存的是**占位 URI** 而不是真实直链，好处：
+
+- 不必提前为整张歌单请求播放地址（省流量、省时间）；
+- 通知栏的上一首/下一首、随机播放、进度拖动全部由 Media3 正常接管；
+- seek 时只重新解析当前一首（且有 60 秒缓存）。
+
+### 7.2 逐字歌词
+
+`/v1/lyric/{mid}?format=timed` 返回：
+
+```json
+{ "code": 0, "data": { "lines": [
+  { "start": 0, "duration": 4000, "text": "晴天",
+    "chars": [ { "char": "晴", "start": 0, "duration": 500 } ] } ] } }
+```
+
+`LyricLineText` 把每个字渲染成独立的 `SpanStyle`，按 `(当前进度 - 字起点) / 字时长`
+在「未唱色 → 已唱色」之间做颜色插值，实现桌面端 `.word-by-word-lyric` 的逐字扫光效果。
+`format=timed` 不可用时自动回退到 `format=lrc` 纯文本解析。
+
+### 7.3 QQ JSON 容错解析（`QqJson.kt`）
+
+中转后端原样透传上游 JSON，不同 CGI 的字段层级/命名并不统一。解析策略：
+
+1. **显式路径优先**：`data.body.item_song`、`data.dirinfo.title` …
+2. **别名兜底**：`mid` / `songmid` / `songMid`，`name` / `title` / `songname`，`interval` / `songtime`…
+3. **形状识别**：拿不到显式路径时递归走整棵 JSON 树，按「有 mid + 有名字 + 有歌手/时长」识别歌曲，
+   按「有标题 + 有封面 + 有 id/播放量」识别歌单，避免把歌曲内嵌的 `album` 对象误判成歌曲；
+4. **统一去重**：按 mid / id 保留首次出现，维持原始顺序。
+
+10 个单元测试覆盖搜索、歌单、专辑、榜单、推荐、逐字歌词、LRC 回退、播放地址拼装、错误信封。
+
+### 7.4 登录与会话
+
+- `PersistentCookieJar` 实现 OkHttp `CookieJar`，把 `qr_session` 存进 SharedPreferences
+  （OkHttp 的 Cookie 接口是同步的，SharedPreferences 的内存缓存正好合适）。
+- 同一个 `OkHttpClient` 同时被 Retrofit 和图片加载之外的请求复用，`/v1/*` 自动带 Cookie。
+- `BaseUrlAndTokenInterceptor` 负责把请求重写到用户配置的 baseUrl（支持带路径前缀、局域网 IP）
+  并按需附加 `X-API-Token`。
+
+---
+
+## 8. 接口映射
+
+| App 功能 | 接口 |
+|---|---|
+| 登录 / 会话 / 登出 | `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout` |
+| 搜索（5 类） | `GET /v1/search?keyword=&type=song|singer|album|songlist|mv` |
+| 热搜 / 补全 | `GET /v1/search/hotkey`、`GET /v1/search/complete` |
+| 首页推荐 | `GET /v1/recommend?type=guess|songlist|newsong|feed` |
+| 榜单 | `GET /v1/top`、`GET /v1/top/{id}` |
+| 歌单详情 | `GET /v1/songlist/{id}` |
+| 专辑详情 | `GET /v1/album/{mid}`、`GET /v1/album/{mid}/songs` |
+| 歌手页 | `GET /v1/singer/{mid}`、`/songs`、`/albums` |
+| 播放地址 | `GET /v1/song/{mid}/url?quality=` |
+| 歌词 | `GET /v1/lyric/{mid}?format=timed|lrc` |
+| 健康检查 | `GET /v1/health` |
+| 局域网发现 | UDP `255.255.255.255:31889` ↔ `YUNYIN_DISCOVERY_V1` |
+| 电脑信息 / 搜索 / 点歌 / 当前播放 | `GET /api/info`、`GET /api/search`、`POST /api/request`、`GET /api/status` |
+
+---
+
+## 9. 与桌面端的差异
+
+| 项 | 桌面端 | Android |
+|---|---|---|
+| 布局 | 左侧图标菜单 + 顶部搜索条 + 底部播放条 | 底部 5 Tab + 迷你播放条（移动端形态） |
+| 播放页 | 右侧歌词 + 3D 封面（Cover3D） | 全屏模糊背景 + 圆形旋转唱片 + 三行歌词预览 |
+| 歌词页 | 独立 Electron 歌词窗口 | 独立全屏路由，逐字高亮 |
+| 「热门歌手 / 新碟上架」 | 有专门接口 | 后端无对应接口，改为「推荐歌单 + 热门榜单 + 新歌」；`recommend?type=feed` 返回专辑时才展示「新碟上架」 |
+| Token | 设置页填写 | 账号登录（Cookie）为主，Token 为可选覆盖 |
+| 音量 | 应用内音量滑杆 | 系统媒体音量（`STREAM_MUSIC`，可调且与硬件键同步） |
+| 音效 / EQ / 睡眠定时器 / 桌面歌词 | 有 | 暂未实现（见 TODO） |
+| 数据源 | 本机 Python 桥接（netease 兼容协议） | 远程 qqmr 中转（QQ 原始 JSON） |
+
+视觉上保留了桌面端的设计语言：`#22C55E` 强调色、深色近黑底（`#0B0B0C`/`#161616`）、
+20dp 圆角卡片、半透明玻璃质感、封面大图 + 渐变遮罩。
+
+---
+
+## 10. 测试
+
+```bat
+scripts\run_unit_tests.bat
+```
+
+预期：
+
+```
+[2/2] Running QqJsonTest...
+JUnit version 4.13.2
+...................
+Time: 0.124
+
+OK (19 tests)
+```
+
+覆盖点：
+- QQ JSON：搜索歌曲字段、无显式路径时递归识别、歌单头部+曲目、专辑 basicInfo、逐字歌词时间轴与二分定位、LRC 回退解析、播放地址（sip 拼接 / 绝对地址 / 空 purl）、推荐歌单 `v_hot`、榜单、错误信封。
+- 局域网：手动地址解析（端口/协议前缀/非法输入）、发现包与 beacon 解析、保存地址往返、单曲/整单请求体字段、Song→点歌结构映射（数字 id 与 mid 兜底）。
+
+---
+
+## 11. TODO（后续可扩展）
+
+- [ ] **下载**：歌曲/歌词离线下载、下载管理页、断点续传
+- [ ] **本地音乐**：MediaStore 扫描、本地歌单、ID3/FLAC 标签读取
+- [ ] **MV / B 站源**：`/v1/mv/*`、`/v1/bili/*`（播放需带 `Referer: https://www.bilibili.com/`，
+      可用自定义 `DataSource` 注入 header；本版本只做 QQ 音频源）
+- [ ] **评论**：`/v1/comments`（接口已列入文档，未接 UI）
+- [ ] **桌面级播放能力**：均衡器、播放速度、睡眠定时器、音频焦点精细化
+- [ ] **跨设备**：播放进度云同步、账号收藏同步（后端若提供）
+- [ ] **平板 / 横屏**：双栏布局（桌面端 tabletMode 的对应实现）
+- [ ] **下载与缓存策略**：离线缓存整首、LRU 清理
+
+---
+
+## 12. 声明
+
+- 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
+- 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。
+- 仓库内**不含**任何真实 Token；测试 Token 请通过设置页或登录页输入。

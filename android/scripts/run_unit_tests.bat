@@ -1,0 +1,24 @@
+@echo off
+REM Unit tests runner for Windows.
+REM AGP's testDebugUnitTest writes the test JVM classpath into an @argfile which
+REM java parses using the system ANSI code page; when the project path contains
+REM non-ASCII characters (e.g. Chinese) the classpath is decoded incorrectly and
+REM the test class fails to load. This script passes the classpath directly.
+setlocal enabledelayedexpansion
+cd /d "%~dp0.."
+
+echo [1/2] Compiling...
+call gradlew.bat compileDebugUnitTestKotlin --console=plain -q
+if errorlevel 1 exit /b 1
+
+set GC=%USERPROFILE%\.gradle\caches\modules-2\files-2.1
+set CP=app\build\tmp\kotlin-classes\debugUnitTest;app\build\tmp\kotlin-classes\debug
+
+for /f "delims=" %%F in ('dir /b /s "%GC%\org.jetbrains.kotlin\kotlin-stdlib\2.2.10\*.jar" 2^>nul') do set CP=!CP!;%%F
+for /f "delims=" %%F in ('dir /b /s "%GC%\org.jetbrains.kotlinx\kotlinx-serialization-json-jvm\1.7.3\*.jar" 2^>nul') do set CP=!CP!;%%F
+for /f "delims=" %%F in ('dir /b /s "%GC%\org.jetbrains.kotlinx\kotlinx-serialization-core-jvm\1.7.3\*.jar" 2^>nul') do set CP=!CP!;%%F
+for /f "delims=" %%F in ('dir /b /s "%GC%\junit\junit\4.13.2\*.jar" 2^>nul') do set CP=!CP!;%%F
+for /f "delims=" %%F in ('dir /b /s "%GC%\org.hamcrest\hamcrest-core\1.3\*.jar" 2^>nul') do set CP=!CP!;%%F
+
+echo [2/2] Running QqJsonTest...
+java -cp "!CP!" org.junit.runner.JUnitCore com.muyun.yunyin.android.api.QqJsonTest com.muyun.yunyin.android.remote.LanProtocolTest

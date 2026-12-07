@@ -1,0 +1,28 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { loadMe, state } from './store'
+
+const routes = [
+  { path: '/login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
+  { path: '/', component: () => import('./views/OverviewView.vue') },
+  { path: '/qq', component: () => import('./views/QqView.vue') },
+  { path: '/bili', component: () => import('./views/BiliView.vue') },
+  { path: '/users', component: () => import('./views/UsersView.vue') },
+  { path: '/tokens', component: () => import('./views/TokensView.vue') },
+  { path: '/docs', component: () => import('./views/DocsView.vue') },
+  { path: '/logs', component: () => import('./views/LogsView.vue') },
+  { path: '/settings', component: () => import('./views/SettingsView.vue') },
+  { path: '/profile', component: () => import('./views/ProfileView.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
+]
+
+export const router = createRouter({
+  history: createWebHistory('/admin/'),
+  routes,
+})
+
+router.beforeEach(async (to) => {
+  if (to.meta.public) return true
+  if (!state.ready) await loadMe()
+  if (!state.user) return { path: '/login', query: { next: to.fullPath } }
+  return true
+})

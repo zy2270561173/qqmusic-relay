@@ -1,0 +1,484 @@
+package com.muyun.yunyin.android.ui.search
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.muyun.yunyin.android.api.MusicRepository
+import com.muyun.yunyin.android.data.ServiceLocator
+import com.muyun.yunyin.android.model.Album
+import com.muyun.yunyin.android.model.Artist
+import com.muyun.yunyin.android.model.Playlist
+import com.muyun.yunyin.android.model.SearchType
+import com.muyun.yunyin.android.model.Song
+import com.muyun.yunyin.android.player.PlayerController
+import com.muyun.yunyin.android.ui.components.AlbumCard
+import com.muyun.yunyin.android.ui.components.ArtistRow
+import com.muyun.yunyin.android.ui.components.EmptyState
+import com.muyun.yunyin.android.ui.components.ErrorState
+import com.muyun.yunyin.android.ui.components.LoadState
+import com.muyun.yunyin.android.ui.components.LoadingState
+import com.muyun.yunyin.android.ui.components.PlaylistCard
+import com.muyun.yunyin.android.ui.components.SongRow
+import com.muyun.yunyin.android.ui.components.rememberLoad
+import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+
+private data class SearchBundle(
+    val songs: List<Song> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
+    val mvs: List<Song> = emptyList()
+)
+
+/**
+ * 搜索页：搜索框 + 类型 Tab（单曲/歌手/专辑/歌单/MV），
+ * 空态展示热搜与历史，对应桌面端 views/search + SearchBar 的移动端形态。
+ */
+@Composable
+fun SearchScreen(
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenPlayer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var input by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(SearchType.SONG) }
+    var refreshKey by remember { mutableStateOf(0) }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    val settings by ServiceLocator.settings.state.collectAsState()
+    val history by ServiceLocator.musicStore.searchHistory.collectAsState()
+
+    fun submit(keyword: String) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return
+        input = trimmed
+        submitted = trimmed
+        ServiceLocator.musicStore.addSearchHistory(trimmed)
+        keyboard?.hide()
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        SearchInput(
+            value = input,
+            onValueChange = { input = it },
+            onSearch = { submit(input) },
+            onClear = { input = "" }
+        )
+
+        SearchTypeTabs(
+            selected = type,
+            onSelect = {
+                type = it
+                if (submitted.isNotBlank()) refreshKey++
+            }
+        )
+
+        if (!settings.isConfigured) {
+            TokenHint(onOpenSettings = onOpenSettings)
+        }
+
+        if (submitted.isBlank()) {
+            SearchIdle(
+                history = history,
+                onPick = { submit(it) },
+                onClearHistory = { ServiceLocator.musicStore.clearSearchHistory() }
+            )
+        } else {
+            val state = rememberLoad(submitted + "|" + type.name + "|" + refreshKey) {
+                loadSearch(type, submitted)
+            }
+            when (val current = state) {
+                is LoadState.Loading -> LoadingState()
+                is LoadState.Failure -> ErrorState(
+                    message = current.message,
+                    onRetry = { refreshKey++ }
+                )
+                is LoadState.Success -> SearchResultList(
+                    type = type,
+                    bundle = current.data,
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onOpenPlayer = onOpenPlayer
+                )
+            }
+        }
+    }
+}
+
+private suspend fun loadSearch(type: SearchType, keyword: String): Result<SearchBundle> {
+    val repo: MusicRepository = ServiceLocator.repository
+    return when (type) {
+        SearchType.SONG -> repo.searchSongs(keyword).map { SearchBundle(songs = it) }
+        SearchType.SINGER -> repo.searchArtists(keyword).map { SearchBundle(artists = it) }
+        SearchType.ALBUM -> repo.searchAlbums(keyword).map { SearchBundle(albums = it) }
+        SearchType.SONGLIST -> repo.searchPlaylists(keyword).map { SearchBundle(playlists = it) }
+        SearchType.MV -> repo.searchMvs(keyword).map { SearchBundle(mvs = it) }
+    }
+}
+
+@Composable
+private fun SearchInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onClear: () -> Unit
+) {
+    val extra = LocalYunExtra.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (extra.isDark) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.07f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.05f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = extra.textFaint,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = "搜索歌曲 / 歌手 / 专辑 / 歌单",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.textFaint
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(onClick = onClear, modifier = Modifier.size(24.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "清空",
+                    tint = extra.textFaint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchTypeTabs(selected: SearchType, onSelect: (SearchType) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        SearchType.tabs.forEach { tab ->
+            FilterChip(
+                selected = selected == tab,
+                onClick = { onSelect(tab) },
+                label = {
+                    Text(tab.label, style = MaterialTheme.typography.labelMedium)
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                    selectedLabelColor = MaterialTheme.colorScheme.primary,
+                    labelColor = LocalYunExtra.current.textFaint
+                ),
+                shape = RoundedCornerShape(999.dp),
+                border = null
+            )
+        }
+    }
+}
+
+@Composable
+private fun TokenHint(onOpenSettings: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
+            .clickable(onClick = onOpenSettings)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "尚未配置 API Token，点此填写后才能搜索与播放",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun SearchIdle(
+    history: List<String>,
+    onPick: (String) -> Unit,
+    onClearHistory: () -> Unit
+) {
+    val hot = rememberLoad("hotkey") { ServiceLocator.repository.hotKeys() }
+
+    LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+        if (history.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = LocalYunExtra.current.textFaint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "搜索历史",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "清空",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalYunExtra.current.textFaint,
+                        modifier = Modifier.clickable(onClick = onClearHistory)
+                    )
+                }
+            }
+            item {
+                FlowRowChips(items = history, onPick = onPick)
+            }
+        }
+
+        item {
+            Text(
+                text = "热搜",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+            )
+        }
+
+        when (val hotState = hot) {
+            is LoadState.Loading -> item {
+                LoadingState(modifier = Modifier.height(120.dp))
+            }
+            is LoadState.Failure -> item {
+                Text(
+                    text = hotState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalYunExtra.current.textFaint
+                )
+            }
+            is LoadState.Success -> item {
+                if (hotState.data.isEmpty()) {
+                    Text(
+                        text = "暂无热搜数据",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalYunExtra.current.textFaint
+                    )
+                } else {
+                    FlowRowChips(items = hotState.data, onPick = onPick)
+                }
+            }
+        }
+    }
+}
+
+/** 简易流式标签（避免引入 experimental FlowRow API）。 */
+@Composable
+private fun FlowRowChips(items: List<String>, onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(3).forEach { rowItems ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowItems.forEach { item ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(LocalYunExtra.current.glass)
+                            .clickable { onPick(item) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = item,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultList(
+    type: SearchType,
+    bundle: SearchBundle,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenPlayer: () -> Unit
+) {
+    val songs = when (type) {
+        SearchType.SONG -> bundle.songs
+        SearchType.MV -> bundle.mvs
+        else -> emptyList()
+    }
+
+    if (type == SearchType.SONG && songs.isEmpty()) {
+        EmptyState(text = "没有找到相关歌曲")
+        return
+    }
+    if (type == SearchType.SINGER && bundle.artists.isEmpty()) {
+        EmptyState(text = "没有找到相关歌手")
+        return
+    }
+    if (type == SearchType.ALBUM && bundle.albums.isEmpty()) {
+        EmptyState(text = "没有找到相关专辑")
+        return
+    }
+    if (type == SearchType.SONGLIST && bundle.playlists.isEmpty()) {
+        EmptyState(text = "没有找到相关歌单")
+        return
+    }
+    if (type == SearchType.MV && bundle.mvs.isEmpty()) {
+        EmptyState(text = "没有找到相关 MV")
+        return
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        when (type) {
+            SearchType.SONG -> items(songs.withIndex().toList(), key = { it.value.mid }) { indexed ->
+                SongRow(
+                    song = indexed.value,
+                    onClick = {
+                        PlayerController.play(songs, indexed.index)
+                        onOpenPlayer()
+                    }
+                )
+            }
+
+            SearchType.MV -> items(songs.withIndex().toList(), key = { it.value.mid }) { indexed ->
+                SongRow(
+                    song = indexed.value,
+                    onClick = {
+                        PlayerController.play(songs, indexed.index)
+                        onOpenPlayer()
+                    }
+                )
+            }
+
+            SearchType.SINGER -> items(bundle.artists, key = { it.mid }) { artist ->
+                ArtistRow(artist = artist, onClick = { onOpenArtist(artist.mid) })
+            }
+
+            SearchType.ALBUM -> items(bundle.albums.chunked(2)) { rowAlbums ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowAlbums.forEach { album ->
+                        AlbumCard(
+                            album = album,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpenAlbum(album.mid) }
+                        )
+                    }
+                    if (rowAlbums.size == 1) Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            SearchType.SONGLIST -> items(bundle.playlists.chunked(2)) { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowItems.forEach { playlist ->
+                        PlaylistCard(
+                            playlist = playlist,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpenPlaylist(playlist.id) }
+                        )
+                    }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}

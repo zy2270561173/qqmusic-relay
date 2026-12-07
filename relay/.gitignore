@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 运行时数据（含凭证与数据库，绝不入库）
+data/
+*.db
+*.db-wal
+*.db-shm
+secret.key
+initial_admin.txt
+initial_global_token.txt
+initial_global_token.txt
+initial_admin.txt
+
+# 前端
+node_modules/
+
+.vite/
+*.log
+
+# 系统
+.DS_Store
+Thumbs.db
+
+release/

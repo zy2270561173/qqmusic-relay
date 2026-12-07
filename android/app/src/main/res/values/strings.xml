@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">沄音</string>
+    <string name="player_channel_name">播放控制</string>
+    <string name="player_channel_desc">音乐播放后台服务</string>
+</resources>
