@@ -163,6 +163,12 @@ def create_app() -> FastAPI:
 
     settings = get_settings()
     if settings.admin_dist and (settings.admin_dist / "index.html").exists():
+        @app.get("/admin", include_in_schema=False)
+        async def admin_redirect():
+            from fastapi.responses import RedirectResponse
+
+            return RedirectResponse(url="/admin/", status_code=307)
+
         app.mount(
             "/admin",
             SPAStaticFiles(
