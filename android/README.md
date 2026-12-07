@@ -26,13 +26,14 @@
 | 全屏播放页 | ✅ | 模糊封面背景、旋转唱片、三行歌词预览、进度拖动、播放模式、收藏、音质切换、系统音量 |
 | 歌词页 | ✅ | 逐字（QRC）高亮、自动滚动、点击行跳转、翻译/罗马音字段展示 |
 | 播放队列 | ✅ | 底部抽屉：队列、当前项、切歌、移除、清空、模式切换 |
-| 我的 | ✅ | 账号信息、收藏/历史入口、数据源状态、退出登录 |
+| 我的 | ✅ | 个人中心头像 + 昵称（自动同步）、会员标识、收藏/历史入口、数据源状态、退出登录 |
+| MV | ✅ | 搜索 MV Tab → MV 详情（封面/简介/播放量）→ 视频播放页（Media3 ExoPlayer + PlayerView） |
 | 收藏 / 历史 | ✅ | DataStore 本地持久化 |
 | 设置 | ✅ | 账号、baseUrl、Token 只读展示（可清空/重新获取）、音质、深色/跟随系统、旋转封面、默认播放模式、歌词翻译 |
 | **局域网连接电脑** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；「我的/设置」显示状态、可断开 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
 | **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
-| 单元测试 | ✅ | 28 个用例：QQ JSON 解析 + 局域网协议 + Token 获取（`scripts/run_unit_tests.bat`） |
+| 单元测试 | ✅ | 37 个用例：QQ JSON / 局域网协议 / Token / MV 解析（`scripts/run_unit_tests.bat`） |
 | 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
 
 ---
@@ -88,6 +89,7 @@ app/src/main/java/com/muyun/yunyin/android/
     ├── theme/                配色（#22C55E）、圆角、排版
     ├── components/           通用组件（SongRow、卡片、加载/错误态、全局歌曲菜单…）
     ├── lan/                  连接电脑页（发现 / 手动连接 / 状态）
+    ├── mv/                   MV 详情 + 视频播放（ExoPlayer + PlayerView）
     ├── home/ search/ detail/ player/ lyric/ settings/ profile/ queue/ login/
 ```
 
@@ -287,6 +289,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | 歌手页 | `GET /v1/singer/{mid}`、`/songs`、`/albums` |
 | 播放地址 | `GET /v1/song/{mid}/url?quality=` |
 | 歌词 | `GET /v1/lyric/{mid}?format=timed|lrc` |
+| MV | `GET /v1/mv/{vid}?source=qq`（详情 + 播放地址） |
+| 个人中心头像 | `GET {baseUrl}/api/avatar/{uid}?v=版本号`（`/api/auth/me` 的 `avatar_url`） |
 | 健康检查 | `GET /v1/health` |
 | 局域网发现 | UDP `255.255.255.255:31889` ↔ `YUNYIN_DISCOVERY_V1` |
 | 电脑信息 / 搜索 / 点歌 / 当前播放 | `GET /api/info`、`GET /api/search`、`POST /api/request`、`GET /api/status` |
@@ -325,7 +329,7 @@ JUnit version 4.13.2
 ...................
 Time: 0.124
 
-OK (28 tests)
+OK (37 tests)
 ```
 
 覆盖点：
@@ -408,7 +412,38 @@ OK (28 tests)
 |---|---|---|
 | ![首页深色](docs/screenshots/home_dark.png) | ![歌单深色](docs/screenshots/playlist_dark.png) | ![播放深色](docs/screenshots/player_dark.png) |
 
-## 13. 声明
+## 13. MV 与成员头像（本轮新增）
+
+### 13.1 MV
+
+| 环节 | 实现 |
+|---|---|
+| 搜索 | `/v1/search?type=mv` 的 `item_mv[]` → `Mv(id, vid, name, cover, artist, duration, playCount)`；**播放主键是 `vid`**，`id` 只是数字串 |
+| 详情 | `/v1/mv/{vid}?source=qq`：`detail.data[vid]` 取名称/封面/简介/歌手/播放量 |
+| 地址 | `urls.data[vid]` 的 `mp4[]` 与 `hls[]`：优先 `format=264`，其次任意；真实地址在 **`freeflow_url`**（`url` 常只有域名，是占位） |
+| 播放 | Media3 `ExoPlayer` + `PlayerView`（自带播放/暂停、进度拖动）；进入时暂停本机音频，退出自动恢复 |
+| 兼容 | 只有 H.265 源时照常尝试并提示「部分设备可能无法硬解」；HTTP 状态错误 / 解码失败都有中文提示 |
+| 清洗 | 搜索结果里的 `<em>关键词</em>` 高亮标签会去掉后再展示 |
+
+实测：MuMu（Android 15，软解 HEVC）与真机（Android 16）均能播放同一支 MV；真机上进入 MV 后音乐 `PAUSED`，返回后自动恢复 `PLAYING`。
+
+| MV 列表 | MV 详情 | 视频播放 |
+|---|---|---|
+| ![MV 列表](docs/screenshots/mv_list.png) | ![MV 详情](docs/screenshots/mv_detail.png) | ![播放](docs/screenshots/mv_player.png) |
+
+### 13.2 成员头像
+
+- 登录/启动时解析 `/api/auth/me` 的 `data.user`：`nickname`、`avatar_url`、`vip`。
+- `avatar_url` 若为相对路径（如 `/api/avatar/2?v=…`）自动拼 `baseUrl`；已是绝对地址则原样使用。
+- 头像 URL 带 `?v=版本号`，更换后版本变化 → Coil 自动重新请求，无需手动清缓存。
+- 资料持久化到 DataStore（`avatar_url / nickname / vip`），冷启动立刻能显示，断网时用缓存兜底。
+- 「我的」页头部显示头像 + 昵称 + VIP 角标；点右上角刷新或进入页面都会重新拉一次 `/api/auth/me`。
+- 未上传头像时用昵称首字 + 品牌渐变兜底；未登录不显示头像。
+- 点头像弹出提示：头像需在网页端「个人中心」更换，可点「刷新资料」立即同步。
+
+![我的页头像](docs/screenshots/profile_avatar.png)
+
+## 14. 声明
 
 - 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
 - 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。

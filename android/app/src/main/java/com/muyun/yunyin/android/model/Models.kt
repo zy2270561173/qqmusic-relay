@@ -96,6 +96,32 @@ data class TopList(
     val songCount: Int = 0
 )
 
+/** MV / 视频条目（搜索接口 item_mv 与 /v1/mv 详情共用）。 */
+@Serializable
+data class Mv(
+    val id: String,
+    val vid: String,
+    val name: String,
+    val coverUrl: String = "",
+    val artist: String = "",
+    val durationSeconds: Int = 0,
+    val playCount: Long = 0
+) {
+    val durationText: String get() = formatDuration(durationSeconds)
+}
+
+/** MV 详情 + 可播放地址（qq 源）。 */
+data class MvDetail(
+    val mv: Mv,
+    /** 直链；null 表示后端未返回可用地址 */
+    val url: String? = null,
+    val description: String = "",
+    /** 264 / 265；0 表示未知 */
+    val format: Int = 0
+) {
+    val playable: Boolean get() = !url.isNullOrBlank()
+}
+
 /** 逐字歌词：一个字符（或英文单词）及其高亮区间。 */
 @Serializable
 data class LyricChar(

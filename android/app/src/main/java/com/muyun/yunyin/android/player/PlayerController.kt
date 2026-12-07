@@ -215,6 +215,18 @@ object PlayerController {
         }
     }
 
+    /** 暂停本机音频（MV 播放时让出音频焦点）。 */
+    fun pause() {
+        controller?.pause()
+    }
+
+    /** 恢复本机音频。 */
+    fun play() {
+        val player = controller ?: return
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+    }
+
     fun next() {
         val player = controller ?: return
         if (player.hasNextMediaItem()) {

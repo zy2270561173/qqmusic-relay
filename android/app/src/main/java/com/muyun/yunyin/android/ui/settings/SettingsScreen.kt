@@ -52,6 +52,8 @@ import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.model.AudioQuality
 import com.muyun.yunyin.android.model.PlayMode
 import com.muyun.yunyin.android.player.PlayerController
+import com.muyun.yunyin.android.ui.components.UserAvatar
+import com.muyun.yunyin.android.ui.components.VipBadge
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
 import kotlinx.coroutines.launch
@@ -91,16 +93,23 @@ fun SettingsScreen(
                 title = "账号",
                 subtitle = "使用中转后端的账号登录（会话 Cookie qr_session）"
             ) {
+                val accountUser = (auth as? AuthState.LoggedIn)?.user
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    UserAvatar(user = accountUser, size = 44.dp)
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when (val a = auth) {
-                                is AuthState.LoggedIn -> a.user.displayName
-                                else -> "未登录"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = accountUser?.displayName ?: "未登录",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            if (accountUser?.vip == true) {
+                                Spacer(Modifier.width(6.dp))
+                                VipBadge()
+                            }
+                        }
                         Text(
                             text = when (auth) {
                                 is AuthState.LoggedIn -> "已登录，/v1 接口优先使用自动获取的 Token"

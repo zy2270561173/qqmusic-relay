@@ -62,6 +62,8 @@ import com.muyun.yunyin.android.ui.home.HomeScreen
 import com.muyun.yunyin.android.ui.lan.LanScreen
 import com.muyun.yunyin.android.ui.login.LoginScreen
 import com.muyun.yunyin.android.ui.lyric.LyricScreen
+import com.muyun.yunyin.android.ui.mv.MvDetailScreen
+import com.muyun.yunyin.android.ui.mv.MvPlayerScreen
 import com.muyun.yunyin.android.ui.player.NowPlayingScreen
 import com.muyun.yunyin.android.ui.profile.LibraryListScreen
 import com.muyun.yunyin.android.ui.profile.ProfileScreen
@@ -86,11 +88,15 @@ private object Routes {
     const val ALBUM_DETAIL = "album/{mid}"
     const val ARTIST_DETAIL = "artist/{mid}"
     const val TOP_DETAIL = "top/{id}"
+    const val MV_DETAIL = "mv/{vid}"
+    const val MV_PLAYER = "mv/{vid}/play"
 
     fun playlist(id: Long) = "playlist/$id"
     fun album(mid: String) = "album/$mid"
     fun artist(mid: String) = "artist/$mid"
     fun top(id: Int) = "top/$id"
+    fun mv(vid: String) = "mv/$vid"
+    fun mvPlay(vid: String) = "mv/$vid/play"
 }
 
 private data class TabItem(
@@ -263,7 +269,8 @@ private fun MainShell() {
                         onOpenAlbum = { navController.navigate(Routes.album(it)) },
                         onOpenPlaylist = { navController.navigate(Routes.playlist(it)) },
                         onOpenPlayer = { openPlayer() },
-                        onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onOpenMv = { navController.navigate(Routes.mv(it)) }
                     )
                 }
 
@@ -331,6 +338,27 @@ private fun MainShell() {
                         topId = entry.arguments?.getInt("id") ?: 0,
                         onBack = { navController.popBackStack() },
                         onOpenPlayer = { openPlayer() }
+                    )
+                }
+
+                composable(
+                    route = Routes.MV_DETAIL,
+                    arguments = listOf(navArgument("vid") { type = NavType.StringType })
+                ) { entry ->
+                    MvDetailScreen(
+                        vid = entry.arguments?.getString("vid").orEmpty(),
+                        onBack = { navController.popBackStack() },
+                        onPlay = { navController.navigate(Routes.mvPlay(it)) }
+                    )
+                }
+
+                composable(
+                    route = Routes.MV_PLAYER,
+                    arguments = listOf(navArgument("vid") { type = NavType.StringType })
+                ) { entry ->
+                    MvPlayerScreen(
+                        vid = entry.arguments?.getString("vid").orEmpty(),
+                        onBack = { navController.popBackStack() }
                     )
                 }
 

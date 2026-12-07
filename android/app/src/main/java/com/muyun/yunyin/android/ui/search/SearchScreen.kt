@@ -51,6 +51,7 @@ import com.muyun.yunyin.android.api.MusicRepository
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.model.Album
 import com.muyun.yunyin.android.model.Artist
+import com.muyun.yunyin.android.model.Mv
 import com.muyun.yunyin.android.model.Playlist
 import com.muyun.yunyin.android.model.SearchType
 import com.muyun.yunyin.android.model.Song
@@ -61,6 +62,7 @@ import com.muyun.yunyin.android.ui.components.EmptyState
 import com.muyun.yunyin.android.ui.components.ErrorState
 import com.muyun.yunyin.android.ui.components.LoadState
 import com.muyun.yunyin.android.ui.components.LoadingState
+import com.muyun.yunyin.android.ui.components.MvRow
 import com.muyun.yunyin.android.ui.components.PlaylistCard
 import com.muyun.yunyin.android.ui.components.SongRow
 import com.muyun.yunyin.android.ui.components.rememberLoad
@@ -71,7 +73,7 @@ private data class SearchBundle(
     val artists: List<Artist> = emptyList(),
     val albums: List<Album> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
-    val mvs: List<Song> = emptyList()
+    val mvs: List<Mv> = emptyList()
 )
 
 /**
@@ -85,6 +87,7 @@ fun SearchScreen(
     onOpenPlaylist: (Long) -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMv: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var input by remember { mutableStateOf("") }
@@ -151,7 +154,8 @@ fun SearchScreen(
                     onOpenArtist = onOpenArtist,
                     onOpenAlbum = onOpenAlbum,
                     onOpenPlaylist = onOpenPlaylist,
-                    onOpenPlayer = onOpenPlayer
+                    onOpenPlayer = onOpenPlayer,
+                    onOpenMv = onOpenMv
                 )
             }
         }
@@ -389,13 +393,10 @@ private fun SearchResultList(
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
-    onOpenPlayer: () -> Unit
+    onOpenPlayer: () -> Unit,
+    onOpenMv: (String) -> Unit
 ) {
-    val songs = when (type) {
-        SearchType.SONG -> bundle.songs
-        SearchType.MV -> bundle.mvs
-        else -> emptyList()
-    }
+    val songs = if (type == SearchType.SONG) bundle.songs else emptyList()
 
     if (type == SearchType.SONG && songs.isEmpty()) {
         EmptyState(text = "没有找到相关歌曲")
@@ -432,14 +433,8 @@ private fun SearchResultList(
                 )
             }
 
-            SearchType.MV -> items(songs.withIndex().toList(), key = { it.value.mid }) { indexed ->
-                SongRow(
-                    song = indexed.value,
-                    onClick = {
-                        PlayerController.play(songs, indexed.index)
-                        onOpenPlayer()
-                    }
-                )
+            SearchType.MV -> items(bundle.mvs, key = { it.vid }) { mv ->
+                MvRow(mv = mv, onClick = { onOpenMv(mv.vid) })
             }
 
             SearchType.SINGER -> items(bundle.artists, key = { it.mid }) { artist ->

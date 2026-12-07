@@ -22,9 +22,26 @@ import java.net.UnknownHostException
 data class AuthUser(
     val username: String,
     val nickname: String = "",
-    val avatar: String = ""
+    /** 个人中心头像的完整 URL（相对路径已按 baseUrl 补全），空表示未上传 */
+    val avatarUrl: String = "",
+    val vip: Boolean = false
 ) {
     val displayName: String get() = nickname.ifBlank { username }
+
+    /** 没有头像时的兜底文字：昵称/用户名首字。 */
+    val avatarFallback: String get() = displayName.trim().take(1).ifBlank { "沄" }
+}
+
+/**
+ * 把 `/api/auth/me` 里的 `avatar_url` 补成绝对地址。
+ * 可能是 `/api/avatar/2?v=1796651873` 这样的相对路径，也可能已经是 http(s) 绝对地址。
+ */
+fun absoluteAvatarUrl(baseUrl: String, raw: String?): String {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return ""
+    if (value.startsWith("http://") || value.startsWith("https://")) return value
+    val base = baseUrl.trim().trimEnd('/')
+    return if (value.startsWith("/")) base + value else "$base/$value"
 }
 
 sealed interface AuthState {
@@ -117,7 +134,7 @@ class AuthRepository(
             return AuthState.LoggedOut
         }
 
-        settings.saveAuthUsername(user.username)
+        persistProfile(user)
         if (settings.current.token.isBlank()) {
             fetchAndSaveToken()
         }
@@ -133,14 +150,46 @@ class AuthRepository(
         return state
     }
 
+    /** 把资料写入 DataStore，重启后仍能立刻显示头像/昵称。 */
+    private suspend fun persistProfile(user: AuthUser) {
+        settings.saveProfile(
+            username = user.username,
+            nickname = user.nickname,
+            avatarUrl = user.avatarUrl,
+            vip = user.vip
+        )
+    }
+
+    /**
+     * 进入「我的」页 / 手动刷新时调用：重新拉 `/api/auth/me`，
+     * 头像、昵称、会员状态有变化会同步到 UI 与本地存储。
+     */
+    suspend fun refreshProfile(): Result<AuthUser> = withContext(Dispatchers.IO) {
+        runCatching {
+            val user = parseUser(service.me().unwrapData())
+                ?: throw ApiException("无法解析用户资料")
+            persistProfile(user)
+            if (_state.value is AuthState.LoggedIn) {
+                _state.value = AuthState.LoggedIn(user)
+            }
+            user
+        }
+    }
+
     private suspend fun bestEffortUser(): AuthUser {
         val fromMe = runCatching { parseUser(service.me().unwrapData()) }.getOrNull()
         if (fromMe != null) {
-            settings.saveAuthUsername(fromMe.username)
+            persistProfile(fromMe)
             return fromMe
         }
-        val cached = settings.current.authUsername
-        return AuthUser(username = cached.ifBlank { "已登录" })
+        // 离线时用上次持久化的资料兜底，头像仍能显示
+        val cached = settings.current
+        return AuthUser(
+            username = cached.authUsername.ifBlank { "已登录" },
+            nickname = cached.nickname,
+            avatarUrl = cached.avatarUrl,
+            vip = cached.vip
+        )
     }
 
     /** 用一个需要鉴权的 `/v1` 接口探测 Token 是否还有效。 */
@@ -175,7 +224,7 @@ class AuthRepository(
                 if (settings.current.token.isBlank()) {
                     fetchAndSaveToken()
                 }
-                settings.saveAuthUsername(user.username)
+                persistProfile(user)
                 Result.success(user)
             } catch (e: ApiException) {
                 Result.failure(
@@ -244,7 +293,9 @@ class AuthRepository(
         runCatching { service.logout().unwrapData() }
         // 无论服务端是否成功，本地凭据必须清干净
         cookieJar.clear()
-        settings.update { it.copy(token = "", authUsername = "") }
+        settings.update {
+            it.copy(token = "", authUsername = "", nickname = "", avatarUrl = "", vip = false)
+        }
         _state.value = AuthState.LoggedOut
         Result.success(Unit)
     }
@@ -252,7 +303,9 @@ class AuthRepository(
     /** 供其它流程强制置为未登录。 */
     suspend fun markLoggedOut() {
         cookieJar.clear()
-        settings.update { it.copy(token = "", authUsername = "") }
+        settings.update {
+            it.copy(token = "", authUsername = "", nickname = "", avatarUrl = "", vip = false)
+        }
         _state.value = AuthState.LoggedOut
     }
 
@@ -278,10 +331,15 @@ class AuthRepository(
         ) ?: root.str("username", "nickname", "name", "account")
         if (username.isNullOrBlank()) return null
 
+        val avatarRaw = userObj.str(
+            "avatar_url", "avatarUrl", "avatar", "pic", "headurl", "head_img"
+        ) ?: root.str("avatar_url", "avatarUrl", "avatar")
+
         return AuthUser(
             username = username,
             nickname = userObj.str("nickname", "display_name", "displayName", "nick") ?: "",
-            avatar = userObj.str("avatar", "avatar_url", "avatarUrl", "pic") ?: ""
+            avatarUrl = absoluteAvatarUrl(settings.current.baseUrl, avatarRaw),
+            vip = userObj.bool("vip", "is_vip", "isVip") ?: false
         )
     }
 }

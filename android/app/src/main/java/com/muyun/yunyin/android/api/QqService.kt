@@ -148,6 +148,12 @@ interface QqService {
     @POST("api/auth/logout")
     suspend fun logout(): JsonElement
 
+    @GET("v1/mv/{vid}")
+    suspend fun mvDetail(
+        @Path("vid") vid: String,
+        @Query("source") source: String = "qq"
+    ): JsonElement
+
     @GET("v1/mv/search")
     suspend fun mvSearch(
         @Query("mid") midQuery: String,

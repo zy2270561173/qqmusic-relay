@@ -5,6 +5,7 @@ import com.muyun.yunyin.android.model.Artist
 import com.muyun.yunyin.android.model.Lyric
 import com.muyun.yunyin.android.model.LyricChar
 import com.muyun.yunyin.android.model.LyricLine
+import com.muyun.yunyin.android.model.Mv
 import com.muyun.yunyin.android.model.Playlist
 import com.muyun.yunyin.android.model.Song
 import com.muyun.yunyin.android.model.TopList
@@ -449,6 +450,14 @@ fun JsonObject.coverUrlString(): String? =
     str("cover", "coverUrl", "imgurl", "img", "pic", "picUrl", "logo", "frontPicUrl", "headPicUrl")
         ?: obj("cover")?.str("medium_url", "big_url", "default_url", "small_url", "url", "picUrl")
 
+/** 去掉 QQ 搜索返回的 `<em>` 高亮标签与常见实体。 */
+fun String.stripHtmlTags(): String = this
+    .replace(Regex("<[^>]+>"), "")
+    .replace("&amp;", "&")
+    .replace("&nbsp;", " ")
+    .replace("&quot;", "\"")
+    .trim()
+
 /** 相对图片路径补全；QQ 的图片多为 `//y.gtimg.cn/...` 或完整 https。 */
 fun normalizeCover(raw: String): String {
     if (raw.isBlank()) return ""
@@ -457,6 +466,48 @@ fun normalizeCover(raw: String): String {
         raw.startsWith("//") -> "https:$raw"
         else -> raw
     }
+}
+
+// ---------------------------------------------------------------------------
+// MV
+// ---------------------------------------------------------------------------
+
+/**
+ * 搜索接口的 `item_mv[]`（以及 /v1/mv 详情）→ [Mv]。
+ *
+ * 实测字段：`{id:"293791", vid:"w0026q7f01a", mvname, pic, singername, duration, play_count}`。
+ * 注意 `id` 是数字字符串，**播放必须用 `vid`**。
+ */
+fun JsonObject.toMvOrNull(): Mv? {
+    val vid = str("vid", "VID", "mvid", "mvId") ?: return null
+    if (vid.length < 4) return null
+    // QQ 搜索会把命中关键词包成 <em>…</em>，展示前要清掉
+    val name = str("mvname", "name", "title")?.stripHtmlTags() ?: return null
+    val cover = str("pic", "cover_pic", "cover", "picUrl", "coverUrl") ?: ""
+    val artist = str("singername", "singer_name", "singerName", "singer", "artist")
+        ?.stripHtmlTags() ?: ""
+    var duration = int("duration", "interval") ?: 0
+    if (duration > 36_000) duration /= 1000
+    return Mv(
+        id = str("id", "mvId", "mvid") ?: vid,
+        vid = vid,
+        name = name,
+        coverUrl = normalizeCover(cover),
+        artist = artist,
+        durationSeconds = duration,
+        playCount = long("play_count", "playcnt", "playCount", "playNum") ?: 0
+    )
+}
+
+fun JsonElement.collectMvs(): List<Mv> {
+    val seen = HashSet<String>()
+    val out = ArrayList<Mv>()
+    for (node in walk()) {
+        if (node !is JsonObject) continue
+        val mv = node.toMvOrNull() ?: continue
+        if (seen.add(mv.vid)) out.add(mv)
+    }
+    return out
 }
 
 // ---------------------------------------------------------------------------

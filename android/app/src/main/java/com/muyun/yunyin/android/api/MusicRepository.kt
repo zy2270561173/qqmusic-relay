@@ -5,6 +5,8 @@ import com.muyun.yunyin.android.model.Album
 import com.muyun.yunyin.android.model.Artist
 import com.muyun.yunyin.android.model.AudioQuality
 import com.muyun.yunyin.android.model.Lyric
+import com.muyun.yunyin.android.model.Mv
+import com.muyun.yunyin.android.model.MvDetail
 import com.muyun.yunyin.android.model.Playlist
 import com.muyun.yunyin.android.model.SearchType
 import com.muyun.yunyin.android.model.Song
@@ -144,10 +146,36 @@ class MusicRepository(
         explicit.ifEmpty { data.collectPlaylists() }
     }
 
-    suspend fun searchMvs(keyword: String, page: Int = 1, num: Int = 20): Result<List<Song>> = call {
+    suspend fun searchMvs(keyword: String, page: Int = 1, num: Int = 20): Result<List<Mv>> = call {
         val data = service.search(keyword, SearchType.MV.apiValue, page, num).unwrap()
-        data.songsFrom("body.item_mv", "body.item_song", "list")
+        val explicit = data.pathArray("body.item_mv")
+            ?.mapNotNull { (it as? JsonObject)?.toMvOrNull() }
+            .orEmpty()
+        (explicit.ifEmpty { data.collectMvs() }).distinctBy { it.vid }
     }
+
+    /**
+     * MV 详情：`/v1/mv/{vid}?source=qq`。
+     * - 详情在 `data.detail.data[vid]`
+     * - 地址在 `data.urls.data[vid].mp4[]`，优先 format=264（H.264 兼容性最好）
+     */
+    suspend fun mvDetail(vid: String): Result<MvDetail> = call {
+        val data = service.mvDetail(vid, "qq").unwrap()
+        val detailData = data.pathObject("detail")?.pathObject("data")
+        val detailObj = (detailData?.get(vid) as? JsonObject)
+            ?: detailData?.values?.firstOrNull { it is JsonObject } as? JsonObject
+        val urlsData = data.pathObject("urls")?.pathObject("data")
+        val source = extractMvPlayUrl(urlsData, vid)
+        val mv = parseMvDetail(detailObj, vid)
+        MvDetail(
+            mv = mv,
+            url = source?.url,
+            description = detailObj?.str("desc", "description", "intro") ?: "",
+            format = source?.format ?: 0
+        )
+    }
+
+    private fun parseMvDetail(obj: JsonObject?, vid: String): Mv = parseMvDetailObject(obj, vid)
 
     /** 热搜词：`data.hotkey[]` / `data.vec_hotkey[]`。 */
     suspend fun hotKeys(): Result<List<String>> = call {
@@ -514,6 +542,78 @@ class MusicRepository(
         SearchType.MV -> searchMvs(keyword, page).map { it }
     }
 }
+
+/** 解析 `/v1/mv/{vid}` 的 detail.data[vid] 对象。 */
+fun parseMvDetailObject(obj: JsonObject?, vid: String): Mv {
+    if (obj == null) return Mv(id = vid, vid = vid, name = vid)
+    val singers = obj.objList("singers", "singer")
+        .mapNotNull { it.str("name", "title") }
+        .filter { it.isNotBlank() }
+        .joinToString(" / ")
+    var duration = obj.int("duration", "interval") ?: 0
+    if (duration > 36_000) duration /= 1000
+    return Mv(
+        id = obj.str("id", "mvId") ?: vid,
+        vid = vid,
+        name = (obj.str("name", "mvname", "title") ?: vid).stripHtmlTags(),
+        coverUrl = normalizeCover(obj.str("cover_pic", "pic", "cover") ?: ""),
+        artist = singers,
+        durationSeconds = duration,
+        playCount = obj.long("playcnt", "play_count", "playCount") ?: 0
+    )
+}
+
+data class MvSource(val url: String, val format: Int)
+
+/**
+ * 从 `/v1/mv/{vid}` 的 `data.urls.data` 里挑一条可播放地址。
+ * 优先 `format == 264`（H.264，兼容性最好），其次任意非空项；
+ * `url` 与 `comm_url` 都可能是空数组，需要跳过。
+ */
+fun extractMvPlayUrl(urlsData: JsonObject?, vid: String): MvSource? {
+    if (urlsData == null) return null
+    val entry = (urlsData[vid] as? JsonObject)
+        ?: urlsData.values.firstOrNull { it is JsonObject } as? JsonObject
+        ?: return null
+
+    // QQ 的 url 字段常常只有域名（如 http://mv6.music.tc.qq.com/），
+    // 真正带路径的地址在 freeflow_url / comm_url / m3u8 里，必须过滤掉占位地址。
+    fun isValid(raw: String?): Boolean {
+        if (raw.isNullOrBlank() || !raw.startsWith("http")) return false
+        val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return false
+        val path = uri.path.orEmpty()
+        return path.length > 1 || !uri.query.isNullOrBlank()
+    }
+
+    fun fromArray(o: JsonObject, key: String): String? =
+        (o[key] as? JsonArray)?.firstNotNullOfOrNull { element ->
+            (element as? JsonPrimitive)?.contentOrNull?.takeIf { isValid(it) }
+        }
+
+    fun pick(o: JsonObject): String? {
+        fromArray(o, "freeflow_url")?.let { return it }
+        fromArray(o, "url")?.let { return it }
+        fromArray(o, "comm_url")?.let { return it }
+        objString(o, "validUrl")?.takeIf { isValid(it) }?.let { return it }
+        objString(o, "m3u8")?.takeIf { isValid(it) }?.let { return it }
+        return null
+    }
+
+    val candidates = ArrayList<JsonObject>()
+    entry.pathArray("mp4")?.forEach { el -> (el as? JsonObject)?.let(candidates::add) }
+    entry.pathArray("hls")?.forEach { el -> (el as? JsonObject)?.let(candidates::add) }
+
+    // 264（H.264）兼容性最好，优先；否则退到 265 或任何可用项
+    val ordered = candidates.sortedBy { if ((it.int("format") ?: 0) == 264) 0 else 1 }
+    for (candidate in ordered) {
+        val url = pick(candidate) ?: continue
+        return MvSource(url, candidate.int("format") ?: 0)
+    }
+    return null
+}
+
+private fun objString(obj: JsonObject, key: String): String? =
+    (obj[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
 /** 榜单/歌单简介里带 `<br>` 等 HTML，转成纯文本。 */
 private fun stripHtml(raw: String?): String = raw.orEmpty()
