@@ -1,58 +1,467 @@
-# 沄音 QQMusic Relay（单仓库集成）
+# 沄音 · QQMusic Relay
+
+把 QQ 音乐变成一套可自托管的 API，并提供桌面端、Android 原生端和手机局域网投送能力。
 
 一个仓库包含三端：
 
-| 目录 | 内容 |
-|---|---|
-| `relay/` | QQ 音乐中转后端（FastAPI + SQLite + Vue3 前台/管理台） |
-| `desktop/` | 沄音桌面端（Electron + Vue3，QQ 曲库经本机适配层接入中转 `/v1`） |
-| `android/` | 沄音 Android 原生端（Kotlin + Compose + Media3） |
+| 目录 | 端 | 技术栈 |
+|---|---|---|
+| [`relay/`](relay/) | 中转后端 + Web 前台/管理台 | FastAPI · SQLite · Vue 3 · Vite |
+| [`desktop/`](desktop/) | Windows 桌面播放器 | Electron · Vue 3 · Naive UI · Pinia |
+| [`android/`](android/) | Android 原生 App | Kotlin · Jetpack Compose · Media3 · OkHttp |
 
-## 1. relay 后端
+> QQ 音乐授权由 relay 服务端统一扫码托管；成员只用自己的中转账号登录，不接触 QQ Cookie。
+
+---
+
+## 目录
+
+- [功能总览](#功能总览)
+- [界面预览](#界面预览)
+- [架构](#架构)
+- [目录结构](#目录结构)
+- [快速开始](#快速开始)
+- [宝塔 / systemd 部署](#宝塔--systemd-部署)
+- [配置项](#配置项)
+- [API 概览](#api-概览)
+- [局域网点歌协议](#局域网点歌协议)
+- [账号 / VIP / 头像](#账号--vip--头像)
+- [常见问题](#常见问题)
+- [开发与测试](#开发与测试)
+- [更新日志](#更新日志)
+- [许可与致谢](#许可与致谢)
+
+---
+
+## 功能总览
+
+### relay 中转后端
+
+- 完整透传 QQ 音乐原始 JSON，提供 REST + 通用 CGI 通道
+- 搜索：歌曲 / 歌手 / 专辑 / 歌单 / MV / 歌词 / 用户
+- 歌曲详情、播放地址（多档音质自动回退）、逐字歌词（QRC）、LRC
+- 歌单、榜单、专辑、歌手、推荐、新歌、MV
+- B 站 MV 源（WBI 签名、扫码绑定、头像/统计）
+- 管理台：QQ 授权、B 站绑定、成员、Token、日志、缓存、NTP、SMTP、备份、API 文档
+- Web 前台：首页、文档、在线调试、个人中心
+- **成员体系**：管理员创建账号；成员独立头像、昵称、VIP
+- **成员歌单 / 收藏**：存 SQLite，按账号隔离，互不可见
+- SQLite **增量迁移**：新表/新列启动时自动补齐，老库直接升级
+- NTP 校时、QQ 凭证到期邮件提醒、定时健康检查
+- 固定 Token 鉴权：`X-API-Token`、`Authorization: Bearer`、或前台登录 Cookie
+
+### desktop 桌面端
+
+- 保留原版 AlgerMusicPlayer UI，新增 QQ 曲库接入
+- 通过本机 **NCM 协议适配层**（`127.0.0.1:30489`）对接 relay `/v1`，渲染层零改动
+- 中转账号登录（账号密码，自动登录/续期）
+- 显示成员昵称、头像、VIP
+- 「我的歌单」创建 / 改名 / 删除 / 加歌 / 播放全部；成员独立
+- 收藏同步到中转账号，切换账号互不可见
+- 手机点歌接收：任何打开沄音的用户都能被同局域网手机发现并投送（含普通成员）
+- 点歌优先级：插到当前之后 → 播完回原歌单 → 没有歌单时自动接推荐新歌
+- 本机远程控制服务 + UDP 自动发现 + 手机网页遥控
+
+### android 安卓端
+
+- 账号密码登录，**自动获取 Token**，无需手填
+- 首页 / 搜索（单曲、歌手、专辑、歌单、MV）/ 歌单广场 / 排行榜
+- 歌单、专辑、歌手详情；全屏播放页；逐字歌词
+- 后台播放、通知栏媒体控制（MediaSession）
+- 「连接电脑」：UDP 自动发现局域网桌面端，也可手动 IP
+- 单曲「点歌到电脑」、歌单详情「整单点给电脑」
+- 深色主题、小屏适配（360×640dp 起）
+
+---
+
+## 界面预览
+
+| Android 首页 | 歌单 | 播放页 |
+|---|---|---|
+| ![首页](android/docs/screenshots/home.png) | ![歌单](android/docs/screenshots/playlist.png) | ![播放](android/docs/screenshots/player.png) |
+
+| 逐字歌词 | 连接电脑 | 深色播放 |
+|---|---|---|
+| ![歌词](android/docs/screenshots/lyric.png) | ![连接电脑](android/docs/screenshots/lan.png) | ![深色](android/docs/screenshots/player_dark.png) |
+
+> 更多真机/模拟器截图见 [`android/docs/screenshots/`](android/docs/screenshots/)。
+
+---
+
+## 架构
+
+```mermaid
+flowchart LR
+    subgraph Client[客户端]
+        D[桌面端 Electron]
+        A[Android App]
+        W[Web 前台/管理台]
+    end
+
+    subgraph PC[本机]
+        AD[NCM 适配层 :30489]
+        RC[远程控制 :31888]
+        UD[UDP 发现 :31889]
+    end
+
+    subgraph Server[中转服务器]
+        R[FastAPI relay :10890]
+        DB[(SQLite)]
+        QQ[QQ 音乐]
+        BL[B 站]
+    end
+
+    D --> AD --> R
+    A -- 直连 /v1 --> R
+    W --> R
+    A -. 同局域网 .-> UD
+    A -- 点歌 /api/request --> RC
+    RC --> D
+    R --> QQ
+    R --> BL
+    R --> DB
+```
+
+- **桌面端**不直接访问 QQ：渲染层调本机 `30489` 的 NCM 适配层，适配层用中转账号登录后访问 relay `/v1`
+- **Android** 直接访问 relay `/v1`，登录后自动获取 Token
+- **手机点歌**走局域网：Android 通过 UDP `31889` 发现桌面端，HTTP `31888` 发送点歌请求
+
+---
+
+## 目录结构
+
+```text
+qqmusic-relay/
+├─ relay/                    # 中转后端
+│  ├─ app/
+│  │  ├─ api/                # public(/v1) / front(/api) / admin(/admin/api)
+│  │  ├─ relay/              # QQ、B 站、歌词解析、通用 CGI
+│  │  ├─ services/           # 缓存、用户、Token、调度、邮件、成员库
+│  │  ├─ db.py               # SQLite 建表 + 增量迁移
+│  │  └─ main.py             # 应用组装 / SPA 静态托管
+│  ├─ frontend/dist/         # 预构建前台（已提交，免 Node 部署）
+│  ├─ admin-ui/dist/         # 预构建管理台
+│  ├─ docs/API.md            # 完整 API 文档
+│  ├─ deploy/                # DEPLOY.md + systemd unit
+│  ├─ scripts/               # 构建前端、冒烟、备份
+│  └─ tests/selftest.py
+├─ desktop/                  # 桌面端（Electron）
+│  ├─ src/main/modules/      # 窗口、QQ 适配层、远程控制、配置
+│  ├─ src/renderer/          # 页面 / 组件 / store
+│  ├─ resources/html/        # 手机遥控页面
+│  └─ python/                # 可选：本地 Python 桥接
+├─ android/                  # Android 原生端
+│  ├─ app/src/main/java/...  # Compose UI / Media3 / API
+│  ├─ docs/screenshots/      # 真机截图
+│  └─ scripts/run_unit_tests.bat
+├─ README.md
+└─ LICENSE
+```
+
+---
+
+## 快速开始
+
+### 1. relay 本地运行
 
 ```bash
 cd relay
-python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt        # Windows
-# .venv/bin/pip install -r requirements.txt          # Linux
-python run.py                                        # 默认 0.0.0.0:10890
+
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt      # Windows: .venv\Scripts\pip
+python run.py                                   # 默认 0.0.0.0:10890
 ```
 
-- 管理台：`http://<host>:10890/admin/`（账号见 `data/initial_admin.txt`）
-- 前台/文档：`http://<host>:10890/`
-- 数据库：`data/relay.db`，启动时自动增量迁移（新表/新列自动补齐）
-- 首次启动会生成 `data/initial_admin.txt` 与 `data/initial_global_token.txt`
-- 部署：`deploy/DEPLOY.md`；`python scripts/build_frontend.py` 构建前台/管理台
+启动后：
 
-## 2. desktop 桌面端
+- 前台：<http://127.0.0.1:10890/>
+- 管理台：<http://127.0.0.1:10890/admin/>
+- OpenAPI：<http://127.0.0.1:10890/api-docs>
+- 初始管理员密码：`relay/data/initial_admin.txt`（首次启动生成）
+- 全局 Token：`relay/data/initial_global_token.txt`
+
+第一次使用：管理台 → QQ 授权 → 扫码；需要 B 站 MV 时再绑定 B 站。
+
+### 2. 桌面端
 
 ```bash
 cd desktop
 npm install
-npm run dev          # 开发
-npm run build        # 构建
-npm run build:win    # 打包 Windows 安装包
+npm run dev        # 开发
+npm run build      # 编译
+npm run build:win  # 打 Windows 安装包
 ```
 
-- 设置 → 播放 → 曲库源选 **QQ** → 数据源 **远程中转**，填写中转地址与账号密码（或 Token）
-- 手机点歌：设置 → 应用 → 远程控制 → 启用；手机与电脑同一局域网，UDP `31889` 自动发现，HTTP `31888`
-- 手机点歌优先插到当前歌曲之后，播完回原歌单；无歌单时自动接推荐新歌
+启动后：
 
-## 3. android 安卓端
+1. 设置 → 播放 → 曲库源选 **QQ**
+2. 登录页 / 设置里填中转地址 + 成员账号密码
+3. 适配层自动登录 relay，之后搜索、播放、歌词都走中转
+
+> 本机端口：`30488` 网易云 API、`30489` QQ 适配层、`31888` 远程控制、`31889` UDP 发现。
+
+### 3. Android
 
 ```bash
 cd android
-gradlew.bat assembleDebug      # Windows
-./gradlew assembleDebug        # macOS / Linux
+gradlew.bat assembleDebug        # Windows
+./gradlew assembleDebug          # macOS / Linux
 ```
 
-- APK：`android/app/build/outputs/apk/debug/app-debug.apk`
-- 首次启动登录中转账号；「我的 / 设置 → 连接电脑」发现并连接桌面端
-- 歌曲「更多 → 点歌到电脑」，歌单详情「点给电脑」
+APK：`android/app/build/outputs/apk/debug/app-debug.apk`
 
-## 说明
+首次启动：填服务器地址（默认 `https://qqmr.muysky.cn`）+ 中转账号密码，登录后自动获取 Token，无需手填。
 
-- QQ 音乐授权由 relay 服务端统一扫码托管；成员账号由管理员在管理台创建
-- 成员支持头像、昵称、VIP（管理员可单个/全员赠送）
-- 桌面端与 Android 端均不含任何 Token/密码，登录后由服务端会话鉴权
-- 桌面端基于 AlgerMusicPlayer 修改，遵循其原项目许可
+---
+
+## 宝塔 / systemd 部署
+
+仓库已经包含构建好的 `relay/frontend/dist` 和 `relay/admin-ui/dist`，服务器不需要 Node。
+
+### 方式 A：宝塔 Python 项目管理器
+
+1. 文件 → `/www/wwwroot`（或你的目录）下载并解压仓库，得到 `qqmusic-relay/relay/`
+2. Python 项目 → 添加项目：
+   - 项目路径：`/path/qqmusic-relay/relay`
+   - 启动文件：`run.py`
+   - Python 版本：3.12
+   - 依赖：安装 `relay/requirements.txt`
+   - 运行用户：`www`
+3. 确保 `relay/data` 存在且 `www` 可写（SQLite 需要）
+4. 启动项目，访问 `http://服务器IP:10890/`
+
+### 方式 B：systemd
+
+```bash
+cd /opt
+git clone https://github.com/zy2270561173/qqmusic-relay.git
+cd qqmusic-relay/relay
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+cp deploy/qqmusic-relay.service /etc/systemd/system/
+# 按实际路径修改 WorkingDirectory / ExecStart 后：
+systemctl daemon-reload
+systemctl enable --now qqmusic-relay
+```
+
+### 升级
+
+```bash
+cd qqmusic-relay
+git stash push -u -m "server-local"   # 有本地改动时
+git pull --rebase origin main
+git stash drop
+systemctl restart qqmusic-relay
+```
+
+`data/`、`.venv/` 在 `.gitignore` 中，不会被覆盖。数据库启动时自动迁移。
+
+---
+
+## 配置项
+
+relay 环境变量（`relay/app/config.py`）：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `RELAY_HOST` | `0.0.0.0` | 监听地址 |
+| `RELAY_PORT` | `10890` | 端口 |
+| `RELAY_DATA_DIR` | `<relay>/data` | 数据目录（SQLite、密钥、头像） |
+| `RELAY_ADMIN_USER` | `admin` | 初始管理员用户名 |
+| `RELAY_ADMIN_PASSWORD` | 自动生成 | 初始管理员密码 |
+| `RELAY_TOKEN` | 自动生成 | 全局 API Token |
+| `RELAY_API_AUTH` | `true` | 是否开启 `/v1` 鉴权 |
+| `RELAY_RATE_LIMIT` | `60` | 每 IP 每分钟请求数 |
+| `RELAY_CACHE_TTL` | `60` | 上游缓存秒数 |
+| `RELAY_NTP_SERVERS` | 阿里/公共 NTP | 校时服务器 |
+| `RELAY_FRONTEND_DIST` | `relay/frontend/dist` | 前台静态目录 |
+| `RELAY_ADMIN_DIST` | `relay/admin-ui/dist` | 管理台静态目录 |
+| `RELAY_SESSION_TTL` | `259200` | 会话有效期（秒） |
+| `RELAY_DEBUG` | `false` | 调试模式 |
+
+桌面端设置键（`desktop/src/main/set.json` + electron-store）：
+
+| 键 | 说明 |
+|---|---|
+| `musicSource` | `netease` / `qq` |
+| `qqSourceMode` | `relay`（远程中转）/ `bridge`（本地 Python 桥接） |
+| `qqRelayUrl` | 中转地址，默认 `https://qqmr.muysky.cn` |
+| `qqRelayUser` / `qqRelayPassword` | 中转账号 |
+| `qqRelayToken` | 可选 Token（优先于账号密码） |
+| `qqMusicApiPort` | 本机适配层端口，默认 `30489` |
+| `remoteControl.enabled` | 局域网投送，默认开启 |
+| `remoteControl.port` | 远程控制 HTTP 端口，默认 `31888` |
+| `remoteControl.discovery` | UDP 发现，默认开启（`31889`） |
+| `remoteControl.priority` | 点歌默认优先级 `next` / `end` |
+
+---
+
+## API 概览
+
+完整文档：[`relay/docs/API.md`](relay/docs/API.md)；在线：`/docs` 与 `/api-docs`。
+
+### 鉴权
+
+```http
+X-API-Token: <token>
+Authorization: Bearer <token>
+# 或者前台登录后的 Cookie（桌面/Android 账号密码登录后自动持有）
+```
+
+### 常用 `/v1`
+
+| 接口 | 说明 |
+|---|---|
+| `GET /v1/search?keyword=&type=song\|singer\|album\|songlist\|mv` | 搜索 |
+| `GET /v1/song/{id}` | 歌曲详情（数字 id / mid） |
+| `GET /v1/song/{mid}/url?quality=320` | 播放地址 |
+| `GET /v1/lyric/{id}?format=lrc\|trans\|json` | 歌词 |
+| `GET /v1/songlist/{id}` | 歌单 |
+| `GET /v1/top` / `/v1/top/{id}` | 榜单 |
+| `GET /v1/album/{id}` / `/songs` | 专辑 |
+| `GET /v1/singer/{mid}` / `/songs` / `/albums` | 歌手 |
+| `GET /v1/recommend?type=songlist\|newsong` | 推荐 |
+| `GET /v1/mv/{vid}?source=qq\|bilibili` | MV |
+| `POST /v1/cgi` | 通用 CGI 透传 |
+
+### 成员接口（`/api`，需登录）
+
+| 接口 | 说明 |
+|---|---|
+| `POST /api/auth/login` | 账号密码登录（下发 `qr_session`） |
+| `GET /api/auth/me` | 当前成员（含头像、VIP） |
+| `POST /api/auth/token` | 获取/轮换成员 Token |
+| `POST /api/auth/avatar` | 上传头像（原始图片字节，≤2MB） |
+| `GET /api/avatar/{id}` | 读取头像 |
+| `PUT /api/auth/profile` | 修改昵称 |
+| `GET/POST /api/playlists` | 我的歌单 |
+| `GET/PUT/DELETE /api/playlists/{id}` | 歌单详情/改名/删除 |
+| `POST /api/playlists/{id}/songs` | 加歌 |
+| `DELETE /api/playlists/{id}/songs/{song_id}` | 移歌 |
+| `GET/POST /api/favorites` | 我的收藏 |
+
+### 管理台接口（`/admin/api`，需管理员）
+
+成员管理、单个/批量/全员送 VIP、QQ 授权、B 站绑定、缓存、日志、SMTP、NTP、备份等。
+
+---
+
+## 局域网点歌协议
+
+桌面端开启远程控制后：
+
+- **发现**：UDP `31889`
+  - 手机发送文本 `YUNYIN_DISCOVERY_V1`
+  - 电脑回复 `{"service":"yunyin","name":"...","port":31888,"discoveryPort":31889,"version":1}`
+  - 电脑也会每 3 秒广播同结构 `beacon`
+- **HTTP**：`http://<电脑IP>:31888`
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/info` | 电脑信息 |
+| `GET /api/status` | 当前播放 |
+| `GET /api/search?keywords=` | 在电脑曲库搜索 |
+| `GET /api/playlist?id=` | 取歌单曲目 |
+| `POST /api/request` | 点歌：`{"songs":[...],"priority":"next\|end"}` |
+| `GET /api/queue` | 当前队列状态 |
+
+点歌行为：按顺序插到当前歌曲之后 → 播完继续原歌单 → 原本没有歌单时自动接推荐新歌。
+
+> Windows 防火墙需放行 **TCP 31888 / UDP 31889**。若手机能 ping 通但端口超时，检查是否有名为 `Electron` 的**入站阻止规则**（阻止优先于允许）。
+
+---
+
+## 账号 / VIP / 头像
+
+- 不开放注册，成员由管理员在管理台创建
+- 成员可上传头像（PNG/JPEG/WebP/GIF ≤2MB）、修改昵称
+- 管理员可单个「送 30 天 VIP」，也可「全员一键送 30 天」；成员中心显示到期时间
+- 每个成员的歌单、收藏、头像、VIP 均按 `user_id` 隔离
+- 桌面端与 Android 登录同一账号时，看到的是同一份成员数据；不同账号互不可见
+
+> 注意：`/api/auth/token` 会轮换 Token。同一账号不要同时在桌面端填 Token、又在手机端登录，建议桌面端用账号密码（Cookie）方式。
+
+---
+
+## 常见问题
+
+### 访问根路径返回 JSON，不是前端页
+
+说明没找到 `relay/frontend/dist/index.html`。确认该文件存在；旧包不含 dist 时，重新拉取最新 `main`（已提交预构建 dist）。
+
+### `/admin` 404
+
+管理台挂在 `/admin/`，用带斜杠的地址。最新代码已加 307 跳转。
+
+### 启动报 `unable to open database file`
+
+`data/` 不存在或运行用户无写权限。确认 `relay/data` 存在，属主与 Python 项目运行用户一致（如 `www`），目录 755。
+
+### 桌面端白屏
+
+先看是否 IndexedDB 锁：把 `%APPDATA%/yunyin-player/IndexedDB` 改名后重启；另外已修复非字符串封面导致的渲染崩溃。
+
+### 手机能 ping 通电脑，但 31888 连不上
+
+Windows 防火墙的 `Electron` 入站**阻止规则**优先级高于允许规则：删除阻止规则，并放行 TCP 31888 / UDP 31889。
+
+### 线上 502
+
+relay 进程没起来或被反向代理指向了旧路径。检查 Python 项目管理器的「项目路径 / 启动文件」是否指向 `relay/run.py`。
+
+### git pull 提示本地修改
+
+```bash
+git stash push -u -m "server-local"
+git pull --rebase origin main
+git stash drop
+```
+
+### QQ 授权过期
+
+管理台 → QQ 授权 → 重新扫码。凭证到期前 relay 会发邮件提醒（需配置 SMTP）。
+
+---
+
+## 开发与测试
+
+```bash
+# relay
+cd relay
+.venv/bin/python tests/selftest.py
+.venv/bin/python scripts/smoke.py
+
+# desktop
+cd desktop
+npm run typecheck:node
+npm run typecheck:web
+npm run build
+
+# android
+cd android
+gradlew.bat assembleDebug
+scripts\run_unit_tests.bat
+```
+
+---
+
+## 更新日志
+
+### 2026-12-07
+
+- relay：成员头像、昵称、VIP、SQLite 增量迁移
+- relay：成员独立歌单 / 收藏（按账号隔离）
+- relay：预构建前台/管理台 dist 入库，服务器免 Node
+- desktop：QQ 曲库经 NCM 适配层接入中转 `/v1`；中转账号登录；头像/昵称展示；我的歌单；收藏同步
+- desktop：手机局域网点歌（UDP 发现 + HTTP 投送 + 优先级 + 推荐回退）
+- desktop：白屏修复、封面对象兼容、播放地址补全
+- android：原生 Kotlin/Compose 版；账号登录自动获取 Token；局域网连接电脑与点歌；MV 对接；深色/小屏适配
+
+---
+
+## 许可与致谢
+
+- 桌面端基于 [AlgerMusicPlayer](https://github.com/algerkong/AlgerMusicPlayer) 修改，遵循其原始许可，见 [`LICENSE`](LICENSE)
+- QQ 音乐接口来自 [`qqmusic-api-python`](https://github.com/l-1124/QQMusicApi)
+- 本项目仅供学习、研究和技术交流，请勿用于商业用途；请支持正版音乐
