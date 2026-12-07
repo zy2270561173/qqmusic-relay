@@ -379,15 +379,34 @@ OK (28 tests)
   - 歌单整单点歌提示「已点给电脑 118 首」。
 - 因此在**防火墙放行 TCP 31888 / UDP 31889** 的正常网络下，局域网功能可完整工作。
 
-### 截图
+### 模拟器联调（MuMu，Android 15 / 1080x1920 @480dpi = 360x640dp）
 
-| 首页 | 歌单详情 |
+用 MuMu 模拟器（192.168.31.227，root/adb 可用）复测了**深色主题与小屏布局**，发现并修复：
+
+| # | 问题 | 根因 | 修复 |
+|---|---|---|---|
+| 9 | 窄屏下「点给电脑」按钮文字换行成两行 | 详情页操作行固定不滚动，文字没有单行约束 | 操作行改为横向滚动 + `maxLines=1` |
+| 10 | 小屏（640dp 高）播放页底部功能行被挤出屏幕 | 封面/歌词固定高度累加超出可视区 | 封面/标题/歌词改为可滚动区（weight+verticalScroll），控制区固定 |
+| 11 | 长歌词行溢出、压到进度条 | 预览框固定 112dp 且行数不限 | 当前行最多 2 行 + 小屏压缩为单行（compact） |
+
+同时验证：
+- **后台播放与通知栏媒体控制**：`dumpsys notification` 可见 `category=transport`、`FOREGROUND_SERVICE`、3 个 action、标题/歌手正确；`dumpsys media_session` 状态为 `PLAYING`。
+- **深色主题**：系统切深色后首页/歌单/播放页/连接电脑页均正常（见下图）。
+- 局域网：模拟器通过 UDP 广播发现了桌面端；HTTP 同样被电脑侧防火墙拦截，用 `adb reverse` 验证连接 UI 与状态展示。
+
+### 截图（真机 / 模拟器）
+
+| 首页（浅色） | 歌单详情（浅色） |
 |---|---|
 | ![首页](docs/screenshots/home.png) | ![歌单](docs/screenshots/playlist.png) |
 
 | 播放页 | 歌词页 | 连接电脑 |
 |---|---|---|
 | ![播放](docs/screenshots/player.png) | ![歌词](docs/screenshots/lyric.png) | ![局域网](docs/screenshots/lan.png) |
+
+| 首页（深色） | 歌单（深色） | 播放页（深色，小屏） |
+|---|---|---|
+| ![首页深色](docs/screenshots/home_dark.png) | ![歌单深色](docs/screenshots/playlist_dark.png) | ![播放深色](docs/screenshots/player_dark.png) |
 
 ## 13. 声明
 

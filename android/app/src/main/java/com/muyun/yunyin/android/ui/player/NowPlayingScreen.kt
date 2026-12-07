@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -121,7 +124,7 @@ fun NowPlayingScreen(
 
     val configuration = LocalConfiguration.current
     val coverSize = (configuration.screenWidthDp * 0.64f)
-        .coerceAtMost(configuration.screenHeightDp * 0.34f)
+        .coerceAtMost(configuration.screenHeightDp * 0.26f)
         .dp
 
     val angle = remember { Animatable(0f) }
@@ -217,7 +220,16 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(Modifier.weight(0.5f))
+            // 封面 / 标题 / 歌词放进可滚动区：低 dp 高度机型上不会把底部控制区挤出屏幕
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Spacer(Modifier.height(8.dp))
 
             // 旋转封面
             Box(
@@ -290,7 +302,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 28.dp)
-                    .height(96.dp)
+                    .heightIn(min = if (configuration.screenHeightDp < 700) 60.dp else 84.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color.White.copy(alpha = 0.05f))
                     .clickableNoRipple(onOpenLyric),
@@ -306,7 +318,8 @@ fun NowPlayingScreen(
                         LyricPreview(
                             lyric = lyric,
                             positionMs = playerState.positionMs,
-                            showTranslation = settings.showTranslation
+                            showTranslation = settings.showTranslation,
+                            compact = configuration.screenHeightDp < 700
                         )
                     } else {
                         Text(
@@ -318,7 +331,8 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(Modifier.weight(0.4f))
+                Spacer(Modifier.height(12.dp))
+            }
 
             // 进度
             var dragFraction by remember { mutableStateOf<Float?>(null) }

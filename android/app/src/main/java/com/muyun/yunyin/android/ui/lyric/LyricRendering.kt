@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -72,7 +73,8 @@ fun LyricLineText(
     inactiveColor: Color = Color.White.copy(alpha = 0.62f),
     fontSize: TextUnit = 17.sp,
     fontWeight: FontWeight? = null,
-    textAlign: TextAlign = TextAlign.Center
+    textAlign: TextAlign = TextAlign.Center,
+    maxLines: Int = Int.MAX_VALUE
 ) {
     val baseStyle = TextStyle(
         fontSize = fontSize,
@@ -86,7 +88,9 @@ fun LyricLineText(
             modifier = modifier,
             style = baseStyle,
             color = if (isActive) activeColor else inactiveColor,
-            textAlign = textAlign
+            textAlign = textAlign,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
         )
         return
     }
@@ -113,7 +117,9 @@ fun LyricLineText(
         text = annotated,
         modifier = modifier,
         style = baseStyle,
-        textAlign = textAlign
+        textAlign = textAlign,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis
     )
 }
 
@@ -123,7 +129,9 @@ fun LyricPreview(
     lyric: Lyric,
     positionMs: Long,
     modifier: Modifier = Modifier,
-    showTranslation: Boolean = true
+    showTranslation: Boolean = true,
+    /** 小屏（低 dp 高度）只显示当前行，避免卡片超出可视区 */
+    compact: Boolean = false
 ) {
     if (lyric.lines.isEmpty()) {
         Text(
@@ -142,7 +150,7 @@ fun LyricPreview(
     val next = lyric.lines.getOrNull(safeIndex + 1)
 
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        previous?.let {
+        if (!compact) previous?.let {
             Text(
                 text = it.text,
                 style = MaterialTheme.typography.bodyMedium,
@@ -157,9 +165,10 @@ fun LyricPreview(
                 line = it,
                 positionMs = positionMs,
                 isActive = true,
-                fontSize = 20.sp,
+                fontSize = 16.sp,
                 activeColor = Color(0xFF22C55E),
-                inactiveColor = Color.White.copy(alpha = 0.88f)
+                inactiveColor = Color.White.copy(alpha = 0.88f),
+                maxLines = 2
             )
             if (showTranslation && !it.translation.isNullOrBlank()) {
                 Text(
@@ -172,7 +181,7 @@ fun LyricPreview(
             }
             Spacer(Modifier.height(8.dp))
         }
-        next?.let {
+        if (!compact) next?.let {
             Text(
                 text = it.text,
                 style = MaterialTheme.typography.bodyMedium,
