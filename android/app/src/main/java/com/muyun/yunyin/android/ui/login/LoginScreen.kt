@@ -269,7 +269,7 @@ fun LoginScreen(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(24.dp))
 
             Text(
-                text = "登录仅用于访问你自己部署的中转后端。\n也可以跳过登录，在设置里直接填写 API Token。",
+                text = "登录后会自动获取 API Token（兼容旧版后端），无需手动填写。\n凭据只保存在本机，不会上传到别处。",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.35f),
                 textAlign = TextAlign.Center

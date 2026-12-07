@@ -24,3 +24,5 @@ Thumbs.db
 
 # 本地敏感配置（不要把 Token 提交进仓库）
 secrets.properties
+
+*.tar

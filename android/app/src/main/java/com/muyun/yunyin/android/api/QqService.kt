@@ -141,6 +141,10 @@ interface QqService {
     @GET("api/auth/me")
     suspend fun me(): JsonElement
 
+    /** 用会话 Cookie 换取/轮换 API Token（旧 Token 会立即失效）。 */
+    @POST("api/auth/token")
+    suspend fun authToken(): JsonElement
+
     @POST("api/auth/logout")
     suspend fun logout(): JsonElement
 

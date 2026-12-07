@@ -62,7 +62,13 @@ private class BaseUrlAndTokenInterceptor(
             if (newUrl != null) request = original.newBuilder().url(newUrl).build()
         }
 
-        if (config.token.isNotBlank() && request.header("X-API-Token") == null) {
+        // 优先 Token；没有 Token 时由 CookieJar 自动附带 qr_session。
+        // 登录/换取 Token 等 /api/auth/* 接口不能带旧 Token，否则会被判无效。
+        val isAuthEndpoint = request.url.encodedPath.startsWith("/api/auth")
+        if (!isAuthEndpoint &&
+            config.token.isNotBlank() &&
+            request.header("X-API-Token") == null
+        ) {
             request = request.newBuilder().header("X-API-Token", config.token).build()
         }
 

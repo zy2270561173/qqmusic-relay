@@ -122,32 +122,30 @@ fun AppRoot() {
     val loaded by ServiceLocator.settings.loaded.collectAsState()
     val auth by ServiceLocator.auth.state.collectAsState()
     val darkTheme = if (settings.followSystemTheme) isSystemInDarkTheme() else settings.darkTheme
-    val tokenMode = settings.token.isNotBlank()
 
     YunYinTheme(darkTheme = darkTheme) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            var sessionChecked by remember { mutableStateOf(false) }
+            var bootstrapped by remember { mutableStateOf(false) }
 
-            LaunchedEffect(loaded, tokenMode) {
-                if (loaded && !tokenMode && !sessionChecked) {
-                    ServiceLocator.auth.checkSession()
-                    sessionChecked = true
+            // 启动鉴权：有 Token 先校验（仅 401 才刷新），没 Token 用会话换 Token
+            LaunchedEffect(loaded) {
+                if (loaded && !bootstrapped) {
+                    ServiceLocator.auth.bootstrap()
+                    bootstrapped = true
                 }
             }
 
             when {
                 !loaded -> SplashScreen()
 
-                tokenMode -> MainShell()
+                !bootstrapped || auth is AuthState.Unknown -> SplashScreen()
 
-                !sessionChecked || auth is AuthState.Unknown -> SplashScreen()
+                auth is AuthState.LoggedIn -> MainShell()
 
-                auth !is AuthState.LoggedIn -> LoginScreen()
-
-                else -> MainShell()
+                else -> LoginScreen()
             }
         }
     }

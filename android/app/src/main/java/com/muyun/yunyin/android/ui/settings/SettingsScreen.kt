@@ -70,8 +70,6 @@ fun SettingsScreen(
     val auth by ServiceLocator.auth.state.collectAsState()
     val lanState by ServiceLocator.lan.state.collectAsState()
     var baseUrlInput by remember(settings.baseUrl) { mutableStateOf(settings.baseUrl) }
-    var tokenInput by remember(settings.token) { mutableStateOf(settings.token) }
-    var tokenVisible by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<TestResult?>(null) }
     var testing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -179,27 +177,53 @@ fun SettingsScreen(
                     colors = fieldColors()
                 )
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = tokenInput,
-                    onValueChange = { tokenInput = it },
-                    label = { Text("API Token（可选覆盖）") },
-                    placeholder = { Text("留空则使用账号登录的 Cookie") },
-                    singleLine = true,
-                    visualTransformation = if (tokenVisible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { tokenVisible = !tokenVisible }) {
-                            Icon(
-                                imageVector = if (tokenVisible) Icons.Rounded.VisibilityOff
-                                else Icons.Rounded.Visibility,
-                                contentDescription = "显示/隐藏",
-                                tint = LocalYunExtra.current.textFaint
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LocalYunExtra.current.glass)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "API Token（登录后自动获取）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalYunExtra.current.textFaint
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (settings.token.isBlank()) "尚未获取" else maskToken(settings.token),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (settings.token.isBlank()) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    TextButton(onClick = {
+                        scope.launch {
+                            val result = ServiceLocator.auth.refreshToken()
+                            testResult = result.fold(
+                                onSuccess = { TestResult(true, "已重新获取 Token") },
+                                onFailure = { TestResult(false, it.message ?: "获取 Token 失败") }
                             )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = fieldColors()
-                )
+                    }) {
+                        Text("重新获取", style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(onClick = {
+                        scope.launch {
+                            ServiceLocator.auth.clearToken()
+                            testResult = TestResult(
+                                true,
+                                "已清空 Token，将退回会话 Cookie 鉴权"
+                            )
+                        }
+                    }) {
+                        Text("清空", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PrimaryTextButton(
@@ -212,14 +236,11 @@ fun SettingsScreen(
                                 ServiceLocator.settings.update {
                                     it.copy(
                                         baseUrl = baseUrlInput.trim().trimEnd('/')
-                                            .ifBlank { AppSettings.DEFAULT_BASE_URL },
-                                        token = tokenInput.trim()
+                                            .ifBlank { AppSettings.DEFAULT_BASE_URL }
                                     )
                                 }
                                 val health = ServiceLocator.repository.health()
-                                val session = if (tokenInput.isBlank()) {
-                                    ServiceLocator.auth.checkSession()
-                                } else null
+                                val session = ServiceLocator.auth.bootstrap()
                                 testResult = when {
                                     health.isFailure -> TestResult(
                                         false,
@@ -229,13 +250,9 @@ fun SettingsScreen(
                                         true,
                                         "连接成功，已登录 ${session.user.displayName}"
                                     )
-                                    tokenInput.isNotBlank() -> TestResult(
-                                        true,
-                                        "连接成功（API Token 模式）"
-                                    )
                                     else -> TestResult(
                                         false,
-                                        "服务器可用，但会话无效，请返回登录页重新登录"
+                                        "服务器可用，但登录已失效，请返回登录页重新登录"
                                     )
                                 }
                                 testing = false
@@ -507,3 +524,7 @@ private fun InfoRow(label: String, value: String) {
         )
     }
 }
+
+/** Token 只读展示：保留首尾便于用户确认是哪一个。 */
+private fun maskToken(token: String): String =
+    if (token.length <= 10) "••••••" else token.take(6) + "••••" + token.takeLast(4)

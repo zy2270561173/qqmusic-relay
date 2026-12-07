@@ -6,7 +6,8 @@
 - 包名 / applicationId：`com.muyun.yunyin.android`
 - minSdk 24，targetSdk / compileSdk 35
 - 曲库：QQ 音乐（通过自建 `qqmr` 中转后端 `/v1/*`）
-- 登录：QQMusic Relay 账号 + 密码 → 服务端下发 `qr_session` Cookie（也支持 API Token 覆盖）
+- 登录：QQMusic Relay 账号 + 密码 → 自动换取 `X-API-Token` 并存本地；
+  同时保留 `qr_session` Cookie，Token 缺失时自动退回 Cookie 鉴权
 
 ---
 
@@ -14,7 +15,7 @@
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
-| 账号登录 | ✅ | `POST /api/auth/login`，CookieJar 持久化 `qr_session`；`/api/auth/me` 校验；登出清 Cookie |
+| 账号登录 | ✅ | `POST /api/auth/login` → 自动 `POST /api/auth/token` 换 Token；CookieJar 持久化 `qr_session`；`/api/auth/me` 取用户名；登出清 Token + Cookie + DataStore |
 | 启动门禁 | ✅ | 启动先读设置 → `/api/auth/me` 判断会话 → 未登录进登录页，已登录直接首页 |
 | 首页 | ✅ | 每日推荐 Hero、推荐歌单、热门榜单、新碟上架（有数据时）、新歌速递 |
 | 搜索 | ✅ | 搜索框 + 单曲/歌手/专辑/歌单/MV 五类 Tab、热搜、搜索历史 |
@@ -27,11 +28,11 @@
 | 播放队列 | ✅ | 底部抽屉：队列、当前项、切歌、移除、清空、模式切换 |
 | 我的 | ✅ | 账号信息、收藏/历史入口、数据源状态、退出登录 |
 | 收藏 / 历史 | ✅ | DataStore 本地持久化 |
-| 设置 | ✅ | 账号、baseUrl、可选 Token、音质、深色/跟随系统、旋转封面、默认播放模式、歌词翻译 |
+| 设置 | ✅ | 账号、baseUrl、Token 只读展示（可清空/重新获取）、音质、深色/跟随系统、旋转封面、默认播放模式、歌词翻译 |
 | **局域网连接电脑** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；「我的/设置」显示状态、可断开 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
 | **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
-| 单元测试 | ✅ | 19 个用例：QQ JSON 解析 + 局域网协议（`scripts/run_unit_tests.bat`） |
+| 单元测试 | ✅ | 24 个用例：QQ JSON 解析 + 局域网协议 + Token 获取（`scripts/run_unit_tests.bat`） |
 | 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
 
 ---
@@ -158,8 +159,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
    - 成功后服务端下发 `qr_session` Cookie，App 持久化保存，下次启动免登录。
 3. 登录成功自动进入首页；「我的 → 退出登录」会清空本地会话。
 
-**可选：API Token 模式**（二选一）——「我的 → 设置 → 服务器」里填 `X-API-Token`。
-填了 Token 就优先用 Token，不再要求账号登录。
+**Token 全自动**：登录成功后 App 会自动调 `POST /api/auth/token` 换取 `X-API-Token`
+并保存到本地，之后 `/v1/*` 优先带 Token；没有 Token 时自动退回会话 Cookie。
+设置页只做只读展示，并提供「重新获取 / 清空」两个按钮，不再要求手动填写。
 
 **音质**：设置页可选 臻品母带 / FLAC / OGG 640k / OGG 320k / MP3 320k / 128k。
 后端拿不到目标音质会自动降档，实际音质由响应头 `X-Quality-Used` 决定。
@@ -260,9 +262,14 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 - `PersistentCookieJar` 实现 OkHttp `CookieJar`，把 `qr_session` 存进 SharedPreferences
   （OkHttp 的 Cookie 接口是同步的，SharedPreferences 的内存缓存正好合适）。
-- 同一个 `OkHttpClient` 同时被 Retrofit 和图片加载之外的请求复用，`/v1/*` 自动带 Cookie。
-- `BaseUrlAndTokenInterceptor` 负责把请求重写到用户配置的 baseUrl（支持带路径前缀、局域网 IP）
-  并按需附加 `X-API-Token`。
+- 登录成功 → `POST /api/auth/token`（用同一会话 Cookie）→ Token 存入 DataStore。
+- `/v1/*` 优先带 `X-API-Token`；没有 Token 时由 CookieJar 自动带 `qr_session`，兼容旧版后端。
+  `/api/auth/*` 请求**不带**旧 Token，避免用失效 Token 调换取接口。
+- **Token 轮换策略**：`/api/auth/token` 会让旧 Token 立即失效，因此只在
+  ①本地没有 Token ②用现有 Token 请求 `/v1` 返回 401 时才调用；网络错误不会触发刷新，
+  以免把桌面端正在用的 Token 顶掉。启动时用一个需要鉴权的 `/v1` 接口（`recommend?type=newsong`）探测。
+- 退出登录：`POST /api/auth/logout` + 清 Cookie + 清 DataStore 里的 Token/用户名。
+- `BaseUrlAndTokenInterceptor` 负责把请求重写到用户配置的 baseUrl（支持带路径前缀、局域网 IP）。
 
 ---
 
@@ -294,7 +301,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | 播放页 | 右侧歌词 + 3D 封面（Cover3D） | 全屏模糊背景 + 圆形旋转唱片 + 三行歌词预览 |
 | 歌词页 | 独立 Electron 歌词窗口 | 独立全屏路由，逐字高亮 |
 | 「热门歌手 / 新碟上架」 | 有专门接口 | 后端无对应接口，改为「推荐歌单 + 热门榜单 + 新歌」；`recommend?type=feed` 返回专辑时才展示「新碟上架」 |
-| Token | 设置页填写 | 账号登录（Cookie）为主，Token 为可选覆盖 |
+| Token | 设置页填写 | 登录后自动获取并存本地；设置页只读展示，可清空/重新获取 |
 | 音量 | 应用内音量滑杆 | 系统媒体音量（`STREAM_MUSIC`，可调且与硬件键同步） |
 | 音效 / EQ / 睡眠定时器 / 桌面歌词 | 有 | 暂未实现（见 TODO） |
 | 数据源 | 本机 Python 桥接（netease 兼容协议） | 远程 qqmr 中转（QQ 原始 JSON） |
@@ -318,12 +325,13 @@ JUnit version 4.13.2
 ...................
 Time: 0.124
 
-OK (19 tests)
+OK (24 tests)
 ```
 
 覆盖点：
 - QQ JSON：搜索歌曲字段、无显式路径时递归识别、歌单头部+曲目、专辑 basicInfo、逐字歌词时间轴与二分定位、LRC 回退解析、播放地址（sip 拼接 / 绝对地址 / 空 purl）、推荐歌单 `v_hot`、榜单、错误信封。
 - 局域网：手动地址解析（端口/协议前缀/非法输入）、发现包与 beacon 解析、保存地址往返、单曲/整单请求体字段、Song→点歌结构映射（数字 id 与 mid 兜底）。
+- 鉴权：`/api/auth/token` 返回体的多种写法（`token` / `api_token` / `access_token` / `data.token` / 纯字符串 / 空值），以及设置默认不含 Token。
 
 ---
 
@@ -345,4 +353,4 @@ OK (19 tests)
 
 - 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
 - 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。
-- 仓库内**不含**任何真实 Token；测试 Token 请通过设置页或登录页输入。
+- 仓库内**不含**任何真实 Token；Token 在登录后由服务端下发并保存在本机 DataStore。

@@ -21,4 +21,4 @@ for /f "delims=" %%F in ('dir /b /s "%GC%\junit\junit\4.13.2\*.jar" 2^>nul') do 
 for /f "delims=" %%F in ('dir /b /s "%GC%\org.hamcrest\hamcrest-core\1.3\*.jar" 2^>nul') do set CP=!CP!;%%F
 
 echo [2/2] Running QqJsonTest...
-java -cp "!CP!" org.junit.runner.JUnitCore com.muyun.yunyin.android.api.QqJsonTest com.muyun.yunyin.android.remote.LanProtocolTest
+java -cp "!CP!" org.junit.runner.JUnitCore com.muyun.yunyin.android.api.QqJsonTest com.muyun.yunyin.android.remote.LanProtocolTest com.muyun.yunyin.android.api.AuthTokenTest

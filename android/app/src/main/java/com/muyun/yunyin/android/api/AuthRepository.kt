@@ -1,13 +1,16 @@
 package com.muyun.yunyin.android.api
 
 import com.muyun.yunyin.android.data.PersistentCookieJar
+import com.muyun.yunyin.android.data.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -32,14 +35,24 @@ sealed interface AuthState {
 }
 
 /**
- * 账号登录：调用中转后端的 `/api/auth/login`，服务端用 `Set-Cookie: qr_session`
- * 下发会话，之后所有 `/v1/` 下的请求自动带上该 Cookie（同一个 OkHttpClient 的 CookieJar）。
+ * 鉴权：账号密码登录 + 自动换取 API Token。
  *
- * 这说明：不再需要让用户手动粘贴 API Token；Token 仅作为可选的覆盖方式保留。
+ * 后端同时支持两种凭据：
+ *  - 会话 Cookie `qr_session`（r3+ 版本）
+ *  - `X-API-Token`（所有版本）
+ *
+ * 因此登录成功后自动调 `POST /api/auth/token` 拿一个 Token 存进 DataStore，
+ * 之后 `/v1/` 下的请求优先用 Token；没有 Token 时自动退回 Cookie。
+ *
+ * ⚠️ `/api/auth/token` 会**轮换**该账号的 Token（旧 Token 立即失效），
+ * 所以只在两种情况下调用：
+ *  1. 本地没有 Token；
+ *  2. 用现有 Token 请求 `/v1` 返回 401（说明已过期/被轮换）。
  */
 class AuthRepository(
     private val service: QqService,
-    private val cookieJar: PersistentCookieJar
+    private val cookieJar: PersistentCookieJar,
+    private val settings: SettingsRepository
 ) {
 
     private val _state = MutableStateFlow<AuthState>(AuthState.Unknown)
@@ -47,16 +60,98 @@ class AuthRepository(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    /** 启动时判断是否已登录（Cookie 有效则直接进首页）。 */
-    suspend fun checkSession(): AuthState = withContext(Dispatchers.IO) {
-        val result = runCatching {
-            val data = service.me().unwrapData()
-            parseUser(data)
+    val hasToken: Boolean get() = settings.current.token.isNotBlank()
+
+    // ------------------------------------------------------------------
+    // 启动
+    // ------------------------------------------------------------------
+
+    /**
+     * 启动鉴权：
+     * - 有 Token → 先用 Token 打一个需要鉴权的 `/v1` 接口校验；只有 401 才刷新一次；
+     * - 没 Token → 用 Cookie 调 `/api/auth/me`，成功后再自动换取 Token。
+     *
+     * 网络异常等非 401 错误不会触发刷新（避免把桌面端正在用的 Token 顶掉）。
+     */
+    suspend fun bootstrap(): AuthState = withContext(Dispatchers.IO) {
+        val token = settings.current.token
+
+        if (token.isBlank()) {
+            return@withContext restoreFromSession()
         }
-        val next = result.getOrNull()?.let { AuthState.LoggedIn(it) } ?: AuthState.LoggedOut
-        _state.value = next
-        next
+
+        val probe = probeWithToken()
+        when {
+            probe.isSuccess -> loggedInFromToken()
+
+            isUnauthorized(probe.exceptionOrNull()) -> {
+                // Token 失效：尝试用会话换新 Token；会话也失效则回到登录页
+                val refreshed = fetchAndSaveToken()
+                if (refreshed != null) {
+                    loggedInFromToken()
+                } else {
+                    // 会话也失效：清掉这个已经不可用的 Token，避免下次登录复用它
+                    settings.clearAuthToken()
+                    _state.value = AuthState.LoggedOut
+                    AuthState.LoggedOut
+                }
+            }
+
+            // 网络/服务器暂时不可用：先按已登录处理，避免离线时被踢回登录页
+            else -> loggedInFromToken()
+        }
     }
+
+    /** 只用会话校验（设置页「保存并测试」用）。 */
+    suspend fun checkSession(): AuthState = withContext(Dispatchers.IO) {
+        restoreFromSession()
+    }
+
+    private suspend fun restoreFromSession(): AuthState {
+        val user = runCatching {
+            parseUser(service.me().unwrapData())
+        }.getOrNull()
+
+        if (user == null) {
+            _state.value = AuthState.LoggedOut
+            return AuthState.LoggedOut
+        }
+
+        settings.saveAuthUsername(user.username)
+        if (settings.current.token.isBlank()) {
+            fetchAndSaveToken()
+        }
+        val state = AuthState.LoggedIn(user)
+        _state.value = state
+        return state
+    }
+
+    private suspend fun loggedInFromToken(): AuthState {
+        val user = bestEffortUser()
+        val state = AuthState.LoggedIn(user)
+        _state.value = state
+        return state
+    }
+
+    private suspend fun bestEffortUser(): AuthUser {
+        val fromMe = runCatching { parseUser(service.me().unwrapData()) }.getOrNull()
+        if (fromMe != null) {
+            settings.saveAuthUsername(fromMe.username)
+            return fromMe
+        }
+        val cached = settings.current.authUsername
+        return AuthUser(username = cached.ifBlank { "已登录" })
+    }
+
+    /** 用一个需要鉴权的 `/v1` 接口探测 Token 是否还有效。 */
+    private suspend fun probeWithToken(): Result<Unit> = runCatching {
+        service.recommend("newsong", 1, 1).unwrapData()
+        Unit
+    }
+
+    // ------------------------------------------------------------------
+    // 登录
+    // ------------------------------------------------------------------
 
     suspend fun login(username: String, password: String): Result<AuthUser> =
         withContext(Dispatchers.IO) {
@@ -74,9 +169,14 @@ class AuthRepository(
                 val fromLogin = parseUser(data)
                 // 登录接口不一定返回用户信息，再用 /api/auth/me 取权威用户名
                 val fromMe = runCatching { parseUser(service.me().unwrapData()) }.getOrNull()
-                Result.success(
-                    fromMe ?: fromLogin ?: AuthUser(username = trimmedUser)
-                )
+                val user = fromMe ?: fromLogin ?: AuthUser(username = trimmedUser)
+
+                // 登录成功：本地没有 Token 时自动换取（有则保留，避免无谓轮换）
+                if (settings.current.token.isBlank()) {
+                    fetchAndSaveToken()
+                }
+                settings.saveAuthUsername(user.username)
+                Result.success(user)
             } catch (e: ApiException) {
                 Result.failure(
                     if (e.code == 401) ApiException("账号或密码错误", 401) else e
@@ -102,21 +202,68 @@ class AuthRepository(
             result
         }
 
-    suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
-        val requestResult = runCatching { service.logout().unwrapData() }
-        // 无论服务端是否成功，本地会话都必须清掉
-        cookieJar.clear()
-        _state.value = AuthState.LoggedOut
-        requestResult.fold(
-            onSuccess = { Result.success(Unit) },
-            onFailure = { Result.success(Unit) } // 登出失败也视为本地已登出
-        )
+    // ------------------------------------------------------------------
+    // Token 管理
+    // ------------------------------------------------------------------
+
+    /** 手动「重新获取」：强制调用 /api/auth/token（会轮换旧 Token）。 */
+    suspend fun refreshToken(): Result<String> = withContext(Dispatchers.IO) {
+        val token = fetchAndSaveToken()
+        if (token != null) {
+            Result.success(token)
+        } else {
+            Result.failure(ApiException("获取 Token 失败，请确认登录状态后重试"))
+        }
     }
 
-    /** 供「设置」里手动退出后重置状态。 */
-    fun markLoggedOut() {
+    /** 清空本地 Token（之后 /v1 会退回 Cookie 鉴权）。 */
+    suspend fun clearToken() {
+        settings.clearAuthToken()
+    }
+
+    private suspend fun fetchAndSaveToken(): String? {
+        val token = runCatching {
+            val data = service.authToken().unwrapData()
+            parseToken(data)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+
+        if (token != null) {
+            settings.saveToken(token)
+        }
+        return token
+    }
+
+    private fun parseToken(data: kotlinx.serialization.json.JsonElement): String? =
+        extractAuthToken(data)
+
+    // ------------------------------------------------------------------
+    // 登出
+    // ------------------------------------------------------------------
+
+    suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { service.logout().unwrapData() }
+        // 无论服务端是否成功，本地凭据必须清干净
         cookieJar.clear()
+        settings.update { it.copy(token = "", authUsername = "") }
         _state.value = AuthState.LoggedOut
+        Result.success(Unit)
+    }
+
+    /** 供其它流程强制置为未登录。 */
+    suspend fun markLoggedOut() {
+        cookieJar.clear()
+        settings.update { it.copy(token = "", authUsername = "") }
+        _state.value = AuthState.LoggedOut
+    }
+
+    // ------------------------------------------------------------------
+    // 工具
+    // ------------------------------------------------------------------
+
+    private fun isUnauthorized(error: Throwable?): Boolean = when (error) {
+        is ApiException -> error.code == 401
+        is HttpException -> error.code() == 401
+        else -> false
     }
 
     private fun parseUser(data: kotlinx.serialization.json.JsonElement): AuthUser? {
@@ -137,4 +284,18 @@ class AuthRepository(
             avatar = userObj.str("avatar", "avatar_url", "avatarUrl", "pic") ?: ""
         )
     }
+}
+
+/**
+ * 从 `/api/auth/token` 的返回里取 Token。
+ * 兼容 `{token}`、`{api_token}`、`{data:{token}}` 以及直接返回字符串等几种写法。
+ */
+fun extractAuthToken(data: kotlinx.serialization.json.JsonElement): String? {
+    val obj = data as? JsonObject
+        ?: return (data as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    val direct = obj.str("token", "api_token", "apiToken", "access_token", "accessToken")
+    if (!direct.isNullOrBlank()) return direct
+    val nested = (obj["data"] as? JsonObject)
+        ?.str("token", "api_token", "apiToken", "access_token", "accessToken")
+    return nested?.takeIf { it.isNotBlank() }
 }
