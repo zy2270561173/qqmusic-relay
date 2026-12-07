@@ -84,6 +84,10 @@
 |---|---|---|
 | ![歌词](android/docs/screenshots/lyric.png) | ![连接电脑](android/docs/screenshots/lan.png) | ![深色](android/docs/screenshots/player_dark.png) |
 
+| MV 列表 | MV 播放 | 成员头像 |
+|---|---|---|
+| ![MV 列表](android/docs/screenshots/mv_list.png) | ![MV 播放](android/docs/screenshots/mv_player.png) | ![头像](android/docs/screenshots/profile_avatar.png) |
+
 > 更多真机/模拟器截图见 [`android/docs/screenshots/`](android/docs/screenshots/)。
 
 ---
@@ -456,7 +460,7 @@ scripts\run_unit_tests.bat
 - desktop：QQ 曲库经 NCM 适配层接入中转 `/v1`；中转账号登录；头像/昵称展示；我的歌单；收藏同步
 - desktop：手机局域网点歌（UDP 发现 + HTTP 投送 + 优先级 + 推荐回退）
 - desktop：白屏修复、封面对象兼容、播放地址补全
-- android：原生 Kotlin/Compose 版；账号登录自动获取 Token；局域网连接电脑与点歌；MV 对接；深色/小屏适配
+- android：原生 Kotlin/Compose 版；账号登录自动获取 Token；成员头像同步；局域网连接电脑与点歌；MV 搜索/详情/视频播放；深色/小屏适配
 
 ---
 
