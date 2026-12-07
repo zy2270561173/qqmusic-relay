@@ -105,6 +105,18 @@ const layoutRouter = [
     component: () => import('@/views/local-music/index.vue')
   },
   {
+    path: '/library',
+    name: 'library',
+    meta: {
+      title: 'qq.myPlaylists',
+      icon: 'ri-playlist-fill',
+      keepAlive: true,
+      isMobile: false,
+      qqOnly: true
+    },
+    component: () => import('@/views/library/index.vue')
+  },
+  {
     path: '/user',
     name: 'user',
     meta: {

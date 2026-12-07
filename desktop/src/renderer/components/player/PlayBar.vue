@@ -127,6 +127,16 @@
         </template>
         {{ t('player.playBar.like') }}
       </n-tooltip>
+      <n-tooltip v-if="isQqRelay" trigger="hover" :z-index="9999999">
+        <template #trigger>
+          <i
+            class="iconfont ri-folder-add-line"
+            :class="{ 'disabled-icon': !playMusic?.id }"
+            @click="addToMyPlaylist"
+          ></i>
+        </template>
+        {{ t('qq.relay.addToMyPlaylist') }}
+      </n-tooltip>
       <n-tooltip v-if="isElectron" class="music-lyric" trigger="hover" :z-index="9999999">
         <template #trigger>
           <i
@@ -166,7 +176,7 @@
 import { useThrottleFn } from '@vueuse/core';
 import { useMessage } from 'naive-ui';
 import { storeToRefs } from 'pinia';
-import { computed, ref, watch } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import MusicFullWrapper from '@/components/lyric/MusicFullWrapper.vue';
@@ -185,6 +195,7 @@ import { useArtist } from '@/hooks/useArtist';
 import { usePlayMode } from '@/hooks/usePlayMode';
 import { audioService } from '@/services/audioService';
 import { usePlayerStore } from '@/store/modules/player';
+import { isQqRelayMode } from '@/store/modules/relayAccount';
 import { useSettingsStore } from '@/store/modules/settings';
 import { getImgUrl, isElectron, isMobile, secondToMinute, setAnimationClass } from '@/utils';
 
@@ -341,6 +352,18 @@ const isFavorite = computed(() => {
   return playerStore.favoriteList.includes(playMusic.value.id);
 });
 
+// QQ 中转模式下，当前播放歌曲可直接加入「我的歌单」
+const isQqRelay = isQqRelayMode();
+const openPlaylistDrawer = inject<
+  (songId: number, isOpen?: boolean, song?: any) => void
+>('openPlaylistDrawer', () => {});
+
+const addToMyPlaylist = () => {
+  const song = playMusic.value;
+  if (!song?.id) return;
+  openPlaylistDrawer(song.id as number, true, song);
+};
+
 const toggleFavorite = async (e: Event) => {
   console.log('playMusic.value', playMusic.value);
   e.stopPropagation();
@@ -350,7 +373,7 @@ const toggleFavorite = async (e: Event) => {
   if (isFavorite.value) {
     playerStore.removeFromFavorite(favoriteId);
   } else {
-    playerStore.addToFavorite(favoriteId);
+    playerStore.addToFavorite(favoriteId, playMusic.value);
   }
 };
 

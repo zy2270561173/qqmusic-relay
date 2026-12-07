@@ -487,7 +487,7 @@ const toggleFavorite = () => {
   if (isFavorite.value) {
     playerStore.removeFromFavorite(playMusic.value.id as number);
   } else {
-    playerStore.addToFavorite(playMusic.value.id as number);
+    playerStore.addToFavorite(playMusic.value.id as number, playMusic.value);
   }
 };
 

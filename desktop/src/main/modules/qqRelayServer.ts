@@ -24,12 +24,21 @@ interface RelayMeta {
   mvs: Record<string, string>;
 }
 
+interface RelayAccount {
+  id: number;
+  username: string;
+  nickname: string;
+  avatarUrl: string;
+}
+
 let server: Server | null = null;
 let current: QqRelayConfig | null = null;
 let meta: RelayMeta = { singers: {}, mvs: {} };
 let metaFile = '';
 let sessionCookie = '';
 let relayUserName = '';
+let relayUser: RelayAccount | null = null;
+let relayLoginError = '';
 
 const ALBUM_COVER = (mid: string) =>
   mid ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${mid}.jpg` : '';
@@ -132,16 +141,38 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** 中转返回的头像等资源可能是站内相对路径，拼成主进程可直接访问的绝对地址 */
+function resolveRelayAsset(url: string): string {
+  const value = String(url || '');
+  if (!value) return '';
+  if (/^https?:\/\//i.test(value)) return value;
+  if (!current) return value;
+  return `${current.baseUrl}${value.startsWith('/') ? '' : '/'}${value}`;
+}
+
 async function relayLogin(): Promise<boolean> {
-  if (!current?.username || !current?.password) return false;
+  if (!current?.username || !current?.password) {
+    relayLoginError = '请先填写中转账号和密码';
+    return false;
+  }
+  relayLoginError = '';
   try {
     const response = await fetch(`${current.baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: current.username, password: current.password })
     });
+    const payload: any = await response.json().catch(() => null);
     if (!response.ok) {
-      console.error('[qq-relay] 登录失败', response.status);
+      const message = String(payload?.message || '').trim();
+      relayLoginError =
+        message ||
+        (response.status === 401
+          ? '用户名或密码错误'
+          : response.status === 429
+            ? '登录失败次数过多，请稍后再试'
+            : `中转服务返回 HTTP ${response.status}`);
+      console.error('[qq-relay] 登录失败', response.status, relayLoginError);
       return false;
     }
     const raw =
@@ -152,21 +183,158 @@ async function relayLogin(): Promise<boolean> {
       .map((item: string) => String(item).split(';')[0])
       .filter(Boolean)
       .join('; ');
-    relayUserName = '';
+    const loginUser = payload?.data || {};
+    relayUserName = String(loginUser.username || current.username || '');
+    relayUser = {
+      id: Number(loginUser.id || 0),
+      username: relayUserName,
+      nickname: String(loginUser.nickname || ''),
+      avatarUrl: resolveRelayAsset(String(loginUser.avatar_url || ''))
+    };
+    // 登录响应只有基础字段，补一次 /auth/me 取昵称/头像（成员资料由中转侧维护）
     try {
-      const me = await fetch(`${current.baseUrl}/api/auth/me`, { headers: { Cookie: sessionCookie } });
+      const me = await fetch(`${current.baseUrl}/api/auth/me`, {
+        headers: { Cookie: sessionCookie }
+      });
       const meData: any = await me.json();
-      relayUserName = meData?.data?.user?.username || '';
+      const user = meData?.data?.user || {};
+      if (user.username) {
+        relayUserName = String(user.username);
+        relayUser = {
+          id: Number(user.id || 0),
+          username: relayUserName,
+          nickname: String(user.nickname || ''),
+          avatarUrl: resolveRelayAsset(String(user.avatar_url || ''))
+        };
+      }
     } catch {
-      /* 忽略 */
+      /* 忽略资料补全失败，不影响登录态 */
     }
     console.log('[qq-relay] 已登录中转账号', current.username);
     return true;
   } catch (error) {
+    relayLoginError = `无法连接中转服务：${error instanceof Error ? error.message : String(error)}`;
     console.error('[qq-relay] 登录异常', error);
     return false;
   }
 }
+
+/**
+ * 成员歌单 / 收藏接口只认 qr_session Cookie：
+ * 即使配置了全局 Token，也需要用账号密码换一次会话。
+ */
+async function ensureMemberSession(): Promise<{ ok: boolean; error?: string }> {
+  if (!current) return { ok: false, error: '中转服务未初始化' };
+  if (sessionCookie && relayUserName) return { ok: true };
+  if (!current.username || !current.password) {
+    return { ok: false, error: '请使用中转账号密码登录后再使用成员歌单与收藏' };
+  }
+  const ok = await relayLogin();
+  return ok ? { ok: true } : { ok: false, error: relayLoginError || '中转账号登录失败' };
+}
+
+/** 带方法/请求体的中转请求（成员数据接口用） */
+async function relayFetch(
+  method: string,
+  pathname: string,
+  body?: any
+): Promise<{ status: number; payload: any }> {
+  if (!current) throw new Error('relay not configured');
+  const url = new URL(pathname.replace(/^\//, ''), current.baseUrl.replace(/\/?$/, '/'));
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (current.token) headers['X-API-Token'] = current.token;
+  if (sessionCookie) headers.Cookie = sessionCookie;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(url, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal
+    });
+    const payload = await response.json().catch(() => null);
+    return { status: response.status, payload };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 成员数据接口统一入口：转发到 /api/*，会话过期时自动重新登录一次，
+ * 返回 { code, data, message } 供本地路由直接回给渲染层。
+ */
+async function relayApi(
+  method: string,
+  pathname: string,
+  body?: any
+): Promise<{ code: number; data?: any; message?: string }> {
+  try {
+    const session = await ensureMemberSession();
+    if (!session.ok) return { code: 401, message: session.error || '请先登录中转账号' };
+
+    let { status, payload } = await relayFetch(method, pathname, body);
+    if (status === 401) {
+      sessionCookie = '';
+      relayUserName = '';
+      relayUser = null;
+      const retry = await ensureMemberSession();
+      if (!retry.ok) {
+        return { code: 401, message: retry.error || '中转账号登录已过期，请重新登录' };
+      }
+      ({ status, payload } = await relayFetch(method, pathname, body));
+    }
+
+    if (status >= 400) {
+      return { code: status, message: String(payload?.message || `中转服务返回 HTTP ${status}`) };
+    }
+    if (payload && payload.code !== undefined && Number(payload.code) !== 0) {
+      return {
+        code: Number(payload.code) || 500,
+        message: String(payload?.message || '中转服务返回错误')
+      };
+    }
+    return { code: 200, data: payload?.data ?? null };
+  } catch (error) {
+    return {
+      code: 500,
+      message: `无法连接中转服务：${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
+/** 把中转保存的歌曲补齐成桌面端 SongResult 形状，兼容手机端写入的精简对象 */
+function toLibrarySong(raw: any): any {
+  const song = raw && typeof raw === 'object' ? raw : {};
+  const artists = Array.isArray(song.ar)
+    ? song.ar
+    : Array.isArray(song.artists)
+      ? song.artists
+      : [];
+  const album = song.al || song.album || {};
+  const rawId = song.id ?? song.songid ?? song.mid ?? '';
+  // 中转可能存了手机端写入的字符串 id，桌面端的红心/移除都按数字比较，这里统一
+  const id = typeof rawId === 'string' && /^\d+$/.test(rawId) ? Number(rawId) : rawId;
+  return {
+    ...song,
+    id,
+    name: String(song.name || song.title || ''),
+    ar: artists,
+    artists,
+    al: album,
+    picUrl: String(song.picUrl || album.picUrl || ''),
+    dt: Number(song.dt || song.duration || 0),
+    duration: Number(song.duration || song.dt || 0),
+    source: 'qq'
+  };
+}
+
+function toLibrarySongs(raw: any): any[] {
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.songs) ? raw.songs : [];
+  return list.map(toLibrarySong);
+}
+
 
 async function relay(pathname: string, params: Record<string, any> = {}, text = false): Promise<any> {
   if (!current) throw new Error('relay not configured');
@@ -779,6 +947,167 @@ function setupRoutes(appInstance: express.Application) {
     })
   );
 
+  // ---------------------------------------------------------------- 成员歌单 / 收藏（仅本机）
+  // 走中转 /api/playlists、/api/favorites，复用主进程持有的 qr_session Cookie。
+  // 服务仍只监听 127.0.0.1，这些路由不会暴露到公网。
+  appInstance.get(
+    '/library/account',
+    handle(async (_req, res) => {
+      const session = await ensureMemberSession();
+      res.json({
+        code: session.ok ? 200 : 401,
+        data: {
+          loggedIn: session.ok,
+          id: relayUser?.id || 0,
+          username: relayUser?.username || relayUserName || '',
+          nickname: relayUser?.nickname || '',
+          avatarUrl: relayUser?.avatarUrl || '',
+          baseUrl: current?.baseUrl || ''
+        },
+        message: session.ok ? '' : session.error || '未登录中转账号'
+      });
+    })
+  );
+
+  appInstance.get(
+    '/library/playlists',
+    handle(async (_req, res) => {
+      const result = await relayApi('GET', '/api/playlists');
+      res.json({
+        ...result,
+        data: result.code === 200 ? (Array.isArray(result.data) ? result.data : []) : result.data
+      });
+    })
+  );
+
+  appInstance.post(
+    '/library/playlists',
+    handle(async (req, res) => {
+      const name = String(req.body?.name || '').trim();
+      if (!name) {
+        res.json({ code: 400, message: '歌单名称不能为空' });
+        return;
+      }
+      res.json(
+        await relayApi('POST', '/api/playlists', {
+          name,
+          description: String(req.body?.description || ''),
+          cover: String(req.body?.cover || '')
+        })
+      );
+    })
+  );
+
+  appInstance.get(
+    '/library/playlists/:id',
+    handle(async (req, res) => {
+      const result = await relayApi(
+        'GET',
+        `/api/playlists/${encodeURIComponent(String(req.params.id))}`
+      );
+      if (result.code === 200 && result.data && typeof result.data === 'object') {
+        result.data = { ...result.data, songs: toLibrarySongs(result.data.songs) };
+      }
+      res.json(result);
+    })
+  );
+
+  appInstance.put(
+    '/library/playlists/:id',
+    handle(async (req, res) => {
+      const body: Record<string, string> = {};
+      if (req.body?.name !== undefined) body.name = String(req.body.name).trim();
+      if (req.body?.description !== undefined) body.description = String(req.body.description);
+      if (req.body?.cover !== undefined) body.cover = String(req.body.cover);
+      if (body.name !== undefined && !body.name) {
+        res.json({ code: 400, message: '歌单名称不能为空' });
+        return;
+      }
+      res.json(
+        await relayApi(
+          'PUT',
+          `/api/playlists/${encodeURIComponent(String(req.params.id))}`,
+          body
+        )
+      );
+    })
+  );
+
+  appInstance.delete(
+    '/library/playlists/:id',
+    handle(async (req, res) => {
+      res.json(
+        await relayApi('DELETE', `/api/playlists/${encodeURIComponent(String(req.params.id))}`)
+      );
+    })
+  );
+
+  appInstance.post(
+    '/library/playlists/:id/songs',
+    handle(async (req, res) => {
+      const songs = toLibrarySongs(req.body?.songs);
+      if (!songs.length) {
+        res.json({ code: 400, message: '缺少要加入的歌曲' });
+        return;
+      }
+      const result = await relayApi(
+        'POST',
+        `/api/playlists/${encodeURIComponent(String(req.params.id))}/songs`,
+        { songs }
+      );
+      if (result.code === 200) {
+        result.data = { added: Number(result.data?.added || 0) };
+      }
+      res.json(result);
+    })
+  );
+
+  appInstance.delete(
+    '/library/playlists/:id/songs/:songId',
+    handle(async (req, res) => {
+      res.json(
+        await relayApi(
+          'DELETE',
+          `/api/playlists/${encodeURIComponent(String(req.params.id))}/songs/${encodeURIComponent(
+            String(req.params.songId)
+          )}`
+        )
+      );
+    })
+  );
+
+  appInstance.get(
+    '/library/favorites',
+    handle(async (_req, res) => {
+      const result = await relayApi('GET', '/api/favorites');
+      res.json({ ...result, data: result.code === 200 ? toLibrarySongs(result.data) : [] });
+    })
+  );
+
+  appInstance.post(
+    '/library/favorites',
+    handle(async (req, res) => {
+      const raw = req.body?.song;
+      if (!raw || typeof raw !== 'object' || raw.id === undefined) {
+        res.json({ code: 400, message: '缺少歌曲信息' });
+        return;
+      }
+      res.json(await relayApi('POST', '/api/favorites', { song: toLibrarySong(raw) }));
+    })
+  );
+
+  appInstance.delete(
+    '/library/favorites/:songId',
+    handle(async (req, res) => {
+      res.json(
+        await relayApi(
+          'DELETE',
+          `/api/favorites/${encodeURIComponent(String(req.params.songId))}`
+        )
+      );
+    })
+  );
+
   // 其余 QQ 源不支持的页面
   appInstance.get(
     [
@@ -813,11 +1142,13 @@ export async function startQqRelay(config: QqRelayConfig): Promise<{ ok: boolean
   current = { ...config, baseUrl: config.baseUrl.replace(/\/?$/, '') };
   sessionCookie = '';
   relayUserName = '';
+  relayUser = null;
+  relayLoginError = '';
   loadMeta();
   if (!current.token && current.username && current.password) {
     const loggedIn = await relayLogin();
     if (!loggedIn) {
-      return { ok: false, error: '中转账号登录失败，请检查账号密码' };
+      return { ok: false, error: relayLoginError || '中转账号登录失败，请检查账号密码' };
     }
   }
   const expressApp = express();

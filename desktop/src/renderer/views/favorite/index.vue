@@ -245,6 +245,14 @@ const getCurrentPageIds = () => {
 
 // 获取收藏歌曲详情
 const getFavoriteSongs = async () => {
+  // QQ 曲库收藏来自中转成员收藏，按当前账号隔离
+  if (isQQ) {
+    const source = [...(playerStore.relayFavoriteSongs || [])];
+    favoriteSongs.value = isDescending.value ? source : source.reverse();
+    noMore.value = true;
+    return;
+  }
+
   if (favoriteList.value.length === 0) {
     favoriteSongs.value = [];
     return;

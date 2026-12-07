@@ -20,6 +20,7 @@ import { computed, h, inject } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import type { SongResult } from '@/types/music';
+import { isQqRelayMode } from '@/store/modules/relayAccount';
 import { getImgUrl, isElectron } from '@/utils';
 import { hasPermission } from '@/utils/auth';
 
@@ -48,7 +49,9 @@ const emits = defineEmits([
   'remove'
 ]);
 
-const openPlaylistDrawer = inject<(songId: number | string) => void>('openPlaylistDrawer');
+const openPlaylistDrawer = inject<
+  (songId: number | string, isOpen?: boolean, song?: SongResult) => void
+>('openPlaylistDrawer');
 
 // 渲染歌曲预览
 const renderSongPreview = () => {
@@ -124,6 +127,8 @@ const renderSongPreview = () => {
 // 下拉菜单选项
 const dropdownOptions = computed<MenuOption[]>(() => {
   const hasRealAuth = hasPermission(true);
+  // QQ 中转模式的登录态在主进程，账号密码登录后即可加入「我的歌单」
+  const canAddToPlaylist = hasRealAuth || isQqRelayMode();
 
   const options: MenuOption[] = [
     {
@@ -163,7 +168,7 @@ const dropdownOptions = computed<MenuOption[]>(() => {
       label: t('songItem.menu.addToPlaylist'),
       key: 'addToPlaylist',
       icon: () => h('i', { class: 'iconfont ri-folder-add-line' }),
-      disabled: !hasRealAuth
+      disabled: !canAddToPlaylist
     },
     {
       label: props.isFavorite ? t('songItem.menu.unfavorite') : t('songItem.menu.favorite'),
@@ -216,7 +221,7 @@ const handleSelect = (key: string | number) => {
       emits('play-next');
       break;
     case 'addToPlaylist':
-      openPlaylistDrawer?.(props.item.id);
+      openPlaylistDrawer?.(props.item.id, true, props.item);
       break;
     case 'favorite':
       emits('toggle-favorite');

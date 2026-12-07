@@ -63,12 +63,51 @@
         <div class="page">
           <div class="user-name">
             <span>{{ user.nickname }}</span>
-            <span v-if="currentLoginType" class="login-type">{{
-              t('login.title.' + currentLoginType)
-            }}</span>
+            <span v-if="loginTypeLabel" class="login-type">{{ loginTypeLabel }}</span>
+          </div>
+          <div v-if="isRelayQQ" class="relay-account-bar">
+            <div class="flex items-center gap-2 min-w-0">
+              <n-avatar
+                v-if="relayAccount.avatarUrl"
+                round
+                :size="24"
+                :src="getImgUrl(relayAccount.avatarUrl, '40y40')"
+              />
+              <div v-else class="relay-initial">{{ relayAccount.avatarInitial }}</div>
+              <span class="truncate">
+                {{
+                  relayAccount.loggedIn
+                    ? t('qq.relay.loggedInAs', { username: relayAccount.username })
+                    : t('qq.relay.notLoggedIn')
+                }}
+              </span>
+            </div>
+            <div class="flex items-center gap-3">
+              <n-button text type="primary" size="tiny" @click="router.push('/library')">
+                {{ t('qq.myPlaylists') }}
+              </n-button>
+              <n-button
+                v-if="relayAccount.loggedIn"
+                text
+                type="primary"
+                size="tiny"
+                @click="handleRelayLogout"
+              >
+                {{ t('qq.relay.logout') }}
+              </n-button>
+              <n-button v-else text type="primary" size="tiny" @click="router.push('/login')">
+                {{ t('qq.relay.goLogin') }}
+              </n-button>
+            </div>
           </div>
           <div class="user-info">
-            <n-avatar round :size="50" :src="getImgUrl(user.avatarUrl, '50y50')" />
+            <n-avatar
+              v-if="user.avatarUrl"
+              round
+              :size="50"
+              :src="getImgUrl(user.avatarUrl, '50y50')"
+            />
+            <div v-else class="user-avatar-fallback">{{ userAvatarInitial }}</div>
             <div class="user-info-list">
               <div class="user-info-item">
                 <div class="label">{{ userDetail.profile.followeds }}</div>
@@ -175,7 +214,7 @@
 </template>
 
 <script lang="ts" setup>
-import { useMessage } from 'naive-ui';
+import { useDialog, useMessage } from 'naive-ui';
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -186,6 +225,7 @@ import { navigateToMusicList } from '@/components/common/MusicListNavigator';
 import PlayBottom from '@/components/common/PlayBottom.vue';
 import SongItem from '@/components/common/SongItem.vue';
 import { usePlayerStore } from '@/store/modules/player';
+import { isQqRelayMode, useRelayAccountStore } from '@/store/modules/relayAccount';
 import { useUserStore } from '@/store/modules/user';
 import { getImgUrl, isElectron, isMobile, setAnimationClass, setAnimationDelay } from '@/utils';
 import { checkLoginStatus as checkAuthStatus } from '@/utils/auth';
@@ -199,8 +239,12 @@ defineOptions({
 const { t } = useI18n();
 // QQ 曲库没有歌单导入与听歌排行的数据来源，隐藏入口
 const isQQ = getCurrentSource() === 'qq';
+// QQ relay 模式：账号身份来自中转成员账号
+const isRelayQQ = isQqRelayMode();
 const userStore = useUserStore();
 const playerStore = usePlayerStore();
+const relayAccount = useRelayAccountStore();
+const dialog = useDialog();
 const router = useRouter();
 const { userDetail, recordList } = storeToRefs(userStore);
 const infoLoading = ref(false);
@@ -217,6 +261,36 @@ const tabs = [
 const currentTab = ref('created');
 
 const user = computed(() => userStore.user);
+
+// 无头像时（如中转成员未上传头像）用昵称/用户名首字兜底
+const userAvatarInitial = computed(() => {
+  const name = String(user.value?.nickname || '').trim();
+  return name ? Array.from(name)[0].toUpperCase() : '?';
+});
+
+const loginTypeLabel = computed(() => {
+  if (isRelayQQ) return t('qq.relay.accountLabel');
+  const type = userStore.loginType;
+  if (!type) return '';
+  const labels: Record<string, string> = {
+    qr: t('login.title.qr'),
+    cookie: t('login.title.cookie'),
+    uid: t('login.title.uid')
+  };
+  return labels[type] || '';
+});
+
+const handleRelayLogout = () => {
+  dialog.warning({
+    title: t('qq.relay.logout'),
+    content: t('qq.relay.logoutConfirm'),
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: async () => {
+      await relayAccount.logout();
+    }
+  });
+};
 
 // 创建的歌单（当前用户创建的）
 const createdPlaylists = computed(() => {
@@ -476,7 +550,6 @@ const handleLoginSuccess = () => {
 };
 
 const isLoggedIn = computed(() => userStore.user);
-const currentLoginType = computed(() => userStore.loginType);
 </script>
 
 <style lang="scss" scoped>
@@ -599,6 +672,19 @@ const currentLoginType = computed(() => userStore.loginType);
 
 .login-type {
   @apply text-sm text-green-500 dark:text-green-400;
+}
+
+.relay-account-bar {
+  @apply flex items-center justify-between gap-3 mb-3 px-3 py-2 rounded-xl text-xs;
+  @apply bg-white/10 text-white/80;
+
+  .relay-initial {
+    @apply w-6 h-6 rounded-full bg-green-600 text-white text-xs font-bold flex items-center justify-center;
+  }
+}
+
+.user-avatar-fallback {
+  @apply w-[50px] h-[50px] rounded-full bg-green-600 text-white text-xl font-bold flex items-center justify-center flex-shrink-0;
 }
 
 .mobile {

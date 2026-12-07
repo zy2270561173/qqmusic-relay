@@ -83,7 +83,7 @@ export function useSongItem(props: { item: SongResult; canRemove?: boolean }) {
     if (isFavorite.value) {
       playerStore.removeFromFavorite(numericId);
     } else {
-      playerStore.addToFavorite(numericId);
+      playerStore.addToFavorite(numericId, props.item);
     }
   };
 

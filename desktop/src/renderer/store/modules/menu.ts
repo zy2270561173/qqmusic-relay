@@ -19,6 +19,10 @@ export const useMenuStore = defineStore('menu', () => {
       if (item.meta?.hideInSidebar) {
         return false;
       }
+      // 「我的歌单」依赖 QQ 中转账号，网易云曲库下不出现
+      if (!qq && (item.meta as any)?.qqOnly) {
+        return false;
+      }
       // 播客 / 听歌足迹这类 QQ 曲库没有数据源的页面，直接不出现在侧栏
       if (qq && (item.meta as any)?.qqUnavailable) {
         return false;

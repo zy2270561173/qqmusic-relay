@@ -90,6 +90,11 @@ router.beforeEach((to, _, next) => {
       next('/');
       return;
     }
+    // 「我的歌单」依赖 QQ 中转账号，切回网易云后不再可达
+    if (!isQQSource(settingsStore.setData) && to.path.startsWith('/library')) {
+      next('/');
+      return;
+    }
     // 其他情况正常导航
     next();
   }

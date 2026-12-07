@@ -63,7 +63,7 @@
                   </template>
                 </n-input>
 
-                <div class="flex items-center justify-between px-1">
+                <div v-if="!isRelay" class="flex items-center justify-between px-1">
                   <div class="flex items-center gap-2.5">
                     <i
                       class="iconfont text-base"
@@ -101,6 +101,12 @@
 
           <!-- 歌单列表 -->
           <div class="flex flex-col gap-1.5 pb-32">
+            <div
+              v-if="isRelay && playlists.length === 0"
+              class="rounded-2xl bg-neutral-50 px-4 py-6 text-center text-sm text-neutral-400 dark:bg-neutral-800/50 dark:text-neutral-500"
+            >
+              {{ t('qq.relay.noPlaylists') }}
+            </div>
             <div
               v-for="(playlist, index) in playlists"
               :key="playlist.id"
@@ -149,9 +155,15 @@ import { useMessage } from 'naive-ui';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import {
+  addRelayPlaylistSongs,
+  createRelayPlaylist,
+  getRelayPlaylists
+} from '@/api/library';
 import { createPlaylist, updatePlaylistTracks } from '@/api/music';
 import { getUserPlaylist } from '@/api/user';
 import { useUserStore } from '@/store';
+import { isQqRelayMode } from '@/store/modules/relayAccount';
 import { getImgUrl } from '@/utils';
 import { getLoginErrorMessage, hasPermission } from '@/utils/auth';
 
@@ -160,6 +172,8 @@ const { t } = useI18n();
 const props = defineProps<{
   modelValue: boolean;
   songId?: number;
+  /** QQ 中转模式需要完整歌曲对象才能写入中转成员歌单 */
+  song?: any;
 }>();
 
 const emit = defineEmits(['update:modelValue']);
@@ -168,6 +182,8 @@ const message = useMessage();
 const playlists = ref<any[]>([]);
 const creating = ref(false);
 const isCreating = ref(false);
+// QQ 曲库走中转成员歌单，登录态由主进程持有，不走网易云权限判断
+const isRelay = isQqRelayMode();
 
 const formValue = ref({
   name: '',
@@ -190,6 +206,24 @@ const toggleCreateForm = () => {
 // 获取用户歌单
 const fetchUserPlaylists = async () => {
   try {
+    if (isRelay) {
+      const { data } = await getRelayPlaylists();
+      const list = data?.code === 200 && Array.isArray(data.data) ? data.data : [];
+      playlists.value = list.map((item: any) => ({
+        id: item.id,
+        name: item.name,
+        trackCount: item.song_count || 0,
+        coverImgUrl: item.cover || ''
+      }));
+      if (data?.code === 401) {
+        message.error(data?.message || t('qq.relay.needLogin'));
+        emit('update:modelValue', false);
+      } else if (data?.code !== 200) {
+        message.error(data?.message || t('qq.relay.loadFailed'));
+      }
+      return;
+    }
+
     const { user } = store;
     if (!user?.userId) {
       message.error(t('comp.playlistDrawer.loginFirst'));
@@ -218,13 +252,29 @@ const fetchUserPlaylists = async () => {
 const handleAddToPlaylist = async (playlist: any) => {
   if (!props.songId) return;
 
-  // 检查是否有真实登录权限
-  if (!hasPermission(true)) {
-    message.error(getLoginErrorMessage(true));
-    return;
-  }
-
   try {
+    if (isRelay) {
+      if (!props.song || !props.song.id) {
+        message.error(t('qq.relay.addFailed'));
+        return;
+      }
+      const { data } = await addRelayPlaylistSongs(playlist.id, [props.song]);
+      if (data?.code === 200) {
+        const added = Number(data?.data?.added || 0);
+        message.success(added > 0 ? t('qq.relay.addSuccess') : t('qq.relay.alreadyInPlaylist'));
+        emit('update:modelValue', false);
+      } else {
+        throw new Error(data?.message || t('qq.relay.addFailed'));
+      }
+      return;
+    }
+
+    // 检查是否有真实登录权限
+    if (!hasPermission(true)) {
+      message.error(getLoginErrorMessage(true));
+      return;
+    }
+
     const res = await updatePlaylistTracks({
       op: 'add',
       pid: playlist.id,
@@ -240,7 +290,9 @@ const handleAddToPlaylist = async (playlist: any) => {
     }
   } catch (error: any) {
     console.error('添加到歌单失败:', error);
-    message.error(error.message || t('comp.playlistDrawer.addFailed'));
+    message.error(
+      error.message || (isRelay ? t('qq.relay.addFailed') : t('comp.playlistDrawer.addFailed'))
+    );
   }
 };
 
@@ -251,14 +303,27 @@ const handleCreatePlaylist = async () => {
     return;
   }
 
-  // 检查是否有真实登录权限
-  if (!hasPermission(true)) {
-    message.error(getLoginErrorMessage(true));
-    return;
-  }
-
   try {
     creating.value = true;
+
+    if (isRelay) {
+      const { data } = await createRelayPlaylist({ name: formValue.value.name });
+      if (data?.code === 200) {
+        message.success(t('qq.relay.createSuccess'));
+        isCreating.value = false;
+        formValue.value.name = '';
+        await fetchUserPlaylists();
+      } else {
+        throw new Error(data?.message || t('qq.relay.createFailed'));
+      }
+      return;
+    }
+
+    // 检查是否有真实登录权限
+    if (!hasPermission(true)) {
+      message.error(getLoginErrorMessage(true));
+      return;
+    }
 
     const res = await createPlaylist({
       name: formValue.value.name,
@@ -272,9 +337,9 @@ const handleCreatePlaylist = async () => {
       formValue.value.privacy = false;
       await fetchUserPlaylists();
     }
-  } catch (error) {
+  } catch (error: any) {
     console.error('创建歌单失败:', error);
-    message.error(t('comp.playlistDrawer.createFailed'));
+    message.error(error?.message || t('comp.playlistDrawer.createFailed'));
   } finally {
     creating.value = false;
   }

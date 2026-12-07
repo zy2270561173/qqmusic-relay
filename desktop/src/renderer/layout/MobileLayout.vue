@@ -23,7 +23,7 @@
       <app-menu class="mobile-menu" :menus="menuStore.menus" />
     </div>
     <!-- 其他弹窗/抽屉 -->
-    <playlist-drawer v-model="showPlaylistDrawer" :song-id="currentSongId" />
+    <playlist-drawer v-model="showPlaylistDrawer" :song-id="currentSongId" :song="currentSong" />
     <playing-list-drawer />
   </div>
 </template>
@@ -82,10 +82,12 @@ const keepAliveInclude = computed(() => {
 // 歌单抽屉
 const showPlaylistDrawer = ref(false);
 const currentSongId = ref<number | undefined>();
+const currentSong = ref<any>(undefined);
 
-// 提供打开歌单抽屉的方法
-const openPlaylistDrawer = (songId: number, isOpen: boolean = true) => {
+// 提供打开歌单抽屉的方法（QQ 中转模式还需要完整歌曲对象）
+const openPlaylistDrawer = (songId: number, isOpen: boolean = true, song?: any) => {
   currentSongId.value = songId;
+  currentSong.value = song;
   showPlaylistDrawer.value = isOpen;
   playerStore.setMusicFull(false);
   playerStore.setPlayListDrawerVisible(!isOpen);

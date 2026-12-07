@@ -5,6 +5,7 @@ import { getUserDetail as getAccountProfile, logout } from '@/api/login';
 import { getLikedList } from '@/api/music';
 import { getUserAlbumSublist, getUserPlaylist } from '@/api/user';
 import type { IUserDetail } from '@/types/user';
+import { getSetData } from '@/utils';
 import { clearLoginStatus } from '@/utils/auth';
 import { getCurrentSource, getQqToken, persistQqCredential } from '@/utils/musicSource';
 
@@ -181,8 +182,42 @@ export const useUserStore = defineStore('user', () => {
   const doInitializeUser = async (): Promise<number[]> => {
     let savedUser = getLocalStorageItem<UserData | null>('user', null);
 
-    // QQ 曲库：localStorage 可能因宿主环境丢失，用主进程持久化的凭证恢复会话，避免重复扫码
-    if (!savedUser && getCurrentSource() === 'qq') {
+    // QQ 远程中转模式：账号身份由主进程 qqRelayServer 持有的 qr_session 决定，
+    // 以 /library/account 为准恢复会话（昵称/头像同步中转成员资料），
+    // 未登录时清掉可能残留的本地用户，避免把上一个账号显示成已登录。
+    const relayMode =
+      getCurrentSource() === 'qq' && (getSetData()?.qqSourceMode || 'relay') === 'relay';
+    if (relayMode) {
+      try {
+        const { useRelayAccountStore } = await import('./relayAccount');
+        const relayStore = useRelayAccountStore();
+        if (await relayStore.fetchAccount(3)) {
+          user.value = {
+            userId: relayStore.id,
+            nickname: relayStore.displayName,
+            avatarUrl: relayStore.avatarUrl,
+            backgroundUrl: '',
+            signature: ''
+          };
+          loginType.value = 'token';
+          localStorage.setItem('user', JSON.stringify(user.value));
+          localStorage.setItem('loginType', 'token');
+          savedUser = user.value;
+          console.log('[user] 中转账号已恢复:', relayStore.username);
+        } else {
+          user.value = null;
+          loginType.value = null;
+          localStorage.removeItem('user');
+          localStorage.removeItem('loginType');
+          savedUser = null;
+        }
+      } catch (error) {
+        console.warn('恢复中转账号失败:', error);
+      }
+    }
+
+    // QQ 曲库桥接模式：localStorage 可能因宿主环境丢失，用主进程持久化的凭证恢复会话，避免重复扫码
+    if (!savedUser && !relayMode && getCurrentSource() === 'qq') {
       // 优先走异步 IPC（同步 sendSync 在页面早期可能还没拿到主进程的 store）
       let cookie = '';
       try {

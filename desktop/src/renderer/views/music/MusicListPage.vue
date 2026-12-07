@@ -308,6 +308,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 
 import { getAlbum, getListDetail } from '@/api/list';
+import { getRelayPlaylist, removeRelayPlaylistSong } from '@/api/library';
 import {
   getMusicDetail,
   subscribeAlbum,
@@ -383,6 +384,32 @@ const fetchData = async () => {
         );
       } else {
         message.error(t('common.loadFailed'));
+      }
+    } else if (type === 'relayPlaylist') {
+      // QQ 中转成员歌单：歌曲对象直接来自中转，不再走 QQ 歌单接口
+      const res = await getRelayPlaylist(id.toString());
+      data = res.data;
+      const playlist = data?.data;
+      if (data?.code === 200 && playlist) {
+        const songs = Array.isArray(playlist.songs) ? playlist.songs : [];
+        musicStore.setCurrentMusicList(
+          songs,
+          playlist.name,
+          {
+            ...playlist,
+            id: playlist.id,
+            coverImgUrl: playlist.cover || songs[0]?.picUrl || '',
+            trackCount: songs.length,
+            creator: {
+              userId: userStore.user?.userId || 0,
+              nickname: userStore.user?.nickname || '',
+              avatarUrl: userStore.user?.avatarUrl || ''
+            }
+          },
+          true
+        );
+      } else {
+        message.error(data?.message || t('common.loadFailed'));
       }
     }
   } catch (error) {
@@ -592,6 +619,18 @@ const handlePlayItem = (item: any) => {
 const handleRemoveSong = async (songId: number) => {
   if (!listInfo.value?.id || !canRemove.value) return;
   try {
+    if (route.query.type === 'relayPlaylist') {
+      const { data } = await removeRelayPlaylistSong(listInfo.value.id, songId);
+      if (data?.code === 200) {
+        message.success(t('user.message.deleteSuccess'));
+        displayedSongs.value = displayedSongs.value.filter((s) => s.id !== songId);
+        completePlaylist.value = completePlaylist.value.filter((s) => s.id !== songId);
+        musicStore.removeSongFromList(songId);
+      } else {
+        message.error(data?.message || t('user.message.deleteFailed'));
+      }
+      return;
+    }
     const res = await updatePlaylistTracks({
       op: 'del',
       pid: listInfo.value.id,

@@ -27,6 +27,7 @@ import { useSettingsStore } from '@/store/modules/settings';
 import { useUserStore } from '@/store/modules/user';
 import { isElectron, isLyricWindow } from '@/utils';
 import { checkLoginStatus } from '@/utils/auth';
+import { getCurrentSource } from '@/utils/musicSource';
 
 import { initAudioListeners, initMusicHook } from './hooks/MusicHook';
 import { audioService } from './services/audioService';
@@ -142,6 +143,12 @@ onMounted(async () => {
   initMusicHook(playerStore);
   // 启动即恢复登录态（QQ 曲库靠主进程持久化凭证，避免冷启动后掉回登录页）
   void userStore.initializeUser();
+  // QQ 中转收藏按账号存在中转侧，启动时拉一次，保证各处红心状态正确
+  if (getCurrentSource() === 'qq') {
+    setTimeout(() => {
+      void playerStore.initializeFavoriteList();
+    }, 1200);
+  }
   // 初始化播放状态
   await playerStore.initializePlayState();
 

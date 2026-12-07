@@ -211,7 +211,7 @@ const toggleFavorite = async (e: Event) => {
   if (isFavorite.value) {
     playerStore.removeFromFavorite(favoriteId);
   } else {
-    playerStore.addToFavorite(favoriteId);
+    playerStore.addToFavorite(favoriteId, playMusic.value);
   }
 };
 

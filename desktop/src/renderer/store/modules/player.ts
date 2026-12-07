@@ -49,6 +49,7 @@ export const usePlayerStore = defineStore('player', () => {
     storeToRefs(playlist);
 
   const { favoriteList, dislikeList } = storeToRefs(favorite);
+  const { relayFavoriteSongs } = storeToRefs(favorite);
 
   const { sleepTimer: sleepTimerState, showSleepTimer } = storeToRefs(sleepTimer);
 
@@ -146,6 +147,7 @@ export const usePlayerStore = defineStore('player', () => {
     // ========== 收藏管理 (Favorite) ==========
     favoriteList,
     dislikeList,
+    relayFavoriteSongs,
 
     // Favorite - Actions
     addToFavorite: favorite.addToFavorite,

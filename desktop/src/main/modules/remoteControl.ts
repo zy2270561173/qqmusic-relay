@@ -17,11 +17,13 @@ export interface RemoteControlConfig {
   discovery?: boolean;
   /** 手机点歌默认优先级：next=下一首，end=队列末尾 */
   priority?: 'next' | 'end';
+  /** 是否已完成「默认开启」迁移（迁移后再手动关闭才被尊重） */
+  enabledMigrated?: boolean;
 }
 
-// 默认配置
+// 默认配置：默认开启，任何打开沄音的用户都能被同局域网手机发现并投送
 export const defaultRemoteControlConfig: RemoteControlConfig = {
-  enabled: false,
+  enabled: true,
   port: 31888,
   allowedIps: [],
   discovery: true,
@@ -63,11 +65,19 @@ function getLocalIpAddresses(): string[] {
 export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
   mainWindowRef = mainWindow;
   const store = getStore() as any;
-  let config = store.get('remoteControl') as RemoteControlConfig;
+  const saved = store.get('remoteControl') as RemoteControlConfig | undefined;
 
-  // 如果配置不存在，使用默认配置
-  if (!config) {
-    config = defaultRemoteControlConfig;
+  // 默认开启：历史版本默认关闭时可能已经写入 enabled=false，首次按新默认迁移为开启；
+  // 迁移标记写入后，用户在设置里手动关闭才会被尊重。这样任何账号（含未登录/普通成员）
+  // 打开桌面端都能被同局域网手机发现并点歌。
+  const config: RemoteControlConfig = {
+    ...defaultRemoteControlConfig,
+    ...(saved || {}),
+    discovery: saved?.discovery !== false
+  };
+  if (!saved?.enabledMigrated) {
+    config.enabled = true;
+    config.enabledMigrated = true;
     store.set('remoteControl', config);
   }
 
@@ -87,7 +97,7 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
       stopServer();
     }
 
-    store.set('remoteControl', newConfig);
+    store.set('remoteControl', { ...newConfig, enabledMigrated: true });
 
     if (newConfig.enabled) {
       startServer(newConfig);

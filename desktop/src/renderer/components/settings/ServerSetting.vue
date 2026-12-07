@@ -136,7 +136,7 @@ const defaultConfig: {
   discovery: boolean;
   priority: 'next' | 'end';
 } = {
-  enabled: false,
+  enabled: true,
   port: 31888,
   allowedIps: [],
   discovery: true,

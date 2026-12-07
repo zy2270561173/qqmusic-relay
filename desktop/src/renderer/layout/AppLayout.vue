@@ -48,7 +48,7 @@
       </template>
     </div>
     <update-modal v-if="isElectron" />
-    <playlist-drawer v-model="showPlaylistDrawer" :song-id="currentSongId" />
+    <playlist-drawer v-model="showPlaylistDrawer" :song-id="currentSongId" :song="currentSong" />
     <sleep-timer-top v-if="!settingsStore.isMobile" />
     <!-- 播放列表抽屉 -->
     <playing-list-drawer />
@@ -126,10 +126,12 @@ onMounted(() => {
 
 const showPlaylistDrawer = ref(false);
 const currentSongId = ref<number | undefined>();
+const currentSong = ref<any>(undefined);
 
-// 提供一个方法来打开歌单抽屉
-const openPlaylistDrawer = (songId: number, isOpen: boolean = true) => {
+// 提供一个方法来打开歌单抽屉（QQ 中转模式还需要完整歌曲对象）
+const openPlaylistDrawer = (songId: number, isOpen: boolean = true, song?: any) => {
   currentSongId.value = songId;
+  currentSong.value = song;
   showPlaylistDrawer.value = isOpen;
   playerStore.setMusicFull(false);
   playerStore.setPlayListDrawerVisible(!isOpen);

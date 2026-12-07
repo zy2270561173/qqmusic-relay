@@ -74,6 +74,15 @@
             >
               <cookie-login @login-success="handleLoginSuccess" @login-error="handleLoginError" />
             </div>
+
+            <!-- QQ 中转账号登录 -->
+            <div
+              v-else-if="activeMode === LoginMode.RELAY && !isTransitioning"
+              key="relay"
+              class="phone"
+            >
+              <relay-account-login @login-success="handleRelayLoginSuccess" />
+            </div>
           </transition>
         </div>
       </div>
@@ -89,7 +98,9 @@ import { useRouter } from 'vue-router';
 import { loginByCellphone } from '@/api/login';
 import CookieLogin from '@/components/login/CookieLogin.vue';
 import QrLogin from '@/components/login/QrLogin.vue';
+import RelayAccountLogin from '@/components/login/RelayAccountLogin.vue';
 import UidLogin from '@/components/login/UidLogin.vue';
+import { isQqRelayMode } from '@/store/modules/relayAccount';
 import { useUserStore } from '@/store/modules/user';
 import { setAnimationClass } from '@/utils';
 import { getCurrentSource } from '@/utils/musicSource';
@@ -103,7 +114,8 @@ enum LoginMode {
   QR = 'qr',
   PHONE = 'phone',
   UID = 'uid',
-  COOKIE = 'cookie'
+  COOKIE = 'cookie',
+  RELAY = 'relay'
 }
 
 const { t } = useI18n();
@@ -112,19 +124,25 @@ const router = useRouter();
 const userStore = useUserStore();
 
 // 当前激活的登录模式
-const activeMode = ref<LoginMode>(LoginMode.QR);
+const isRelayQQ = isQqRelayMode();
+const activeMode = ref<LoginMode>(isRelayQQ ? LoginMode.RELAY : LoginMode.QR);
 // 用于控制内容切换动画
 const isTransitioning = ref(false);
 
 // 登录选项配置
-// QQ 曲库不支持 UID 登录，隐藏该 Tab 避免误用
+// QQ 曲库 relay 模式只支持中转账号登录；bridge 模式仍保留扫码/Cookie
 const isQQ = getCurrentSource() === 'qq';
 
-const loginTabs = computed(() => [
-  { key: LoginMode.QR, label: t('login.title.qr') },
-  { key: LoginMode.COOKIE, label: t('login.title.cookie') },
-  ...(isQQ ? [] : [{ key: LoginMode.UID, label: t('login.title.uid') }])
-]);
+const loginTabs = computed(() => {
+  if (isRelayQQ) {
+    return [{ key: LoginMode.RELAY, label: t('qq.relay.loginTitle') }];
+  }
+  return [
+    { key: LoginMode.QR, label: t('login.title.qr') },
+    { key: LoginMode.COOKIE, label: t('login.title.cookie') },
+    ...(isQQ ? [] : [{ key: LoginMode.UID, label: t('login.title.uid') }])
+  ];
+});
 
 // 手机号登录
 const phone = ref('');
@@ -192,6 +210,13 @@ const handleLoginSuccess = (userProfile: any, loginType: string) => {
   setTimeout(() => {
     router.push('/user');
   }, 1000);
+};
+
+// 中转账号登录成功：账号已写入 settings 并重启适配层，按需求直接进首页
+const handleRelayLoginSuccess = () => {
+  setTimeout(() => {
+    router.push('/');
+  }, 400);
 };
 
 // 通用登录错误处理
