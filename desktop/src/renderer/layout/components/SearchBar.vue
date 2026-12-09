@@ -123,6 +123,16 @@
       }}
     </n-tooltip>
 
+    <!-- 手机遥控 -->
+    <n-tooltip v-if="isElectron" trigger="hover">
+      <template #trigger>
+        <button class="action-btn remote-entry" aria-label="手机遥控" @click="showRemoteQr = true">
+          <i class="ri-qr-code-line" />
+        </button>
+      </template>
+      手机遥控
+    </n-tooltip>
+
     <!-- 用户 -->
     <n-popover trigger="hover" placement="bottom-end" :show-arrow="false" raw>
       <template #trigger>
@@ -199,12 +209,13 @@
       </div>
     </n-popover>
 
+    <remote-control-qr-dialog v-model:show="showRemoteQr" />
   </div>
 </template>
 
 <script lang="ts" setup>
 import { useDebounceFn } from '@vueuse/core';
-import { computed, onMounted, ref, watch, watchEffect } from 'vue';
+import { computed, defineAsyncComponent, onMounted, ref, watch, watchEffect } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -235,6 +246,10 @@ const { t, locale } = useI18n();
 
 const intelligenceModeStore = useIntelligenceModeStore();
 const { downloadingCount, navigateToDownloads } = useDownloadStatus();
+const showRemoteQr = ref(false);
+const RemoteControlQrDialog = defineAsyncComponent(
+  () => import('@/components/remote/RemoteControlQrDialog.vue')
+);
 const showDownloadButton = computed(
   () =>
     isElectron && (settingsStore.setData?.alwaysShowDownloadButton || downloadingCount.value > 0)
@@ -708,6 +723,18 @@ onMounted(() => {
   color: #ec4899;
   border-color: #831843;
   background: rgba(236, 72, 153, 0.1);
+}
+
+/* 手机遥控入口：给一点绿色强调，避免被当成普通图标忽略 */
+.action-btn.remote-entry {
+  color: #16a34a;
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+.dark .action-btn.remote-entry {
+  color: #22c55e;
+  border-color: #166534;
+  background: rgba(34, 197, 94, 0.1);
 }
 
 /* ── User button ─────────────────────────────────────── */

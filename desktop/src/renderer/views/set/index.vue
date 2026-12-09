@@ -67,6 +67,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { useDialog, useMessage } from 'naive-ui';
 import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
 
 import PlayBottom from '@/components/common/PlayBottom.vue';
 import { useSettingsStore } from '@/store/modules/settings';
@@ -83,6 +84,7 @@ import PlaybackTab from './tabs/PlaybackTab.vue';
 import SystemTab from './tabs/SystemTab.vue';
 
 const settingsStore = useSettingsStore();
+const route = useRoute();
 const message = useMessage();
 const dialog = useDialog();
 const { t } = useI18n();
@@ -150,7 +152,21 @@ const navSections = computed(() => {
     }));
 });
 
-const currentSection = ref('basic');
+// 支持通过 /set?section=application 直达某个设置分区
+const resolveSection = (value: unknown) => {
+  const id = typeof value === 'string' ? value : '';
+  return navSections.value.some((section) => section.id === id) ? id : '';
+};
+
+const currentSection = ref(resolveSection(route.query.section) || 'basic');
+
+watch(
+  () => route.query.section,
+  (value) => {
+    const section = resolveSection(value);
+    if (section) currentSection.value = section;
+  }
+);
 
 // ==================== 初始化 ====================
 onMounted(() => {

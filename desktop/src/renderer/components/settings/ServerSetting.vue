@@ -109,50 +109,13 @@
                 </div>
               </n-alert>
 
-              <!-- 手机扫码点歌 -->
-              <div class="scan-section">
-                <div class="scan-head">
-                  <div>
-                    <div class="scan-title">手机扫码点歌</div>
-                    <n-text depth="3" size="small">
-                      手机与电脑连接同一 Wi-Fi，扫码即可打开点歌页
-                    </n-text>
-                  </div>
-                  <n-button size="small" secondary :loading="qrLoading" @click="refreshScan">
-                    <template #icon>
-                      <n-icon><i class="ri-refresh-line"></i></n-icon>
-                    </template>
-                    刷新地址
-                  </n-button>
-                </div>
-
-                <div v-if="!localIpAddresses.length" class="scan-empty">
-                  未检测到局域网 IP，请确认电脑已连接 Wi-Fi 或网线
-                </div>
-                <div v-else class="scan-grid">
-                  <div v-for="ip in localIpAddresses" :key="ip" class="scan-card">
-                    <div class="scan-qr">
-                      <img
-                        v-if="qrCodeMap[ip]"
-                        :src="qrCodeMap[ip]"
-                        :alt="`手机点歌地址 http://${ip}:${remoteControlConfig.port}/`"
-                      />
-                      <div v-else class="scan-qr-placeholder">
-                        {{ qrLoading ? '生成中…' : '暂无二维码' }}
-                      </div>
-                    </div>
-                    <div class="scan-url">http://{{ ip }}:{{ remoteControlConfig.port }}/</div>
-                    <n-button text type="primary" size="tiny" @click="copyUrl(ip)">
-                      复制链接
-                    </n-button>
-                  </div>
-                </div>
-
-                <n-text depth="3" size="small" class="scan-tip">
-                  二维码内容就是点歌页地址；有多个网卡时会全部列出，用手机能访问的那个。若打不开，请在系统防火墙放行端口
-                  {{ remoteControlConfig.port }}。
-                </n-text>
-              </div>
+              <!-- 手机扫码遥控 -->
+              <remote-control-qr-panel
+                class="remote-qr-panel"
+                :port="remoteControlConfig.port"
+                :enabled="remoteControlConfig.enabled"
+                :show-enable-action="false"
+              />
             </div>
           </n-collapse-transition>
         </n-form>
@@ -164,9 +127,10 @@
 <script setup lang="ts">
 import { cloneDeep } from 'lodash';
 import { useMessage } from 'naive-ui';
-import QRCode from 'qrcode';
-import { onMounted, ref, watch } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+
+import RemoteControlQrPanel from '@/components/remote/RemoteControlQrPanel.vue';
 
 const { t } = useI18n();
 const message = useMessage();
@@ -197,12 +161,8 @@ const priorityOptions = [
 // 远程控制配置
 const remoteControlConfig = ref({ ...defaultConfig });
 
-// 本地IP地址列表
+// 本地IP地址列表（设置页地址提示用；二维码由 RemoteControlQrPanel 负责）
 const localIpAddresses = ref<string[]>([]);
-
-// 每个 IP 对应的点歌页二维码（dataURL）
-const qrCodeMap = ref<Record<string, string>>({});
-const qrLoading = ref(false);
 
 // 获取本地IP地址
 const getLocalIpAddresses = async () => {
@@ -214,73 +174,6 @@ const getLocalIpAddresses = async () => {
     console.error('获取本地 IP 地址失败:', error);
   }
 };
-
-// 生成「手机扫码点歌」二维码：内容就是局域网远程页地址
-const generateQrCodes = async () => {
-  const port = remoteControlConfig.value.port || 31888;
-  if (!remoteControlConfig.value.enabled || !localIpAddresses.value.length) {
-    qrCodeMap.value = {};
-    return;
-  }
-
-  qrLoading.value = true;
-  try {
-    const entries = await Promise.all(
-      localIpAddresses.value.map(async (ip) => {
-        const url = `http://${ip}:${port}/`;
-        const dataUrl = await QRCode.toDataURL(url, {
-          width: 240,
-          margin: 1,
-          errorCorrectionLevel: 'M',
-          color: { dark: '#000000ff', light: '#ffffffff' }
-        });
-        return [ip, dataUrl] as const;
-      })
-    );
-    qrCodeMap.value = Object.fromEntries(entries);
-  } catch (error) {
-    console.error('生成远程点歌二维码失败:', error);
-    message.error('二维码生成失败');
-  } finally {
-    qrLoading.value = false;
-  }
-};
-
-// 刷新地址：重新读取网卡 IP（watch 会自动重建二维码）
-const refreshScan = async () => {
-  await getLocalIpAddresses();
-};
-
-// 复制点歌页链接
-const copyUrl = async (ip: string) => {
-  const url = `http://${ip}:${remoteControlConfig.value.port}/`;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(url);
-    } else {
-      const textarea = document.createElement('textarea');
-      textarea.value = url;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
-    message.success('点歌地址已复制');
-  } catch {
-    message.error('复制失败，请手动选择链接复制');
-  }
-};
-
-// 端口 / 开关 / 网卡变化时重建二维码
-watch(
-  [localIpAddresses, () => remoteControlConfig.value.port, () => remoteControlConfig.value.enabled],
-  () => {
-    void generateQrCodes();
-  },
-  { deep: true }
-);
 
 // 添加IP地址
 const addIp = () => {
@@ -329,7 +222,7 @@ onMounted(async () => {
       if (config) {
         remoteControlConfig.value = config;
       }
-      // 获取本地IP地址（watch 会自动生成二维码）
+      // 获取本地IP地址（设置页提示用）
       await getLocalIpAddresses();
     } catch (error) {
       console.error('获取远程控制配置失败:', error);
@@ -375,79 +268,9 @@ onMounted(async () => {
   }
 }
 
-.scan-section {
+.remote-qr-panel {
   margin-top: 18px;
   padding-top: 16px;
   border-top: 1px dashed rgba(128, 128, 128, 0.28);
-
-  .scan-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
-
-  .scan-title {
-    font-size: 14px;
-    font-weight: 600;
-    margin-bottom: 2px;
-  }
-
-  .scan-empty {
-    font-size: 13px;
-    color: #999;
-    padding: 6px 0;
-  }
-
-  .scan-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 12px;
-  }
-
-  .scan-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 12px;
-    border-radius: 10px;
-    background: rgba(128, 128, 128, 0.06);
-  }
-
-  .scan-qr {
-    width: 150px;
-    height: 150px;
-    display: grid;
-    place-items: center;
-    padding: 6px;
-    border-radius: 8px;
-    background: #fff;
-
-    img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-  }
-
-  .scan-qr-placeholder {
-    font-size: 12px;
-    color: #999;
-  }
-
-  .scan-url {
-    font-size: 12px;
-    line-height: 1.4;
-    text-align: center;
-    word-break: break-all;
-  }
-
-  .scan-tip {
-    display: block;
-    margin-top: 10px;
-    line-height: 1.5;
-  }
 }
 </style>
