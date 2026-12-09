@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import SponsorDialog from './components/SponsorDialog.vue'
 import { state } from './store'
 
 const route = useRoute()
 const isDocs = computed(() => route.path === '/docs')
+const showSponsor = ref(false)
 </script>
 
 <template>
@@ -30,6 +32,10 @@ const isDocs = computed(() => route.path === '/docs')
       <span>QQMusic Relay · 仅供学习研究，请支持正版音乐</span>
       <span class="sep">·</span>
       <a href="/api-docs">Swagger</a>
+      <span class="sep">·</span>
+      <button class="sponsor-link" type="button" @click="showSponsor = true">赞助</button>
     </footer>
+
+    <SponsorDialog v-model:visible="showSponsor" />
   </div>
 </template>

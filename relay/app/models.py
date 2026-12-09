@@ -50,6 +50,12 @@ class VipAllBody(BaseModel):
     days: int = 30
 
 
+class SponsorBody(BaseModel):
+    enabled: bool = True
+    title: str = "赞助支持沄音"
+    description: str = ""
+
+
 class PlaylistCreateBody(BaseModel):
     name: str
     description: str = ""

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { logout, state } from '../store'
+import SponsorDialog from './SponsorDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
+const showSponsor = ref(false)
 
 const items = [
   { path: '/', label: '概览', glyph: '◱' },
@@ -50,6 +52,10 @@ function go(path: string) {
       </nav>
 
       <div class="sidebar-foot">
+        <button class="nav-item" type="button" @click="showSponsor = true">
+          <span class="nav-glyph">♥</span>
+          <span>赞助</span>
+        </button>
         <button class="nav-item" type="button" @click="go('/profile')">
           <span class="nav-glyph">◔</span>
           <span>{{ state.user?.username || '未登录' }}</span>
@@ -64,4 +70,6 @@ function go(path: string) {
       </div>
     </main>
   </div>
+
+  <SponsorDialog v-model:visible="showSponsor" />
 </template>

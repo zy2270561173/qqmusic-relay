@@ -26,6 +26,7 @@ from ..models import (
     ResetPasswordBody,
     SettingsBody,
     SmtpTestBody,
+    SponsorBody,
     UpdateUserBody,
     VipAllBody,
     VipBatchBody,
@@ -302,6 +303,69 @@ async def update_settings(body: SettingsBody, _: dict = Depends(admin_user)) -> 
         values.pop("smtp_password", None)
     await settings_service.set_many(values)
     return {"code": 0, "data": settings_service.public_view(await settings_service.get_all())}
+
+
+# ---------------------------------------------------------------- 赞助二维码
+
+
+@router.get("/sponsor")
+async def get_sponsor(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    data = await settings_service.get_all()
+    target = Path(get_settings().data_dir) / "sponsor.png"
+    return {
+        "code": 0,
+        "data": {
+            "enabled": bool(data.get("sponsor_enabled", True)),
+            "title": data.get("sponsor_title") or "赞助支持沄音",
+            "description": data.get("sponsor_description") or "",
+            "custom": target.exists(),
+            "qr_url": f"/api/sponsor/qr?v={int(target.stat().st_mtime) if target.exists() else 0}",
+        },
+    }
+
+
+@router.put("/sponsor")
+async def update_sponsor(body: SponsorBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    await settings_service.set_many(
+        {
+            "sponsor_enabled": body.enabled,
+            "sponsor_title": body.title.strip()[:64],
+            "sponsor_description": body.description.strip()[:200],
+        }
+    )
+    data = await settings_service.get_all()
+    target = Path(get_settings().data_dir) / "sponsor.png"
+    return {
+        "code": 0,
+        "data": {
+            "enabled": bool(data.get("sponsor_enabled", True)),
+            "title": data.get("sponsor_title") or "",
+            "description": data.get("sponsor_description") or "",
+            "custom": target.exists(),
+            "qr_url": f"/api/sponsor/qr?v={int(target.stat().st_mtime) if target.exists() else 0}",
+        },
+    }
+
+
+@router.post("/sponsor/qr")
+async def upload_sponsor_qr(request: Request, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    body = await request.body()
+    if not body:
+        raise BadRequest("二维码内容为空")
+    if len(body) > 4 * 1024 * 1024:
+        raise BadRequest("二维码图片不能超过 4MB")
+    if not body.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise BadRequest("请上传 PNG 格式二维码")
+    target = Path(get_settings().data_dir) / "sponsor.png"
+    target.write_bytes(body)
+    return {"code": 0, "data": {"qr_url": f"/api/sponsor/qr?v={int(time.time())}"}}
+
+
+@router.delete("/sponsor/qr")
+async def reset_sponsor_qr(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    target = Path(get_settings().data_dir) / "sponsor.png"
+    target.unlink(missing_ok=True)
+    return {"code": 0, "data": None}
 
 
 # ---------------------------------------------------------------- 日志

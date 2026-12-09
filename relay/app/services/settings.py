@@ -23,6 +23,9 @@ DEFAULTS: dict[str, Any] = {
     "global_token_prefix": "",
     "global_token_created_at": 0,
     "docs_markdown": "",
+    "sponsor_enabled": True,
+    "sponsor_title": "赞助支持沄音",
+    "sponsor_description": "如果这个项目帮到了你，可以扫码请我喝杯奶茶～",
 }
 
 SENSITIVE_KEYS = {"smtp_password"}
