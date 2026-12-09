@@ -38,13 +38,29 @@
         <i class="ri-github-line mr-1"></i>{{ t('settings.about.gotoGithub') }}
       </s-btn>
     </setting-item>
+
+    <setting-item
+      v-if="sponsor.enabled"
+      :title="sponsor.title || '赞助支持'"
+      :description="sponsor.description || '支持沄音持续更新'"
+      clickable
+      @click="showSponsor = true"
+    >
+      <s-btn @click.stop="showSponsor = true">
+        <i class="ri-heart-3-line mr-1"></i>赞助支持
+      </s-btn>
+    </setting-item>
+
+    <sponsor-dialog v-model:show="showSponsor" />
   </setting-section>
 </template>
 
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
+import SponsorDialog from '@/components/sponsor/SponsorDialog.vue';
+import { useSponsor } from '@/hooks/useSponsor';
 import { useSettingsStore } from '@/store/modules/settings';
 import { isElectron } from '@/utils';
 import { checkUpdate, UpdateResult } from '@/utils/update';
@@ -62,6 +78,8 @@ const setData = inject(SETTINGS_DATA_KEY)!;
 const message = inject(SETTINGS_MESSAGE_KEY)!;
 
 const checking = ref(false);
+const { sponsor, loadSponsor } = useSponsor();
+const showSponsor = ref(false);
 const webUpdateInfo = ref<UpdateResult>({
   hasUpdate: false,
   latestVersion: '',
@@ -155,6 +173,10 @@ const openManualUpdatePage = async () => {
 const openAuthor = () => {
   window.open(setData.value.authorUrl);
 };
+
+onMounted(() => {
+  void loadSponsor();
+});
 
 defineExpose({ checkForUpdates });
 </script>

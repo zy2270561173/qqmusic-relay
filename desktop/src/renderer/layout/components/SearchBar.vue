@@ -193,6 +193,9 @@
               <template #unchecked><i class="ri-sun-line text-[10px]" /></template>
             </n-switch>
           </div>
+          <div v-if="sponsor.enabled" class="menu-row" @click="showSponsor = true">
+            <i class="ri-heart-3-line" /><span>赞助支持</span>
+          </div>
           <div class="menu-row" @click="restartApp">
             <i class="ri-restart-line" /><span>{{ t('comp.searchBar.restart') }}</span>
           </div>
@@ -210,6 +213,7 @@
     </n-popover>
 
     <remote-control-qr-dialog v-model:show="showRemoteQr" />
+    <sponsor-dialog v-model:show="showSponsor" />
   </div>
 </template>
 
@@ -224,6 +228,7 @@ import { getUserDetail } from '@/api/login';
 import { getSearchSuggestions } from '@/api/search';
 import { SEARCH_TYPES, USER_SET_OPTIONS } from '@/const/bar-const';
 import { useDownloadStatus } from '@/hooks/useDownloadStatus';
+import { useSponsor } from '@/hooks/useSponsor';
 import { useZoom } from '@/hooks/useZoom';
 import { useIntelligenceModeStore } from '@/store/modules/intelligenceMode';
 import { useNavTitleStore } from '@/store/modules/navTitle';
@@ -246,9 +251,14 @@ const { t, locale } = useI18n();
 
 const intelligenceModeStore = useIntelligenceModeStore();
 const { downloadingCount, navigateToDownloads } = useDownloadStatus();
+const { sponsor, loadSponsor } = useSponsor();
 const showRemoteQr = ref(false);
+const showSponsor = ref(false);
 const RemoteControlQrDialog = defineAsyncComponent(
   () => import('@/components/remote/RemoteControlQrDialog.vue')
+);
+const SponsorDialog = defineAsyncComponent(
+  () => import('@/components/sponsor/SponsorDialog.vue')
 );
 const showDownloadButton = computed(
   () =>
@@ -495,6 +505,7 @@ onMounted(() => {
   loadPage();
   checkForUpdates();
   isElectron && initZoomFactor();
+  void loadSponsor();
 });
 </script>
 

@@ -456,6 +456,41 @@ function setupRoutes(appInstance: express.Application) {
     })
   );
 
+  // 赞助信息：转发中转公开接口，把相对 qr_url 拼成可直接展示的绝对地址
+  appInstance.get(
+    '/sponsor',
+    handle(async (_req, res) => {
+      if (!current) {
+        res.json({ enabled: false });
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(`${current.baseUrl}/api/sponsor`, {
+          signal: controller.signal
+        });
+        const payload: any = await response.json().catch(() => null);
+        const data = payload?.data;
+        if (!response.ok || !data || !data.enabled) {
+          res.json({ enabled: false });
+          return;
+        }
+        res.json({
+          enabled: true,
+          title: String(data.title || ''),
+          description: String(data.description || ''),
+          qr_url: resolveRelayAsset(String(data.qr_url || ''))
+        });
+      } catch (error) {
+        console.error('[qq-relay] 获取赞助信息失败', error);
+        res.json({ enabled: false });
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
   // ---------------------------------------------------------------- 登录 / 用户
   appInstance.get(
     ['/login/status', '/user/account'],
