@@ -8,6 +8,7 @@ interface SponsorConfig {
   title: string
   description: string
   custom: boolean
+  target: string
   qr_url: string
 }
 
@@ -17,6 +18,7 @@ const loading = ref(false)
 const saving = ref(false)
 const uploading = ref(false)
 const custom = ref(false)
+const target = ref('')
 const qrUrl = ref('')
 const title = ref('赞助支持沄音')
 const description = ref('')
@@ -28,6 +30,7 @@ function apply(data: SponsorConfig) {
   title.value = data.title
   description.value = data.description
   custom.value = data.custom
+  target.value = data.target || ''
   qrUrl.value = `${data.qr_url || '/api/sponsor/qr'}${data.qr_url?.includes('?') ? '&' : '?'}t=${Date.now()}`
 }
 
@@ -63,10 +66,6 @@ async function save() {
 async function upload() {
   const file = fileInput.value?.files?.[0]
   if (!file) return
-  if (!file.type.includes('png')) {
-    toast('请选择 PNG 图片', 'error')
-    return
-  }
   uploading.value = true
   try {
     const buffer = await file.arrayBuffer()
@@ -112,7 +111,7 @@ watch(visible, (open) => {
         <button class="btn btn--sm" type="button" @click="visible = false">关闭</button>
       </div>
       <div class="small muted" style="margin-top: 6px">
-        管理员可替换二维码；前台、桌面端、App 会读取同一份配置。
+        管理员可替换二维码；上传后会自动识别图片里的地址，再由后端重新生成标准二维码。前台、桌面端、App 读取同一份配置。
       </div>
 
       <div class="stack" style="margin-top: 16px">
@@ -125,15 +124,20 @@ watch(visible, (open) => {
           />
           <div v-else class="small muted">暂无二维码（将使用内置默认图）</div>
           <div class="small muted" style="margin-top: 6px">
-            {{ custom ? '当前：自定义二维码' : '当前：内置默认二维码' }}
+            {{ custom ? '当前：后端重新生成的二维码' : '当前：内置默认二维码' }}
           </div>
         </div>
+
+        <label v-if="target" class="field">
+          <span class="label">识别到的地址</span>
+          <input class="input" :value="target" readonly />
+        </label>
 
         <div class="row" style="justify-content: center; gap: 8px; flex-wrap: wrap">
           <button class="btn btn--sm btn--bordered" type="button" :disabled="uploading" @click="fileInput?.click()">
             {{ uploading ? '上传中…' : '更换二维码' }}
           </button>
-          <input ref="fileInput" type="file" accept="image/png" style="display: none" @change="upload" />
+          <input ref="fileInput" type="file" accept="image/*" style="display: none" @change="upload" />
           <button class="btn btn--sm" type="button" @click="resetQr">恢复默认</button>
         </div>
 

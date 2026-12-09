@@ -424,5 +424,5 @@ QQ 音乐抖动或风控，稍后重试；持续出现请查看管理台请求�
 - `GET /api/sponsor/qr`：公开，返回 PNG（管理员自定义优先，否则内置默认图）
 - `GET /api/admin/sponsor`：管理员读取配置
 - `PUT /api/admin/sponsor`：`{enabled,title,description}`
-- `POST /api/admin/sponsor/qr`：请求体为 PNG 原始字节（≤4MB），替换二维码
+- `POST /api/admin/sponsor/qr`：请求体为二维码图片字节（≤4MB）。后端先用 zxing-cpp 解码出地址，再用 qrcode 重新生成标准二维码保存（不是原图直接存）
 - `DELETE /api/admin/sponsor/qr`：恢复内置默认二维码

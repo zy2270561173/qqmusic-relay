@@ -26,6 +26,7 @@ DEFAULTS: dict[str, Any] = {
     "sponsor_enabled": True,
     "sponsor_title": "赞助支持沄音",
     "sponsor_description": "如果这个项目帮到了你，可以扫码请我喝杯奶茶～",
+    "sponsor_target": "",
 }
 
 SENSITIVE_KEYS = {"smtp_password"}

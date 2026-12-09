@@ -36,6 +36,7 @@ from ..relay.bili import bili
 from ..relay.qq import relay
 from ..security import create_session, delete_session, login_guard, verify_password
 from ..services import mailer, request_log
+from ..services import qr as qr_service
 from ..services import settings as settings_service
 from ..services import tokens as token_service
 from ..services import users
@@ -319,6 +320,7 @@ async def get_sponsor(_: dict = Depends(admin_user)) -> dict[str, Any]:
             "title": data.get("sponsor_title") or "赞助支持沄音",
             "description": data.get("sponsor_description") or "",
             "custom": target.exists(),
+            "target": data.get("sponsor_target") or "",
             "qr_url": f"/api/sponsor/qr?v={int(target.stat().st_mtime) if target.exists() else 0}",
         },
     }
@@ -342,6 +344,7 @@ async def update_sponsor(body: SponsorBody, _: dict = Depends(admin_user)) -> di
             "title": data.get("sponsor_title") or "",
             "description": data.get("sponsor_description") or "",
             "custom": target.exists(),
+            "target": data.get("sponsor_target") or "",
             "qr_url": f"/api/sponsor/qr?v={int(target.stat().st_mtime) if target.exists() else 0}",
         },
     }
@@ -354,17 +357,31 @@ async def upload_sponsor_qr(request: Request, _: dict = Depends(admin_user)) -> 
         raise BadRequest("二维码内容为空")
     if len(body) > 4 * 1024 * 1024:
         raise BadRequest("二维码图片不能超过 4MB")
-    if not body.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise BadRequest("请上传 PNG 格式二维码")
+    try:
+        content = qr_service.decode_qr(body)
+    except qr_service.QrDecodeError as exc:
+        raise BadRequest(str(exc)) from exc
+    try:
+        png = qr_service.generate_qr(content)
+    except Exception as exc:  # noqa: BLE001
+        raise BadRequest(f"二维码生成失败：{exc}") from exc
     target = Path(get_settings().data_dir) / "sponsor.png"
-    target.write_bytes(body)
-    return {"code": 0, "data": {"qr_url": f"/api/sponsor/qr?v={int(time.time())}"}}
+    target.write_bytes(png)
+    await settings_service.set_many({"sponsor_target": content})
+    return {
+        "code": 0,
+        "data": {
+            "qr_url": f"/api/sponsor/qr?v={int(time.time())}",
+            "target": content,
+        },
+    }
 
 
 @router.delete("/sponsor/qr")
 async def reset_sponsor_qr(_: dict = Depends(admin_user)) -> dict[str, Any]:
     target = Path(get_settings().data_dir) / "sponsor.png"
     target.unlink(missing_ok=True)
+    await settings_service.set_many({"sponsor_target": ""})
     return {"code": 0, "data": None}
 
 
