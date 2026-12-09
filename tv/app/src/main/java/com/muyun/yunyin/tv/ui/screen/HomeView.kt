@@ -23,6 +23,7 @@ import com.muyun.yunyin.tv.ui.TvFrame
 import com.muyun.yunyin.tv.ui.DetailTarget
 import com.muyun.yunyin.tv.ui.Navigator
 import com.muyun.yunyin.tv.ui.RemoteAware
+import com.muyun.yunyin.tv.ui.TvContent
 import com.muyun.yunyin.tv.ui.TvFocus
 import com.muyun.yunyin.tv.ui.button
 import com.muyun.yunyin.tv.ui.card
@@ -45,17 +46,18 @@ class HomeView(
     context: Context,
     private val controller: AppController,
     private val navigator: Navigator
-) : TvFrame(context), RemoteAware {
+) : TvFrame(context), RemoteAware, TvContent {
 
     private val content = vertical()
     private var qrBadge: ImageView? = null
+    private var heroTarget: View? = null
     private var lanChip: TextView? = null
     private var qrCaption: TextView? = null
 
     init {
         val scroll = ScrollView(context).apply {
             isFocusable = false
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
             setPadding(dp(26), dp(16), dp(26), dp(28))
         }
@@ -224,6 +226,7 @@ class HomeView(
 
         hero.setOnClickListener { navigator.openDetail(DetailTarget.Playlist(playlist.id, playlist.name)) }
         TvFocus.attach(hero, 1.01f)
+        heroTarget = hero
         return hero
     }
 
@@ -324,6 +327,8 @@ class HomeView(
         TvFocus.attach(card, 1.05f)
         return card
     }
+
+    override fun firstFocusTarget(): View? = heroTarget
 
     // ------------------------------------------------------------------
     // 远端状态（二维码）

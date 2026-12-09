@@ -1,7 +1,9 @@
 package com.muyun.yunyin.tv.ui.screen
 
 import android.content.Context
+import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -92,6 +94,21 @@ class BrowseScreen(
             item.setBackgroundResource(R.drawable.bg_nav_item)
             item.setPadding(dp(16), dp(13), dp(16), dp(13))
             item.setOnClickListener { selectTab(tab, moveFocus = false) }
+            // 遥控器：在导航项上按右键，直接进入右侧内容区的第一个可聚焦控件
+            // （系统默认 2D 焦点搜索在“导航栏 vs 内容区”这种分栏布局上并不可靠）
+            item.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    val target = contentFirstFocus()
+                    if (target != null) {
+                        target.requestFocus()
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
             TvFocus.attach(item, 1.02f) { updateNavColors() }
             navItems[tab] = item
             navRail.addView(item, vParams().margins(0, 0, 0, dp(4)))
@@ -166,6 +183,26 @@ class BrowseScreen(
         if (moveFocus) {
             navItems[tab]?.post { navItems[tab]?.requestFocus() }
         }
+    }
+
+    private fun contentFirstFocus(): View? {
+        val content = contentHost.getChildAt(0)
+        if (content is com.muyun.yunyin.tv.ui.TvContent) {
+            content.firstFocusTarget()?.let { return it }
+        }
+        return findFirstFocusable(contentHost)
+    }
+
+    private fun findFirstFocusable(root: ViewGroup): View? {
+        for (index in 0 until root.childCount) {
+            val child = root.getChildAt(index)
+            if (child.visibility != View.VISIBLE) continue
+            if (child.isFocusable && child.isEnabled) return child
+            if (child is ViewGroup) {
+                findFirstFocusable(child)?.let { return it }
+            }
+        }
+        return null
     }
 
     /** 返回键：非「点歌」Tab 时先回到点歌台。 */

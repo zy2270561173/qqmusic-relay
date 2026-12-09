@@ -17,6 +17,7 @@ import com.muyun.yunyin.tv.ui.AppController
 import com.muyun.yunyin.tv.ui.TvFrame
 import com.muyun.yunyin.tv.ui.DetailTarget
 import com.muyun.yunyin.tv.ui.Navigator
+import com.muyun.yunyin.tv.ui.TvContent
 import com.muyun.yunyin.tv.ui.TvFocus
 import com.muyun.yunyin.tv.ui.button
 import com.muyun.yunyin.tv.ui.card
@@ -39,9 +40,10 @@ class RecommendView(
     context: Context,
     private val controller: AppController,
     private val navigator: Navigator
-) : TvFrame(context) {
+) : TvFrame(context), TvContent {
 
     private val content = vertical()
+    private var firstCard: View? = null
 
     init {
         val scroll = ScrollView(context).apply {
@@ -105,6 +107,8 @@ class RecommendView(
         }
     }
 
+    override fun firstFocusTarget(): View? = firstCard
+
     private fun sectionTitle(title: String) {
         val header = horizontal().apply { setPadding(dp(4), dp(24), dp(4), dp(10)) }
         header.addView(View(context).apply { setBackgroundColor(color(R.color.tv_primary)) },
@@ -138,6 +142,7 @@ class RecommendView(
             navigator.openDetail(DetailTarget.Playlist(playlist.id, playlist.name))
         }
         TvFocus.attach(card, 1.05f)
+        if (firstCard == null) firstCard = card
         return card
     }
 

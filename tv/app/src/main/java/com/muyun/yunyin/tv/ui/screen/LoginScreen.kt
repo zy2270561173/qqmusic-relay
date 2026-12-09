@@ -9,6 +9,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.muyun.yunyin.tv.R
 import com.muyun.yunyin.tv.ui.AppController
@@ -49,12 +50,22 @@ class LoginScreen(
         val content = vertical().apply {
             setPadding(dp(40), dp(20), dp(40), dp(20))
         }
-        addView(
+        val scroll = ScrollView(context).apply {
+            isFocusable = false
+            isFillViewport = true
+            clipChildren = true
+            clipToPadding = false
+        }
+        scroll.addView(
             content,
             FrameLayout.LayoutParams(dp(880), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER
             }
         )
+        addView(scroll, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
 
         // Logo
         val logoRow = horizontal()

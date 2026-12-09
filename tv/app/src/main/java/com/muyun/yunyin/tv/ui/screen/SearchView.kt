@@ -26,6 +26,7 @@ import com.muyun.yunyin.tv.ui.TvFrame
 import com.muyun.yunyin.tv.ui.DetailTarget
 import com.muyun.yunyin.tv.ui.Navigator
 import com.muyun.yunyin.tv.ui.SearchBucket
+import com.muyun.yunyin.tv.ui.TvContent
 import com.muyun.yunyin.tv.ui.TvFocus
 import com.muyun.yunyin.tv.ui.button
 import com.muyun.yunyin.tv.ui.card
@@ -49,7 +50,7 @@ class SearchView(
     context: Context,
     private val controller: AppController,
     private val navigator: Navigator
-) : TvFrame(context) {
+) : TvFrame(context), TvContent {
 
     private lateinit var input: EditText
     private val tabRow = horizontal()
@@ -114,6 +115,8 @@ class SearchView(
             1f
         ))
     }
+
+    override fun firstFocusTarget(): View = input
 
     fun focusInput() {
         input.post { input.requestFocus() }
@@ -218,7 +221,7 @@ class SearchView(
         resultHost.removeAllViews()
         val scroll = ScrollView(context).apply {
             isFocusable = false
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
         }
         val list = vertical()

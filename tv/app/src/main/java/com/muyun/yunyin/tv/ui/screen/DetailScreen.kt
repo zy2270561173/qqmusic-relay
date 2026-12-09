@@ -67,7 +67,7 @@ class DetailScreen(
 
         val scroll = ScrollView(context).apply {
             isFocusable = false
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
             setPadding(dp(26), dp(4), dp(26), dp(26))
         }

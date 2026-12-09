@@ -15,6 +15,7 @@ import com.muyun.yunyin.tv.R
 import com.muyun.yunyin.tv.ui.AppController
 import com.muyun.yunyin.tv.ui.TvFrame
 import com.muyun.yunyin.tv.ui.Navigator
+import com.muyun.yunyin.tv.ui.TvContent
 import com.muyun.yunyin.tv.ui.TvFocus
 import com.muyun.yunyin.tv.ui.card
 import com.muyun.yunyin.tv.ui.color
@@ -35,16 +36,17 @@ class SettingsView(
     context: Context,
     private val controller: AppController,
     private val navigator: Navigator
-) : TvFrame(context) {
+) : TvFrame(context), TvContent {
 
     private val content = vertical()
     private val valueViews = HashMap<String, TextView>()
     private var updateStatus: String? = null
+    private var firstRow: View? = null
 
     init {
         val scroll = ScrollView(context).apply {
             isFocusable = false
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
             setPadding(dp(26), dp(16), dp(26), dp(26))
         }
@@ -121,6 +123,8 @@ class SettingsView(
         }
     }
 
+    override fun firstFocusTarget(): View? = firstRow
+
     private fun section(title: String) {
         val header = horizontal().apply { setPadding(dp(4), dp(22), dp(4), dp(8)) }
         header.addView(View(context).apply { setBackgroundColor(color(R.color.tv_primary)) },
@@ -151,6 +155,7 @@ class SettingsView(
         card.setOnClickListener { onClick() }
         TvFocus.attach(card, 1.02f)
         content.addView(card)
+        if (firstRow == null) firstRow = card
         valueViews[key] = valueView
     }
 
@@ -245,9 +250,25 @@ class SettingsView(
                     controller.postMessage(updateStatus ?: "")
                 }
             }.onFailure {
-                updateStatus = "检查失败：${it.message}"
+                updateStatus = "检查失败：${shortUpdateError(it)}"
                 valueViews["update"]?.text = updateStatus
             }
+        }
+    }
+
+    private fun shortUpdateError(error: Throwable): String {
+        val raw = error.message.orEmpty()
+        return when {
+            raw.contains("CertPath", true) || raw.contains("Trust anchor", true) ->
+                "GitHub 证书校验失败（设备根证书过旧）"
+
+            raw.contains("Unable to resolve", true) || raw.contains("UnknownHost", true) ->
+                "无法解析 api.github.com，请检查网络"
+
+            raw.contains("timeout", true) || raw.contains("timed out", true) ->
+                "连接 GitHub 超时"
+
+            else -> raw.take(80).ifBlank { "未知错误" }
         }
     }
 

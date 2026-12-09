@@ -1,11 +1,14 @@
 package com.muyun.yunyin.tv
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -42,6 +45,26 @@ class MainActivity : AppCompatActivity(), Navigator {
     private var current: TvScreen? = null
     private var toastView: TextView? = null
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /**
+     * 很多电视盒子是 1080p + 160dpi：此时 1dp = 1px，按 960dp 设计的界面会只有半屏大。
+     * 这里把"逻辑宽度"归一到 960dp，使 1080p/720p 电视都得到接近设计的视觉大小。
+     */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(scaleTvContext(newBase))
+    }
+
+    private fun scaleTvContext(base: Context): Context {
+        return runCatching {
+            val metrics = base.resources.displayMetrics
+            if (metrics.widthPixels <= 0) return base
+            val targetDensity = metrics.widthPixels / 960f
+            if (metrics.density >= targetDensity * 0.95f) return base
+            val config = Configuration(base.resources.configuration)
+            config.densityDpi = (targetDensity * 160f).toInt()
+            base.createConfigurationContext(config)
+        }.getOrDefault(base)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,24 +123,31 @@ class MainActivity : AppCompatActivity(), Navigator {
 
     private fun showBoot() {
         val box = FrameLayout(this)
-        val column = vertical().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        val column = vertical().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), 0, dp(20), 0)
+        }
         column.addView(tvText("沄", 72f, color(R.color.tv_primary), true))
         column.addView(
             tvText("沄音 TV", 22f, color(R.color.tv_text), true),
-            com.muyun.yunyin.tv.ui.vParams()
-                .margins(0, dp(10), 0, 0)
+            com.muyun.yunyin.tv.ui.hParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).margins(0, dp(10), 0, 0)
         )
         column.addView(
             tvText("正在连接…", 13f, color(R.color.tv_text_faint)),
-            com.muyun.yunyin.tv.ui.vParams()
-                .margins(0, dp(6), 0, 0)
+            com.muyun.yunyin.tv.ui.hParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).margins(0, dp(6), 0, 0)
         )
         val progress = ProgressBar(this).apply {
             layoutParams = FrameLayout.LayoutParams(dp(32), dp(32)).apply { topMargin = dp(22) }
         }
         column.addView(progress)
         box.addView(column, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.CENTER })
         container.removeAllViews()

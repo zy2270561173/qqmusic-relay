@@ -36,43 +36,52 @@ The current default is 'false'.
 > Task :app:processDebugJavaRes
 > Task :app:desugarDebugFileDependencies FROM-CACHE
 > Task :app:checkDebugDuplicateClasses
-> Task :app:dexBuilderDebug FROM-CACHE
 > Task :app:mergeDebugJavaResource
-> Task :app:mergeDexDebug FROM-CACHE
+> Task :app:dexBuilderDebug
 > Task :app:mergeDebugJniLibFolders
-> Task :app:mergeDebugNativeLibs NO-SOURCE
-> Task :app:stripDebugDebugSymbols NO-SOURCE
 > Task :app:validateSigningDebug
 > Task :app:writeDebugAppMetadata
 > Task :app:writeDebugSigningConfigVersions
 > Task :app:preDebugUnitTestBuild UP-TO-DATE
 > Task :app:javaPreCompileDebugUnitTest FROM-CACHE
 > Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:mergeDebugNativeLibs
 > Task :app:bundleDebugClassesToCompileJar
+
+> Task :app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libconscrypt_jni.so. Run with --info option to learn more.
+
 > Task :app:compileDebugUnitTestKotlin FROM-CACHE
 > Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
 > Task :app:processDebugUnitTestJavaRes
 > Task :app:testDebugUnitTest FROM-CACHE
+> Task :app:mergeDexDebug
 > Task :app:packageDebug
 > Task :app:createDebugApkListingFileRedirect
 > Task :app:assembleDebug
 
-BUILD SUCCESSFUL in 13s
-40 actionable tasks: 18 executed, 22 from cache
+BUILD SUCCESSFUL in 28s
+42 actionable tasks: 22 executed, 20 from cache
 
-=== AAPT BADGING ===
-package: name='com.muyun.yunyin.tv' versionCode='1' versionName='1.0.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+=== AAPT ===
+package: name='com.muyun.yunyin.tv' versionCode='520' versionName='5.2.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 sdkVersion:'19'
 targetSdkVersion:'35'
 uses-permission: name='android.permission.INTERNET'
 
-=== UNIT TESTS ===
+=== TESTS ===
 tests="4" TEST-com.muyun.yunyin.tv.api.LyricParseTest.xml
-tests="6" TEST-com.muyun.yunyin.tv.api.QqJsonTest.xml
+tests="7" TEST-com.muyun.yunyin.tv.api.QqJsonTest.xml
 tests="12" TEST-com.muyun.yunyin.tv.remote.LanProtocolTest.xml
 tests="13" TEST-com.muyun.yunyin.tv.remote.TvApiRouterTest.xml
 tests="3" TEST-com.muyun.yunyin.tv.remote.TvHttpServerTest.xml
 tests="5" TEST-com.muyun.yunyin.tv.update.UpdateCheckerTest.xml
 
 === APK ===
--rw-r--r-- 1 Administrator 197121 8.8M Dec  9 20:00 app/build/outputs/apk/debug/app-debug.apk
+-rw-r--r-- 1 Administrator 197121 13M Dec  9 21:25 app/build/outputs/apk/debug/app-debug.apk
+
+=== APK MD5 ===
+5471c01378f91fbc60863f90cdc23981  app-debug.apk
+=== DEVICE ===
+Hi3798MV200 / Q21_hbjlt / Android 4.4.2 (API 19) / armeabi-v7a / 1920x1080 @160dpi
+adb connect 192.168.31.119:5555 -> connected

@@ -473,10 +473,28 @@ fun JsonElement.extractMvUrl(vid: String): String? {
         ?: walk().filterIsInstance<JsonObject>()
             .firstOrNull { it["mp4"] is JsonArray }
         ?: return null
-    val mp4 = node["mp4"] as? JsonArray ?: return null
-    val entries = mp4.mapNotNull { it as? JsonObject }
-    val preferred = entries.firstOrNull { it.int("format") == 264 } ?: entries.firstOrNull()
-    return preferred?.str("url", "freeurl", "play_url")?.takeIf { it.startsWith("http") }
+
+    // QQ 有时给 url 字符串，有时给 url: ["https://..."] 数组；还有 freeflow_url / comm_url / m3u8
+    fun JsonObject.pickUrl(): String? {
+        str("m3u8")?.takeIf { it.startsWith("http") }?.let { return it }
+        str("url", "freeurl", "play_url")?.takeIf { it.startsWith("http") }?.let { return it }
+        for (key in listOf("url", "freeflow_url", "comm_url")) {
+            val array = this[key] as? JsonArray ?: continue
+            for (element in array) {
+                val value = (element as? JsonPrimitive)?.contentOrNull
+                if (value != null && value.startsWith("http")) return value
+            }
+        }
+        return null
+    }
+
+    val mp4 = (node["mp4"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    val ordered = mp4.sortedByDescending { it.int("format") == 264 }
+    ordered.forEach { entry -> entry.pickUrl()?.let { return it } }
+
+    val hls = (node["hls"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    hls.forEach { entry -> entry.pickUrl()?.let { return it } }
+    return null
 }
 
 // ---------------------------------------------------------------------------

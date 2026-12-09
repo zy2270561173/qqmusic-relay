@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Cache
+import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -96,6 +97,9 @@ object ApiClient {
 
         okHttpClient = OkHttpClient.Builder()
             .cache(cache)
+            .connectionSpecs(
+                listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT)
+            )
             .cookieJar(cookieJar)
             .addInterceptor(BaseUrlAndTokenInterceptor { settings.current })
             .addInterceptor(logging)

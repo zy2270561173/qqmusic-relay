@@ -75,7 +75,7 @@ class MusicRepository(
         } catch (e: UnknownHostException) {
             Result.failure(ApiException("无法连接服务器，请检查网络与服务器地址", -3))
         } catch (e: IOException) {
-            Result.failure(ApiException("网络错误：${e.message ?: "连接失败"}", -4))
+            Result.failure(ApiException(friendlyNetworkError(e), -4))
         } catch (e: Exception) {
             Result.failure(ApiException(e.message ?: "未知错误", -5))
         }

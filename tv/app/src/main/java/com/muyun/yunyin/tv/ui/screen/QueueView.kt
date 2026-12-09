@@ -19,6 +19,7 @@ import com.muyun.yunyin.tv.ui.Navigator
 import com.muyun.yunyin.tv.ui.PlaybackAware
 import com.muyun.yunyin.tv.ui.ProgressBarView
 import com.muyun.yunyin.tv.ui.RemoteAware
+import com.muyun.yunyin.tv.ui.TvContent
 import com.muyun.yunyin.tv.ui.TvFocus
 import com.muyun.yunyin.tv.ui.button
 import com.muyun.yunyin.tv.ui.card
@@ -42,7 +43,7 @@ class QueueView(
     context: Context,
     private val controller: AppController,
     private val navigator: Navigator
-) : TvFrame(context), PlaybackAware, RemoteAware {
+) : TvFrame(context), PlaybackAware, RemoteAware, TvContent {
 
     private val listContainer = vertical()
     private var selectedIndex = 0
@@ -135,7 +136,7 @@ class QueueView(
         // 队列列表
         val scroll = ScrollView(context).apply {
             isFocusable = false
-            clipChildren = false
+            clipChildren = true
             clipToPadding = false
         }
         scroll.addView(listContainer, FrameLayout.LayoutParams(
@@ -144,22 +145,22 @@ class QueueView(
         ))
         left.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // 右侧：二维码 + 操作
+        // 右侧：二维码 + 操作。高度按 540dp 屏幕精确分配，避免滚动裁切问题。
         val right = vertical().apply { setPadding(dp(14), 0, 0, 0) }
-        body.addView(right, hParams(dp(280), LinearLayout.LayoutParams.MATCH_PARENT))
+        body.addView(right, hParams(dp(276), LinearLayout.LayoutParams.MATCH_PARENT))
 
-        qrImage = qrCodeView("", 128)
+        qrImage = qrCodeView("", 96)
         val qrBox = vertical().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        qrBox.addView(qrImage, hParams(dp(128), dp(128)))
+        qrBox.addView(qrImage, hParams(dp(96), dp(96)))
         qrCaption = tvText("手机扫码点歌", 10f, color(R.color.tv_text_faint)).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(4), 0, dp(2))
         }
         qrBox.addView(qrCaption)
         right.addView(qrBox, vParams())
 
         right.addView(tvText("操作选中歌曲", 12f, color(R.color.tv_text_secondary), true).apply {
-            setPadding(0, dp(10), 0, dp(6))
+            setPadding(0, dp(6), 0, dp(4))
         })
         right.addView(actionButton("播放选中") { controller.playAt(selectedIndex) })
         right.addView(actionButton("置顶") { controller.moveTop(selectedIndex) })
@@ -168,16 +169,19 @@ class QueueView(
         right.addView(actionButton("删除") { controller.removeAt(selectedIndex) })
 
         hintText = tvText("用遥控器在左侧选择歌曲，再到右侧操作", 10f, color(R.color.tv_text_faint)).apply {
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         }
         right.addView(hintText)
     }
 
     private fun actionButton(text: String, onClick: () -> Unit): TextView =
         button(text, primary = false, onClick = onClick).apply {
-            layoutParams = vParams(dp(44)).margins(0, 0, 0, dp(6))
+            layoutParams = vParams(dp(38)).margins(0, 0, 0, dp(4))
             gravity = Gravity.CENTER
         }
+
+    override fun firstFocusTarget(): View? =
+        if (::playButton.isInitialized) playButton else null
 
     // ------------------------------------------------------------------
     // 播放状态
@@ -242,6 +246,12 @@ class QueueView(
         if (hadFocus) {
             val target = selectedIndex.coerceIn(0, state.queue.size - 1)
             listContainer.getChildAt(target)?.post { listContainer.getChildAt(target)?.requestFocus() }
+        }
+        val selected = state.queue.getOrNull(selectedIndex)
+        hintText.text = if (selected != null) {
+            "已选中第 ${selectedIndex + 1} 首：${selected.song.name}"
+        } else {
+            "用遥控器在左侧选择歌曲，再到右侧操作"
         }
     }
 

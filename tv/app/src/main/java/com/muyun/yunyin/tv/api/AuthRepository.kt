@@ -167,7 +167,7 @@ class AuthRepository(
             } catch (e: UnknownHostException) {
                 Result.failure(ApiException("无法连接服务器，请检查服务器地址与网络"))
             } catch (e: IOException) {
-                Result.failure(ApiException("网络错误：${e.message ?: "连接失败"}"))
+                Result.failure(ApiException(friendlyNetworkError(e)))
             }
 
             result.onSuccess { user -> _state.value = AuthState.LoggedIn(user) }
@@ -237,6 +237,26 @@ class AuthRepository(
  * 从 `/api/auth/token` 的返回里取 Token。
  * 兼容 `{token}`、`{api_token}`、`{data:{token}}` 以及直接返回字符串。
  */
+/**
+ * 4.4 上最常见的失败是 TLS 握手（服务器要求 TLS1.2）。给出可操作的中文提示，
+ * 而不是把 SSLSocket 的原始堆栈丢到电视上。
+ */
+fun friendlyNetworkError(error: Throwable): String {
+    val raw = error.message.orEmpty()
+    return when {
+        raw.contains("SSL", true) || raw.contains("handshake", true) || raw.contains("protocol version", true) ->
+            "HTTPS 握手失败：服务器要求 TLS 1.2，当前设备未能协商成功"
+
+        raw.contains("Unable to resolve host", true) || raw.contains("UnknownHost", true) ->
+            "无法解析服务器域名，请检查网络/DNS"
+
+        raw.contains("timed out", true) || raw.contains("timeout", true) ->
+            "连接超时，请检查网络或服务器地址"
+
+        else -> "网络错误：${raw.ifBlank { "连接失败" }}"
+    }
+}
+
 fun extractAuthToken(data: kotlinx.serialization.json.JsonElement): String? {
     val obj = data as? JsonObject
         ?: return (data as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

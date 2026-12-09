@@ -68,6 +68,22 @@ class QqJsonTest {
     }
 
     @Test
+    fun `MV 地址兼容 url 数组与 m3u8`() {
+        val data = QqJson.obj(
+            """{"urls":{"data":{"vid1":{"mp4":[
+                 {"format":265,"url":[]},
+                 {"format":264,"url":["https://cdn/a.mp4"],"m3u8":""}
+               ]}}}}"""
+        )!!
+        assertEquals("https://cdn/a.mp4", data.extractMvUrl("vid1"))
+
+        val hls = QqJson.obj(
+            """{"urls":{"data":{"vid2":{"mp4":[],"hls":[{"format":264,"m3u8":"https://cdn/b.m3u8"}]}}}}"""
+        )!!
+        assertEquals("https://cdn/b.m3u8", hls.extractMvUrl("vid2"))
+    }
+
+    @Test
     fun `MV 地址优先 format 264`() {
         val data = QqJson.obj(
             """{"urls":{"data":{"w0026q7f01a":{"mp4":[
