@@ -9,6 +9,7 @@
 | [`relay/`](relay/) | 中转后端 + Web 前台/管理台 | FastAPI · SQLite · Vue 3 · Vite |
 | [`desktop/`](desktop/) | Windows 桌面播放器 | Electron · Vue 3 · Naive UI · Pinia |
 | [`android/`](android/) | Android 原生 App | Kotlin · Jetpack Compose · Media3 · OkHttp |
+| [`tv/`](tv/) | Android TV 端 | Kotlin · AppCompat · ExoPlayer2（API 19+） |
 
 > QQ 音乐授权由 relay 服务端统一扫码托管；成员只用自己的中转账号登录，不接触 QQ Cookie。
 
@@ -71,6 +72,17 @@
 - 「连接电脑」：UDP 自动发现局域网桌面端，也可手动 IP
 - 单曲「点歌到电脑」、歌单详情「整单点给电脑」
 - 深色主题、小屏适配（360×640dp 起）
+
+### tv 电视端（Android 4.4+）
+
+- K 歌风 TV 界面：左侧导航（点歌/已点/搜索/推荐/设置）、大屏推荐、D-pad 焦点
+- 登录中转账号，自动获取 Token
+- 搜索歌曲/歌手/歌单/专辑/MV，单曲点歌、整单点歌
+- 已点队列：点歌人、序号、置顶/上移/下移/删除
+- 全屏逐字歌词（QRC 优先、LRC 回退）、MV 播放（ExoPlayer2）
+- 局域网被手机投送：UDP `31889` 发现、HTTP `31890`，`/api/info` 返回 `type:"tv"`
+- 电视显示二维码，手机浏览器扫码即可点歌
+- 检查更新（GitHub Release）
 
 ---
 
@@ -158,6 +170,9 @@ qqmusic-relay/
 │  ├─ app/src/main/java/...  # Compose UI / Media3 / API
 │  ├─ docs/screenshots/      # 真机截图
 │  └─ scripts/run_unit_tests.bat
+├─ tv/                       # Android TV 端（API 19 / 4.4+）
+│  ├─ app/src/main/java/...  # AppCompat / ExoPlayer2 / 局域网服务
+│  └─ docs/build-log.txt
 ├─ README.md
 └─ LICENSE
 ```
@@ -215,6 +230,18 @@ gradlew.bat assembleDebug        # Windows
 APK：`android/app/build/outputs/apk/debug/app-debug.apk`
 
 首次启动：填服务器地址（默认 `https://qqmr.muysky.cn`）+ 中转账号密码，登录后自动获取 Token，无需手填。
+
+### 4. Android TV
+
+```bash
+cd tv
+gradlew.bat assembleDebug        # Windows
+./gradlew assembleDebug          # macOS / Linux
+```
+
+APK：`tv/app/build/outputs/apk/debug/app-debug.apk`，最低 **Android 4.4（API 19）**。
+
+电视端会通过 UDP `31889` 广播自己，手机 App「连接电脑」里会显示为「电视」；HTTP 端口 `31890`，电视首页有二维码可直接用手机浏览器扫码点歌。
 
 ---
 
@@ -451,6 +478,13 @@ scripts\run_unit_tests.bat
 ---
 
 ## 更新日志
+
+### 2026-12-09 · 5.2.0
+
+- 桌面端：远程点歌页重做（响应式/搜索/推荐/队列拖拽/二维码）、413 修复、EADDRINUSE 处理
+- Android：点歌人、已点队列与排序、电视/电脑识别、设备推荐、检查更新
+- TV：新增 Android 4.4+ K 歌电视端（点歌/歌词/队列/MV/局域网被投送/二维码/更新）
+- relay：成员歌单收藏、头像、VIP、增量迁移、预构建 dist
 
 ### 2026-12-07
 
