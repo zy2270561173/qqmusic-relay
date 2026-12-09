@@ -1,6 +1,6 @@
 {
   "name": "yunyin-player",
-  "version": "5.4.0",
+  "version": "5.4.1",
   "description": "沄音 - 桌面音乐播放器（QQ 音乐曲库 / 本地播放）",
   "author": "慕沄",
   "main": "./out/main/index.js",

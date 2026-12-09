@@ -79,6 +79,8 @@
       </div>
     </Transition>
 
+    <SponsorDialog v-model:visible="showSponsor" />
+
     <Transition name="donate-modal">
       <div
         v-if="showDonate"
@@ -213,6 +215,8 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { useSponsor } from '@/hooks/useSponsor';
+import SponsorDialog from '@/components/sponsor/SponsorDialog.vue';
 import { useI18n } from 'vue-i18n';
 
 import alipayQRCode from '@/assets/alipay.png';
@@ -228,6 +232,8 @@ const DONATION_SHOWN_VERSION_KEY = 'donation_shown_version';
 
 const showDisclaimer = ref(false);
 const showDonate = ref(false);
+const showSponsor = ref(false);
+const { sponsor, loadSponsor: loadSponsorInfoLocal } = useSponsor();
 const showQRCode = ref(false);
 const qrcodeType = ref<'wechat' | 'alipay'>('wechat');
 const isTransitioning = ref(false);
@@ -241,12 +247,24 @@ const shouldShowDonateAfterUpdate = () => {
   return false;
 };
 
-const handleAgree = () => {
+const handleAgree = async () => {
   if (isTransitioning.value) return;
   isTransitioning.value = true;
 
+  localStorage.setItem(DISCLAIMER_AGREED_KEY, Date.now().toString());
+  localStorage.setItem(DONATION_SHOWN_VERSION_KEY, config.version);
   showDisclaimer.value = false;
-  // 同意后直接关闭，不进入赞赏页
+
+  // 同意协议后展示赞助弹窗（可关闭，不强求）
+  try {
+    await loadSponsorInfoLocal();
+  } catch {
+    /* 忽略 */
+  }
+  if (sponsor.value.enabled) {
+    showSponsor.value = true;
+  }
+
   setTimeout(() => {
     isTransitioning.value = false;
   }, 300);
@@ -288,7 +306,7 @@ const handleEnterApp = () => {
   }, 300);
 };
 
-onMounted(() => {
+onMounted(async () => {
   if (isLyricWindow.value) return;
 
   if (shouldShowDisclaimer()) {
@@ -298,6 +316,18 @@ onMounted(() => {
 
   if (shouldShowDonateAfterUpdate()) {
     showDonate.value = true;
+  }
+
+  // 已同意过协议的用户：启动后展示一次赞助弹窗（可关闭，不强求）
+  try {
+    await loadSponsorInfoLocal();
+    if (sponsor.value.enabled) {
+      setTimeout(() => {
+        showSponsor.value = true;
+      }, 900);
+    }
+  } catch {
+    /* 忽略 */
   }
 });
 </script>
