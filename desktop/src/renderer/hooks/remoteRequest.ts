@@ -5,7 +5,9 @@ import { audioService } from '@/services/audioService';
 import { usePlayerCoreStore } from '@/store/modules/playerCore';
 import { usePlaylistStore } from '@/store/modules/playlist';
 import type { SongResult } from '@/types/music';
+import { getEqualizerPreset, getEqualizerPresetGains } from '@/utils/equalizerPresets';
 import request from '@/utils/request';
+import { dedupeSongs } from '@/utils/songDedupe';
 
 /** 网页/手机端没填昵称时的默认点歌人 */
 const DEFAULT_REQUESTER = '网页';
@@ -171,6 +173,50 @@ export function initRemoteRequest() {
     playlistStore.moveSong(from, to);
   });
 
+  // ==================== 均衡器同步 ====================
+  const sendEqualizerState = () => {
+    window.electron?.ipcRenderer.send('update-equalizer', {
+      enabled: audioService.isEQEnabled(),
+      preset: audioService.getCurrentPreset() || 'flat',
+      gains: audioService.getAllEQSettings()
+    });
+  };
+
+  let equalizerReportTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleEqualizerReport = () => {
+    if (equalizerReportTimer) return;
+    equalizerReportTimer = setTimeout(() => {
+      equalizerReportTimer = null;
+      sendEqualizerState();
+    }, 100);
+  };
+
+  // 桌面端修改 EQ（或远程应用后）上报给主进程，远程页读取到最新状态
+  audioService.on('eq-change', scheduleEqualizerReport);
+  sendEqualizerState();
+
+  // 远程页修改均衡器：设置开关、preset 与逐频段 gain
+  window.electron.ipcRenderer.on('remote:eq-apply', (_event: unknown, payload: any) => {
+    const preset = getEqualizerPreset(String(payload?.preset || ''));
+    const presetId = preset?.id || 'flat';
+    const gains =
+      payload?.gains && typeof payload.gains === 'object'
+        ? payload.gains
+        : getEqualizerPresetGains(presetId);
+
+    if (typeof payload?.enabled === 'boolean') {
+      audioService.setEQEnabled(payload.enabled);
+    }
+    Object.entries(gains).forEach(([frequency, gain]) => {
+      const value = Number(gain);
+      if (Number.isFinite(value)) {
+        audioService.setEQFrequencyGain(frequency, value);
+      }
+    });
+    audioService.setCurrentPreset(presetId);
+    scheduleEqualizerReport();
+  });
+
   // ==================== 点歌 ====================
   window.electron.ipcRenderer.on('remote:request-song', async (_event: unknown, payload: any) => {
     const rawSongs = Array.isArray(payload?.songs)
@@ -186,20 +232,34 @@ export function initRemoteRequest() {
 
     const message = createDiscreteApi(['message']).message;
 
+    // 与当前队列 + 本批点歌内部去重（id 优先，其次歌名 + 歌手）
+    const { songs: uniqueSongs, skippedCount } = dedupeSongs(songs, playlistStore.playList);
+
+    if (!uniqueSongs.length) {
+      message.warning('歌曲已在队列中');
+      return;
+    }
+
     if (!playlistStore.playList.length) {
-      const fallback = await fetchFallbackSongs();
-      playlistStore.setPlayList([...songs, ...fallback]);
-      void playerCore.setPlayMusic(songs[0]);
+      const fallback = dedupeSongs(
+        (await fetchFallbackSongs()) as SongResult[],
+        uniqueSongs
+      ).songs;
+      playlistStore.setPlayList([...uniqueSongs, ...fallback]);
+      void playerCore.setPlayMusic(uniqueSongs[0]);
     } else if (payload.priority === 'end') {
-      playlistStore.setPlayList([...playlistStore.playList, ...songs], true);
+      playlistStore.setPlayList([...playlistStore.playList, ...uniqueSongs], true);
     } else {
       // 倒序逐首插入当前歌曲之后，保证整张歌单顺序正确
-      for (let index = songs.length - 1; index >= 0; index -= 1) {
-        playlistStore.addToNextPlay(songs[index]);
+      for (let index = uniqueSongs.length - 1; index >= 0; index -= 1) {
+        playlistStore.addToNextPlay(uniqueSongs[index]);
       }
     }
 
-    const requester = songs[0]?.requestedBy || fallbackRequester;
-    message.success(`已收到点歌：${songs.length} 首${requester ? `（${requester}）` : ''}`);
+    const requester = uniqueSongs[0]?.requestedBy || fallbackRequester;
+    message.success(
+      `已收到点歌：${uniqueSongs.length} 首${requester ? `（${requester}）` : ''}` +
+        (skippedCount > 0 ? `，${skippedCount} 首已在队列中` : '')
+    );
   });
 }

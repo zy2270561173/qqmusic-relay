@@ -6,6 +6,11 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+import {
+  EQUALIZER_PRESETS,
+  getEqualizerPreset,
+  getEqualizerPresetGains
+} from '../../shared/equalizerPresets';
 import { getStore } from './config';
 
 // 定义远程控制相关接口
@@ -45,6 +50,12 @@ let isPlaying: boolean = false;
 /** 远程页歌词高亮用的播放进度（秒） */
 let playPosition = 0;
 let playDuration = 0;
+/** 桌面端均衡器状态（由渲染层上报，远程页读取/修改） */
+let equalizerState: { enabled: boolean; preset: string; gains: Record<string, number> } = {
+  enabled: false,
+  preset: 'flat',
+  gains: getEqualizerPresetGains('flat')
+};
 
 // 获取本地IP地址
 function getLocalIpAddresses(): string[] {
@@ -111,6 +122,19 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
     const duration = Number(progress?.duration);
     if (Number.isFinite(position) && position >= 0) playPosition = position;
     if (Number.isFinite(duration) && duration > 0) playDuration = duration;
+  });
+
+  // 均衡器状态：渲染层启动/修改后上报，远程页通过 /api/equalizer 读取
+  ipcMain.on('update-equalizer', (_, equalizer: any) => {
+    if (!equalizer || typeof equalizer !== 'object') return;
+    // 渲染层可能上报 custom（手动拖过频段），保留原始 preset 名称
+    const rawPreset = typeof equalizer.preset === 'string' ? equalizer.preset.trim() : '';
+    const preset = rawPreset || equalizerState.preset || 'flat';
+    const gains =
+      equalizer.gains && typeof equalizer.gains === 'object'
+        ? equalizer.gains
+        : getEqualizerPresetGains(preset);
+    equalizerState = { enabled: !!equalizer.enabled, preset, gains };
   });
 
   // 监听播放状态变化
@@ -284,6 +308,35 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       musicSource: store.get('set.musicSource') || 'netease',
       version: 1
     });
+  });
+
+  // 均衡器：远程页读取当前状态 + 可用预设
+  app.get('/api/equalizer', (_, res) => {
+    res.json({
+      enabled: equalizerState.enabled,
+      preset: equalizerState.preset,
+      gains: equalizerState.gains,
+      presets: EQUALIZER_PRESETS.map((preset) => ({
+        id: preset.id,
+        label: preset.label,
+        gains: preset.gains
+      }))
+    });
+  });
+
+  // 均衡器：开关 / 切换预设，立即下发给渲染层应用
+  app.post('/api/equalizer', (req, res) => {
+    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
+    const body = req.body || {};
+    const enabled = typeof body.enabled === 'boolean' ? body.enabled : equalizerState.enabled;
+    const requestedPreset =
+      typeof body.preset === 'string' ? getEqualizerPreset(body.preset) : null;
+    const preset = requestedPreset?.id || equalizerState.preset;
+    const gains = requestedPreset ? requestedPreset.gains : equalizerState.gains;
+
+    equalizerState = { enabled, preset, gains };
+    mainWindowRef.webContents.send('remote:eq-apply', { enabled, preset, gains });
+    res.json({ success: true, enabled, preset });
   });
 
   // 点歌搜索：走本机 QQ 中转适配服务（NCM 形状），支持分页

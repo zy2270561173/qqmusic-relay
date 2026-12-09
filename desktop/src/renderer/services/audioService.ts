@@ -202,14 +202,17 @@ class AudioService {
     if (this.source && this.gainNode && this.context) {
       this.applyBypassState();
     }
+    this.emit('eq-change');
   }
 
   public setEQFrequencyGain(frequency: string, gain: number) {
+    // 先持久化，保证没有音频源（尚未创建滤波器）时远程设置的 EQ 也不会丢失
+    this.saveEQSettings(frequency, gain);
     const filterIndex = this.frequencies.findIndex((f) => f.toString() === frequency);
     if (filterIndex !== -1 && this.filters[filterIndex]) {
       this.filters[filterIndex].gain.setValueAtTime(gain, this.context?.currentTime || 0);
-      this.saveEQSettings(frequency, gain);
     }
+    this.emit('eq-change');
   }
 
   public resetEQ() {
@@ -217,6 +220,7 @@ class AudioService {
       filter.gain.setValueAtTime(0, this.context?.currentTime || 0);
     });
     localStorage.removeItem('eqSettings');
+    this.emit('eq-change');
   }
 
   public getAllEQSettings(): { [key: string]: number } {
@@ -907,6 +911,7 @@ class AudioService {
 
   public setCurrentPreset(preset: string): void {
     localStorage.setItem('currentPreset', preset);
+    this.emit('eq-change');
   }
 
   // ==================== 音频输出设备管理 ====================

@@ -1133,6 +1133,247 @@
         height: 32px;
       }
 
+      /* ============ 均衡器 ============ */
+      .eq-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--medium-gray);
+        background: var(--light-gray);
+        color: var(--text-secondary);
+        font-size: 12px;
+        transition: all 0.2s ease;
+      }
+
+      .eq-switch .eq-switch-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dark-gray);
+        transition: background 0.2s ease;
+      }
+
+      .eq-switch.on {
+        background: var(--primary-soft);
+        border-color: transparent;
+        color: var(--primary-color);
+        font-weight: 600;
+      }
+
+      .eq-switch.on .eq-switch-dot {
+        background: var(--success-color);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-color) 18%, transparent);
+      }
+
+      .eq-presets {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .eq-preset {
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid var(--medium-gray);
+        background: var(--background-color);
+        color: var(--text-color);
+        font-size: 13px;
+        transition: all 0.2s ease;
+      }
+
+      .eq-preset.active {
+        background: var(--primary-color);
+        border-color: var(--primary-color);
+        color: #fff;
+        font-weight: 600;
+      }
+
+      .eq-preset:active {
+        transform: scale(0.96);
+      }
+
+      /* ============ 全屏播放 ============ */
+      .now {
+        cursor: pointer;
+      }
+
+      body.fs-open {
+        overflow: hidden;
+      }
+
+      .fs-view {
+        position: fixed;
+        inset: 0;
+        z-index: 300;
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        background: var(--background-color);
+        padding: calc(18px + env(safe-area-inset-top, 0px)) 18px
+          calc(24px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .fs-view[hidden] {
+        display: none;
+      }
+
+      .fs-close {
+        position: absolute;
+        top: calc(14px + env(safe-area-inset-top, 0px));
+        right: 16px;
+        z-index: 2;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        border: 1px solid var(--medium-gray);
+        background: var(--light-gray);
+        color: var(--text-secondary);
+        font-size: 15px;
+        display: grid;
+        place-items: center;
+      }
+
+      .fs-close:active {
+        transform: scale(0.94);
+      }
+
+      .fs-body {
+        width: 100%;
+        max-width: 520px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding-top: 20px;
+      }
+
+      .fs-cover {
+        width: min(66vw, 300px);
+        aspect-ratio: 1 / 1;
+        border-radius: 18px;
+        object-fit: cover;
+        background: var(--medium-gray);
+        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.25);
+      }
+
+      .fs-info {
+        width: 100%;
+        text-align: center;
+      }
+
+      .fs-info h2 {
+        font-size: 21px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .fs-artist {
+        color: var(--text-secondary);
+        font-size: 14px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .fs-state {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .fs-view.playing .fs-state .state-dot {
+        background: var(--success-color);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-color) 20%, transparent);
+      }
+
+      .fs-progress-block {
+        width: 100%;
+        margin-top: 4px;
+      }
+
+      .fs-controls {
+        display: flex;
+        gap: 10px;
+        width: 100%;
+      }
+
+      .fs-controls .tbtn {
+        flex: 1;
+      }
+
+      .fs-controls .tbtn.main {
+        flex: 1.6;
+      }
+
+      .fs-volume {
+        display: flex;
+        gap: 10px;
+        width: 100%;
+      }
+
+      .fs-lyric {
+        position: relative;
+        width: 100%;
+        height: 230px;
+        margin-top: 4px;
+        overflow-y: auto;
+        text-align: center;
+        padding: 4px 0;
+        scroll-behavior: smooth;
+        overscroll-behavior: contain;
+      }
+
+      .fs-lyric-line {
+        padding: 7px 6px;
+        font-size: 15px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+        opacity: 0.72;
+        transition:
+          color 0.2s ease,
+          opacity 0.2s ease,
+          transform 0.2s ease;
+      }
+
+      .fs-lyric-line.active {
+        color: var(--primary-color);
+        font-weight: 600;
+        opacity: 1;
+        transform: scale(1.02);
+      }
+
+      .fs-lyric-line .lyric-trans {
+        display: block;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--dark-gray);
+      }
+
+      @media (min-width: 900px) {
+        .fs-body {
+          max-width: 560px;
+        }
+
+        .fs-cover {
+          width: 340px;
+        }
+
+        .fs-lyric {
+          height: 280px;
+        }
+      }
+
       @media (max-width: 350px) {
         .cover {
           width: 64px;
@@ -1178,7 +1419,14 @@
       <section class="col-main">
         <!-- 当前播放 + 控制 -->
         <div class="card player-card" id="playerCard">
-          <div class="now">
+          <div
+            class="now"
+            id="playerNow"
+            role="button"
+            tabindex="0"
+            title="点击查看全屏播放"
+            aria-label="打开全屏播放"
+          >
             <img id="songCover" class="cover" alt="封面" />
             <div class="now-meta">
               <h2 id="songTitle">未在播放</h2>
@@ -1234,6 +1482,21 @@
           <div id="lyricList" class="lyric-list">
             <div class="empty">暂无歌词</div>
           </div>
+        </div>
+
+        <!-- 均衡器 -->
+        <div class="card eq-card">
+          <div class="card-head">
+            <h3>均衡器</h3>
+            <button id="eqToggle" class="eq-switch" type="button" aria-pressed="false">
+              <span class="eq-switch-dot"></span>
+              <span id="eqToggleText">关闭</span>
+            </button>
+          </div>
+          <div id="eqPresetList" class="eq-presets">
+            <div class="empty">加载中…</div>
+          </div>
+          <p class="hint" style="margin-top: 8px">在手机上切换后，桌面端立即生效</p>
         </div>
 
         <!-- 搜索点歌 -->
@@ -1329,6 +1592,46 @@
       </aside>
     </main>
 
+    <!-- 全屏播放 -->
+    <div id="fullscreenView" class="fs-view" hidden>
+      <button id="fsClose" class="fs-close" type="button" aria-label="关闭全屏">✕</button>
+      <div class="fs-body">
+        <img id="fsCover" class="fs-cover" alt="封面" />
+        <div class="fs-info">
+          <h2 id="fsTitle">未在播放</h2>
+          <p id="fsArtist">--</p>
+          <div class="fs-state">
+            <span class="state-dot"></span>
+            <span id="fsPlayState">未播放</span>
+          </div>
+        </div>
+        <div class="fs-progress-block">
+          <div class="progress-bar"><div id="fsProgressFill" class="progress-fill"></div></div>
+          <div class="progress-time">
+            <span id="fsTimeNow">00:00</span>
+            <span id="fsTimeTotal">00:00</span>
+          </div>
+        </div>
+        <div class="fs-controls">
+          <button id="fsPrev" class="tbtn" type="button" aria-label="上一首">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
+          </button>
+          <button id="fsPlay" class="tbtn main" type="button" aria-label="播放/暂停">
+            <svg id="fsPlayIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+            <span id="fsPlayText">播放</span>
+          </button>
+          <button id="fsNext" class="tbtn" type="button" aria-label="下一首">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+          </button>
+        </div>
+        <div class="fs-volume">
+          <button id="fsVolumeDown" class="vbtn" type="button">− 音量</button>
+          <button id="fsVolumeUp" class="vbtn" type="button">＋ 音量</button>
+        </div>
+        <div id="fsLyricList" class="fs-lyric"></div>
+      </div>
+    </div>
+
     <div id="toastWrap" class="toast-wrap" role="status" aria-live="polite"></div>
 
     <script>
@@ -1359,6 +1662,10 @@
           timeTotal: $('timeTotal'),
           lyricList: $('lyricList'),
           lyricState: $('lyricState'),
+          eqToggle: $('eqToggle'),
+          eqToggleText: $('eqToggleText'),
+          eqPresetList: $('eqPresetList'),
+          playerNow: $('playerNow'),
           prevBtn: $('prevBtn'),
           nextBtn: $('nextBtn'),
           favoriteBtn: $('favoriteBtn'),
@@ -1388,7 +1695,24 @@
           libraryBody: $('libraryBody'),
           queueList: $('queueList'),
           queueCount: $('queueCount'),
-          toastWrap: $('toastWrap')
+          toastWrap: $('toastWrap'),
+          fsView: $('fullscreenView'),
+          fsClose: $('fsClose'),
+          fsCover: $('fsCover'),
+          fsTitle: $('fsTitle'),
+          fsArtist: $('fsArtist'),
+          fsPlayState: $('fsPlayState'),
+          fsProgressFill: $('fsProgressFill'),
+          fsTimeNow: $('fsTimeNow'),
+          fsTimeTotal: $('fsTimeTotal'),
+          fsPlayIcon: $('fsPlayIcon'),
+          fsPlayText: $('fsPlayText'),
+          fsPrev: $('fsPrev'),
+          fsPlay: $('fsPlay'),
+          fsNext: $('fsNext'),
+          fsVolumeDown: $('fsVolumeDown'),
+          fsVolumeUp: $('fsVolumeUp'),
+          fsLyricList: $('fsLyricList')
         };
 
         var state = {
@@ -1419,6 +1743,12 @@
             detail: null,
             favorites: null,
             error: ''
+          },
+          eq: {
+            enabled: false,
+            preset: 'flat',
+            presets: [],
+            saving: false
           }
         };
 
@@ -1544,8 +1874,11 @@
           if (duration > 0) position = Math.min(position, duration);
           var percent = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
           el.progressFill.style.width = percent + '%';
+          el.fsProgressFill.style.width = percent + '%';
           el.timeNow.textContent = formatTime(position);
           el.timeTotal.textContent = formatTime(duration);
+          el.fsTimeNow.textContent = formatTime(position);
+          el.fsTimeTotal.textContent = formatTime(duration);
         }
 
         // ==================== 点歌人 ====================
@@ -1611,6 +1944,17 @@
           } else {
             document.title = '沄音 点歌台';
           }
+
+          // 全屏播放视图
+          el.fsTitle.textContent = hasSong ? song.name || '未知歌曲' : '未在播放';
+          el.fsArtist.textContent = hasSong ? artist || '未知歌手' : '--';
+          setImage(el.fsCover, hasSong ? song.picUrl : '');
+          el.fsPlayState.textContent = playing ? '正在播放' : hasSong ? '已暂停' : '未播放';
+          el.fsView.classList.toggle('playing', playing);
+          el.fsPlayIcon.innerHTML = playing
+            ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
+            : '<path d="M8 5v14l11-7z"/>';
+          el.fsPlayText.textContent = playing ? '暂停' : '播放';
 
           updateProgress();
 
@@ -1708,21 +2052,18 @@
           return lines;
         }
 
-        function renderLyric(lines) {
-          state.lyric.lines = lines || [];
-          state.lyric.activeIndex = -1;
-          el.lyricList.innerHTML = '';
-          if (!state.lyric.lines.length) {
+        function renderLyricInto(container, lines, lineClass) {
+          container.innerHTML = '';
+          if (!lines.length) {
             var empty = document.createElement('div');
             empty.className = 'empty';
             empty.textContent = '暂无歌词';
-            el.lyricList.appendChild(empty);
-            el.lyricState.textContent = '暂无歌词';
+            container.appendChild(empty);
             return;
           }
-          state.lyric.lines.forEach(function (line, index) {
+          lines.forEach(function (line, index) {
             var node = document.createElement('div');
-            node.className = 'lyric-line';
+            node.className = lineClass;
             node.dataset.index = String(index);
             var text = document.createElement('span');
             text.className = 'lyric-text';
@@ -1734,9 +2075,18 @@
               trans.textContent = line.trans;
               node.appendChild(trans);
             }
-            el.lyricList.appendChild(node);
+            container.appendChild(node);
           });
-          el.lyricState.textContent = 'LRC · ' + state.lyric.lines.length + ' 行';
+        }
+
+        function renderLyric(lines) {
+          state.lyric.lines = lines || [];
+          state.lyric.activeIndex = -1;
+          renderLyricInto(el.lyricList, state.lyric.lines, 'lyric-line');
+          renderLyricInto(el.fsLyricList, state.lyric.lines, 'fs-lyric-line');
+          el.lyricState.textContent = state.lyric.lines.length
+            ? 'LRC · ' + state.lyric.lines.length + ' 行'
+            : '暂无歌词';
         }
 
         function findLyricIndex(position) {
@@ -1757,19 +2107,24 @@
           return answer;
         }
 
+        function highlightLyricIn(container, lineClass, index) {
+          var previous = container.querySelector('.' + lineClass + '.active');
+          if (previous) previous.classList.remove('active');
+          if (index < 0) return;
+          var node = container.children[index];
+          if (!node || !node.classList.contains(lineClass)) return;
+          node.classList.add('active');
+          var target = node.offsetTop - container.clientHeight / 2 + node.offsetHeight / 2;
+          container.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+        }
+
         function updateLyricHighlight(position) {
           if (!state.lyric.lines.length) return;
           var index = findLyricIndex(position);
           if (index === state.lyric.activeIndex) return;
-          var previous = el.lyricList.querySelector('.lyric-line.active');
-          if (previous) previous.classList.remove('active');
           state.lyric.activeIndex = index;
-          if (index < 0) return;
-          var node = el.lyricList.children[index];
-          if (!node) return;
-          node.classList.add('active');
-          var target = node.offsetTop - el.lyricList.clientHeight / 2 + node.offsetHeight / 2;
-          el.lyricList.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+          highlightLyricIn(el.lyricList, 'lyric-line', index);
+          highlightLyricIn(el.fsLyricList, 'fs-lyric-line', index);
         }
 
         async function loadLyric(songId) {
@@ -1779,6 +2134,7 @@
           state.lyric.lines = [];
           state.lyric.activeIndex = -1;
           el.lyricList.innerHTML = '';
+          el.fsLyricList.innerHTML = '';
           el.lyricState.textContent = songId ? '加载中' : '暂无歌词';
 
           if (!songId) {
@@ -1786,6 +2142,7 @@
             empty.className = 'empty';
             empty.textContent = '暂无歌词';
             el.lyricList.appendChild(empty);
+            el.fsLyricList.appendChild(empty.cloneNode(true));
             return;
           }
 
@@ -1793,6 +2150,7 @@
           loading.className = 'empty';
           loading.textContent = '歌词加载中…';
           el.lyricList.appendChild(loading);
+          el.fsLyricList.appendChild(loading.cloneNode(true));
 
           try {
             var data = await api('/api/lyric?id=' + encodeURIComponent(songId));
@@ -1842,6 +2200,7 @@
                 list.length +
                 ' 首 · ' +
                 requester +
+                (list.length > 1 ? '（重复歌曲会自动跳过）' : '') +
                 (truncated ? '（超过 500 首，仅加入前 500 首）' : '')
             );
 
@@ -2690,6 +3049,116 @@
           }, 400);
         }
 
+        // ==================== 均衡器 ====================
+        function eqPresetLabel(presetId) {
+          var preset = state.eq.presets.find(function (item) {
+            return item.id === presetId;
+          });
+          if (preset) return preset.label || preset.id;
+          if (presetId === 'custom') return '自定义';
+          return presetId || '平直';
+        }
+
+        function renderEqualizer() {
+          el.eqToggle.classList.toggle('on', state.eq.enabled);
+          el.eqToggle.setAttribute('aria-pressed', state.eq.enabled ? 'true' : 'false');
+          el.eqToggleText.textContent = state.eq.enabled ? '开启' : '关闭';
+
+          el.eqPresetList.innerHTML = '';
+          var presets = state.eq.presets;
+          if (!presets.length) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = '均衡器暂不可用';
+            el.eqPresetList.appendChild(empty);
+            return;
+          }
+          presets.forEach(function (preset) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'eq-preset' + (preset.id === state.eq.preset ? ' active' : '');
+            button.textContent = preset.label || preset.id;
+            button.dataset.id = preset.id;
+            button.addEventListener('click', function () {
+              void applyEqualizer({ preset: preset.id, enabled: true });
+            });
+            el.eqPresetList.appendChild(button);
+          });
+        }
+
+        async function loadEqualizer() {
+          try {
+            var data = await api('/api/equalizer');
+            state.eq.enabled = !!data.enabled;
+            state.eq.preset = data.preset || 'flat';
+            state.eq.presets = Array.isArray(data.presets) ? data.presets : [];
+            renderEqualizer();
+          } catch (error) {
+            state.eq.presets = [];
+            renderEqualizer();
+          }
+        }
+
+        async function applyEqualizer(patch) {
+          if (state.eq.saving) return;
+          state.eq.saving = true;
+          var previousEnabled = state.eq.enabled;
+          var previousPreset = state.eq.preset;
+          if (typeof patch.enabled === 'boolean') state.eq.enabled = patch.enabled;
+          if (patch.preset) state.eq.preset = patch.preset;
+          renderEqualizer();
+
+          try {
+            var data = await api('/api/equalizer', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                enabled: typeof patch.enabled === 'boolean' ? patch.enabled : state.eq.enabled,
+                preset: patch.preset || state.eq.preset
+              })
+            });
+            state.eq.enabled = typeof data.enabled === 'boolean' ? data.enabled : state.eq.enabled;
+            state.eq.preset = data.preset || state.eq.preset;
+            renderEqualizer();
+            toast(
+              '均衡器' +
+                (state.eq.enabled ? '已开启' : '已关闭') +
+                ' · ' +
+                eqPresetLabel(state.eq.preset)
+            );
+          } catch (error) {
+            state.eq.enabled = previousEnabled;
+            state.eq.preset = previousPreset;
+            renderEqualizer();
+            toast(error.message || '均衡器设置失败', 'error');
+          } finally {
+            state.eq.saving = false;
+          }
+        }
+
+        // ==================== 全屏播放 ====================
+        function openFullscreen() {
+          if (!state.currentSong || !state.currentSong.id) {
+            toast('还没有正在播放的歌曲', 'error');
+            return;
+          }
+          el.fsView.hidden = false;
+          document.body.classList.add('fs-open');
+          renderNowPlaying();
+          state.lyric.activeIndex = -1;
+          updateLyricHighlight(state.position || 0);
+          try {
+            el.fsClose.focus();
+          } catch (error) {
+            /* 忽略聚焦失败 */
+          }
+        }
+
+        function closeFullscreen() {
+          el.fsView.hidden = true;
+          document.body.classList.remove('fs-open');
+        }
+
         // ==================== 初始化 ====================
         async function loadInfo() {
           try {
@@ -2724,6 +3193,41 @@
           });
           el.volumeDownBtn.addEventListener('click', function () {
             sendCommand('volume-down');
+          });
+
+          // 全屏播放
+          el.playerNow.addEventListener('click', openFullscreen);
+          el.playerNow.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              openFullscreen();
+            }
+          });
+          el.fsClose.addEventListener('click', closeFullscreen);
+          el.fsPrev.addEventListener('click', function () {
+            sendCommand('prev');
+          });
+          el.fsPlay.addEventListener('click', function () {
+            sendCommand('toggle-play');
+          });
+          el.fsNext.addEventListener('click', function () {
+            sendCommand('next');
+          });
+          el.fsVolumeDown.addEventListener('click', function () {
+            sendCommand('volume-down');
+          });
+          el.fsVolumeUp.addEventListener('click', function () {
+            sendCommand('volume-up');
+          });
+          document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !el.fsView.hidden) {
+              closeFullscreen();
+            }
+          });
+
+          // 均衡器
+          el.eqToggle.addEventListener('click', function () {
+            void applyEqualizer({ enabled: !state.eq.enabled });
           });
 
           el.searchBtn.addEventListener('click', function () {
@@ -2761,6 +3265,7 @@
             void loadStatus();
             void loadQueue(true);
             void loadRecommend();
+            void loadEqualizer();
             refreshLibrary();
           });
 
@@ -2793,6 +3298,7 @@
           void loadQueue(true);
           void loadRecommend();
           void loadLibraryPlaylists(false);
+          void loadEqualizer();
 
           // 歌词高亮依赖播放进度，1 秒轮询一次
           setInterval(function () {
@@ -2802,6 +3308,11 @@
           setInterval(function () {
             if (!document.hidden) void loadQueue(false);
           }, 5000);
+
+          // 桌面端可能直接改 EQ，定期同步远程页状态
+          setInterval(function () {
+            if (!document.hidden && !state.eq.saving) void loadEqualizer();
+          }, 6000);
         }
 
         if (document.readyState === 'loading') {
