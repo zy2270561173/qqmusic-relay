@@ -415,3 +415,14 @@ QQ 音乐抖动或风控，稍后重试；持续出现请查看管理台请求�
 - `DELETE /api/favorites/{song_id}`：取消收藏
 
 不同成员的歌单、收藏互不可见；管理员也只看到自己的。
+
+---
+
+## 12. 赞助二维码
+
+- `GET /api/sponsor`：公开，返回 `{enabled,title,description,qr_url,custom}`；`qr_url` 指向 `/api/sponsor/qr`
+- `GET /api/sponsor/qr`：公开，返回 PNG（管理员自定义优先，否则内置默认图）
+- `GET /api/admin/sponsor`：管理员读取配置
+- `PUT /api/admin/sponsor`：`{enabled,title,description}`
+- `POST /api/admin/sponsor/qr`：请求体为 PNG 原始字节（≤4MB），替换二维码
+- `DELETE /api/admin/sponsor/qr`：恢复内置默认二维码
