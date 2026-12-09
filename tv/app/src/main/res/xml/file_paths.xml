@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- DownloadManager 下载目录（应用私有外部目录） -->
+    <external-files-path
+        name="downloads"
+        path="Download/" />
+    <external-files-path
+        name="external_files"
+        path="." />
+    <!-- 应用内部 files 目录中的 apk 缓存 -->
+    <files-path
+        name="apk"
+        path="apk/" />
+</paths>

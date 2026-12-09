@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TV 需要访问：
+  1) 中转后端（可能是 http://192.168.x.x:10890 自建实例）
+  2) 局域网 HTTP 点歌服务（http://<tv-ip>:31890）
+  Android 9+ 默认禁止明文，这里显式放行。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
