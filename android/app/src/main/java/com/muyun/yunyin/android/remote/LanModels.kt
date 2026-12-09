@@ -86,6 +86,29 @@ data class LanQueue(
     val items: List<LanQueueItem> = emptyList()
 )
 
+/** `/api/status`：当前播放信息（position/duration 已统一为毫秒）。 */
+data class LanStatus(
+    val name: String = "",
+    val artist: String = "",
+    val picUrl: String = "",
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0
+)
+
+data class EqualizerPreset(
+    val id: String,
+    val label: String,
+    val gains: Map<String, Float> = emptyMap()
+)
+
+/** `/api/equalizer`：开关、当前预设与可选预设列表。 */
+data class LanEqualizer(
+    val enabled: Boolean = false,
+    val preset: String = "",
+    val presets: List<EqualizerPreset> = emptyList()
+)
+
 sealed interface LanState {
     data object Disconnected : LanState
     data object Connecting : LanState

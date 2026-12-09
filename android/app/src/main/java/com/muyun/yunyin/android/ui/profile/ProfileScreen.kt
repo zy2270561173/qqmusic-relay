@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -68,7 +69,8 @@ fun ProfileScreen(
     onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLan: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenRemote: () -> Unit = {}
 ) {
     val favorites by ServiceLocator.musicStore.favorites.collectAsState()
     val history by ServiceLocator.musicStore.history.collectAsState()
@@ -258,6 +260,25 @@ fun ProfileScreen(
                 else -> "局域网发现电脑后可点歌 / 点歌单"
             },
             onClick = onOpenLan
+        )
+        Spacer(Modifier.height(8.dp))
+        ProfileEntry(
+            icon = {
+                Icon(
+                    Icons.Rounded.Tune,
+                    null,
+                    tint = if (lanState is LanState.Connected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            title = "遥控器",
+            subtitle = when (val lan = lanState) {
+                is LanState.Connected -> "切歌 / 音量 / 均衡器 · ${lan.host.name}"
+                else -> "连接设备后可用（点此去连接）"
+            },
+            onClick = {
+                if (lanState is LanState.Connected) onOpenRemote else onOpenLan
+            }
         )
         Spacer(Modifier.height(8.dp))
         ProfileEntry(

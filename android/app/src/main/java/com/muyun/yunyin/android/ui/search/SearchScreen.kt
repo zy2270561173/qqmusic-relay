@@ -67,6 +67,7 @@ import com.muyun.yunyin.android.ui.components.EmptyState
 import com.muyun.yunyin.android.ui.components.ErrorState
 import com.muyun.yunyin.android.ui.components.LoadState
 import com.muyun.yunyin.android.ui.components.LoadingState
+import com.muyun.yunyin.android.ui.components.LanConnectedChip
 import com.muyun.yunyin.android.ui.components.MvRow
 import com.muyun.yunyin.android.ui.components.PlaylistCard
 import com.muyun.yunyin.android.ui.components.SongRow
@@ -95,7 +96,8 @@ fun SearchScreen(
     onOpenPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMv: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenQueue: () -> Unit = {}
 ) {
     var input by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
@@ -127,6 +129,20 @@ fun SearchScreen(
             onSearch = { submit(input) },
             onClear = { input = "" }
         )
+
+        // 已连接设备：小胶囊直达「已点队列」
+        val connectedDevice = (lanState as? LanState.Connected)?.host?.name
+        if (!connectedDevice.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                LanConnectedChip(deviceName = connectedDevice, onClick = onOpenQueue)
+            }
+            Spacer(Modifier.height(6.dp))
+        }
 
         SearchTypeTabs(
             selected = type,

@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.muyun.yunyin.android.data.ServiceLocator
+import com.muyun.yunyin.android.remote.LanState
 import com.muyun.yunyin.android.model.AudioQuality
 import com.muyun.yunyin.android.model.PlayMode
 import com.muyun.yunyin.android.model.formatDurationMs
@@ -87,6 +88,7 @@ import com.muyun.yunyin.android.player.PlayerController
 import com.muyun.yunyin.android.ui.components.CoverImage
 import com.muyun.yunyin.android.ui.lyric.LyricPreview
 import com.muyun.yunyin.android.ui.lyric.rememberLyric
+import com.muyun.yunyin.android.ui.components.LanConnectedChip
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
 
 /**
@@ -98,7 +100,8 @@ fun NowPlayingScreen(
     onBack: () -> Unit,
     onOpenLyric: () -> Unit,
     onOpenQueue: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenDeviceQueue: () -> Unit = {}
 ) {
     val playerState by PlayerController.state.collectAsState()
     val settings by ServiceLocator.settings.state.collectAsState()
@@ -217,6 +220,20 @@ fun NowPlayingScreen(
                         contentDescription = "播放队列",
                         tint = Color.White
                     )
+                }
+            }
+
+            // 已连接设备：小胶囊直达桌面端「已点队列」
+            val lanState by ServiceLocator.lan.state.collectAsState()
+            val deviceName = (lanState as? LanState.Connected)?.host?.name
+            if (!deviceName.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LanConnectedChip(deviceName = deviceName, onClick = onOpenDeviceQueue)
                 }
             }
 

@@ -209,9 +209,54 @@ class LanRepository private constructor(private val context: Context) {
         return client.recommend(host, limit)
     }
 
-    suspend fun currentStatus(): Result<String?> {
-        val host = connectedHost ?: return Result.failure(IOException("请先连接电脑"))
+    /** 当前播放状态（进度/播放中）。 */
+    suspend fun status(): Result<LanStatus?> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
         return client.status(host)
+    }
+
+    suspend fun togglePlay(): Result<Unit> = action("toggle-play")
+    suspend fun previous(): Result<Unit> = action("prev")
+    suspend fun next(): Result<Unit> = action("next")
+    suspend fun volumeUp(): Result<Unit> = action("volume-up")
+    suspend fun volumeDown(): Result<Unit> = action("volume-down")
+    suspend fun toggleFavorite(): Result<Unit> = action("toggle-favorite")
+
+    private suspend fun action(path: String): Result<Unit> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        return client.action(host, path).onFailure { _lastError.value = it.message }
+    }
+
+    /** 均衡器；404 说明桌面端版本过旧。 */
+    suspend fun equalizer(): Result<LanEqualizer> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        return client.equalizer(host).recoverCatching { error ->
+            val message = error.message ?: ""
+            if (message.contains("404")) {
+                throw IOException("桌面端版本过旧，请更新后再使用均衡器")
+            }
+            throw error
+        }
+    }
+
+    suspend fun setEqualizer(enabled: Boolean? = null, preset: String? = null): Result<Unit> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        return client.setEqualizer(host, enabled, preset)
+            .recoverCatching { error ->
+                val message = error.message ?: ""
+                if (message.contains("404")) {
+                    throw IOException("桌面端版本过旧，请更新后再使用均衡器")
+                }
+                throw error
+            }
+            .onFailure { _lastError.value = it.message }
+    }
+
+    /** 断线后重连上次设备。 */
+    suspend fun reconnect(): Result<LanInfo> {
+        val saved = savedHost()
+            ?: return Result.failure(IOException("没有保存的设备，请先手动连接"))
+        return connect(saved)
     }
 
     // ------------------------------------------------------------------

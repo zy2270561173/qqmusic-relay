@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +68,7 @@ fun LanScreen(
     onBack: () -> Unit,
     lanRepository: com.muyun.yunyin.android.remote.LanRepository,
     onOpenQueue: () -> Unit,
+    onOpenRemote: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by lanRepository.state.collectAsState()
@@ -109,7 +111,8 @@ fun LanScreen(
                     lanRepository.disconnect()
                     toast("已断开连接")
                 },
-                onOpenQueue = onOpenQueue
+                onOpenQueue = onOpenQueue,
+                onOpenRemote = onOpenRemote
             )
 
             Spacer(Modifier.height(16.dp))
@@ -273,111 +276,157 @@ fun LanScreen(
 private fun StatusCard(
     state: LanState,
     onDisconnect: () -> Unit,
-    onOpenQueue: () -> Unit
+    onOpenQueue: () -> Unit,
+    onOpenRemote: () -> Unit
 ) {
     val extra = LocalYunExtra.current
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(extra.glass)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(16.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(
-                    when (state) {
-                        is LanState.Connected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else -> extra.glassStrong
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            val connectedInfo = (state as? LanState.Connected)?.info
-            Icon(
-                imageVector = if (connectedInfo?.isTv == true) Icons.Rounded.Tv
-                else Icons.Rounded.Computer,
-                contentDescription = connectedInfo?.deviceLabel,
-                tint = if (state is LanState.Connected) MaterialTheme.colorScheme.primary
-                else extra.textFaint,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            when (state) {
-                is LanState.Connected -> {
-                    Text(
-                        text = state.host.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = state.host.endpoint + " · " + (state.info?.deviceLabel ?: "电脑") +
-                            (state.info?.musicSource?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                is LanState.Connecting -> Text(
-                    text = "正在连接…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when (state) {
+                            is LanState.Connected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            else -> extra.glassStrong
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                val connectedInfo = (state as? LanState.Connected)?.info
+                Icon(
+                    imageVector = if (connectedInfo?.isTv == true) Icons.Rounded.Tv
+                    else Icons.Rounded.Computer,
+                    contentDescription = connectedInfo?.deviceLabel,
+                    tint = if (state is LanState.Connected) MaterialTheme.colorScheme.primary
+                    else extra.textFaint,
+                    modifier = Modifier.size(22.dp)
                 )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                when (state) {
+                    is LanState.Connected -> {
+                        Text(
+                            text = state.host.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = state.host.endpoint + " · " + (state.info?.deviceLabel ?: "电脑") +
+                                (state.info?.musicSource?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
-                is LanState.Error -> {
-                    Text(
-                        text = "连接失败",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = state.message,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
-                    )
-                }
-
-                else -> {
-                    Text(
-                        text = "未连接电脑",
-                        style = MaterialTheme.typography.titleSmall,
+                    is LanState.Connecting -> Text(
+                        text = "正在连接…",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "连接后可把歌曲直接点给电脑播放",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = extra.textFaint
-                    )
+
+                    is LanState.Error -> {
+                        Text(
+                            text = "连接失败",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
+                        )
+                    }
+
+                    else -> {
+                        Text(
+                            text = "未连接设备",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "连接后可点歌、看队列、用遥控器",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extra.textFaint
+                        )
+                    }
                 }
             }
+            if (state is LanState.Connected) {
+                Text(
+                    text = "断开",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDisconnect)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
         }
+
         if (state is LanState.Connected) {
-            Text(
-                text = "队列",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenQueue)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-            Text(
-                text = "断开",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onDisconnect)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DeviceActionButton(
+                    icon = Icons.Rounded.QueueMusic,
+                    label = "已点队列",
+                    onClick = onOpenQueue,
+                    modifier = Modifier.weight(1f)
+                )
+                DeviceActionButton(
+                    icon = Icons.Rounded.Tune,
+                    label = "遥控器",
+                    onClick = onOpenRemote,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun DeviceActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.primary)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.Black,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.Black,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

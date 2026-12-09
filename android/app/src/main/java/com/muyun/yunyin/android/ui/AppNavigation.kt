@@ -63,6 +63,7 @@ import com.muyun.yunyin.android.ui.detail.TopDetailScreen
 import com.muyun.yunyin.android.ui.detail.ToplistSquareScreen
 import com.muyun.yunyin.android.ui.home.HomeScreen
 import com.muyun.yunyin.android.ui.lan.LanQueueScreen
+import com.muyun.yunyin.android.ui.lan.RemoteScreen
 import com.muyun.yunyin.android.ui.lan.LanScreen
 import com.muyun.yunyin.android.ui.login.LoginScreen
 import com.muyun.yunyin.android.ui.lyric.LyricScreen
@@ -86,6 +87,7 @@ private object Routes {
     const val SETTINGS = "settings"
     const val LAN = "lan"
     const val LAN_QUEUE = "lan/queue"
+    const val REMOTE = "lan/remote"
     const val FAVORITES = "favorites"
     const val HISTORY = "history"
     const val PLAYER = "player"
@@ -285,7 +287,8 @@ private fun MainShell() {
                         onOpenPlaylist = { navController.navigate(Routes.playlist(it)) },
                         onOpenPlayer = { openPlayer() },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                        onOpenMv = { navController.navigate(Routes.mv(it)) }
+                        onOpenMv = { navController.navigate(Routes.mv(it)) },
+                        onOpenQueue = { navController.navigate(Routes.LAN_QUEUE) }
                     )
                 }
 
@@ -306,7 +309,8 @@ private fun MainShell() {
                         onOpenFavorites = { navController.navigate(Routes.FAVORITES) },
                         onOpenHistory = { navController.navigate(Routes.HISTORY) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                        onOpenLan = { navController.navigate(Routes.LAN) }
+                        onOpenLan = { navController.navigate(Routes.LAN) },
+                        onOpenRemote = { navController.navigate(Routes.REMOTE) }
                     )
                 }
 
@@ -388,6 +392,14 @@ private fun MainShell() {
                     LanScreen(
                         onBack = { navController.popBackStack() },
                         lanRepository = ServiceLocator.lan,
+                        onOpenQueue = { navController.navigate(Routes.LAN_QUEUE) },
+                        onOpenRemote = { navController.navigate(Routes.REMOTE) }
+                    )
+                }
+
+                composable(Routes.REMOTE) {
+                    RemoteScreen(
+                        onBack = { navController.popBackStack() },
                         onOpenQueue = { navController.navigate(Routes.LAN_QUEUE) }
                     )
                 }

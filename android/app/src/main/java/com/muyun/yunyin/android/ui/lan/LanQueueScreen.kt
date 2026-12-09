@@ -23,9 +23,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +57,7 @@ import androidx.compose.ui.zIndex
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.remote.LanQueue
 import com.muyun.yunyin.android.remote.LanQueueItem
+import com.muyun.yunyin.android.remote.LanStatus
 import com.muyun.yunyin.android.remote.LanState
 import com.muyun.yunyin.android.ui.components.CoverImage
 import com.muyun.yunyin.android.ui.components.EmptyState
@@ -61,6 +67,7 @@ import com.muyun.yunyin.android.ui.components.LoadingState
 import com.muyun.yunyin.android.ui.components.rememberLoad
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class QueueRow(
@@ -91,6 +98,15 @@ fun LanQueueScreen(
 
     val state = rememberLoad(connected?.host?.key to refresh) {
         ServiceLocator.lan.queue()
+    }
+    var status by remember { mutableStateOf<LanStatus?>(null) }
+
+    LaunchedEffect(connected?.host?.key) {
+        if (connected == null) return@LaunchedEffect
+        while (true) {
+            ServiceLocator.lan.status().onSuccess { status = it }
+            delay(1500)
+        }
     }
 
     // 服务器数据刷新后同步本地拖拽副本
@@ -154,6 +170,34 @@ fun LanQueueScreen(
                     deviceName = connected.host.name,
                     deviceLabel = connected.info?.deviceLabel ?: "电脑",
                     queue = queue
+                )
+
+                QueueTransportBar(
+                    status = status,
+                    onTogglePlay = {
+                        scope.launch {
+                            ServiceLocator.lan.togglePlay()
+                            delay(250)
+                            ServiceLocator.lan.status().onSuccess { status = it }
+                            refresh++
+                        }
+                    },
+                    onPrevious = {
+                        scope.launch {
+                            ServiceLocator.lan.previous()
+                            delay(250)
+                            ServiceLocator.lan.status().onSuccess { status = it }
+                            refresh++
+                        }
+                    },
+                    onNext = {
+                        scope.launch {
+                            ServiceLocator.lan.next()
+                            delay(250)
+                            ServiceLocator.lan.status().onSuccess { status = it }
+                            refresh++
+                        }
+                    }
                 )
 
                 if (rows.size <= 60) {
@@ -401,4 +445,81 @@ private fun QueueRowView(
             )
         }
     }
+}
+
+/** 队列页顶部的迷你遥控条：播放/暂停、上一首、下一首与进度。 */
+@Composable
+private fun QueueTransportBar(
+    status: LanStatus?,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
+    val extra = LocalYunExtra.current
+    val duration = status?.durationMs ?: 0L
+    val position = status?.positionMs ?: 0L
+    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(extra.glass)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onPrevious, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = "上一首",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onTogglePlay, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    imageVector = if (status?.isPlaying == true) Icons.Rounded.Pause
+                    else Icons.Rounded.PlayArrow,
+                    contentDescription = if (status?.isPlaying == true) "暂停" else "播放",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "下一首",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = status?.name?.ifBlank { "未在播放" } ?: "读取状态…",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${formatRemoteTime(position)} / ${formatRemoteTime(duration)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = extra.textFaint
+            )
+        }
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+        )
+    }
+}
+
+private fun formatRemoteTime(millis: Long): String {
+    if (millis <= 0) return "00:00"
+    val total = millis / 1000
+    return "%02d:%02d".format(total / 60, total % 60)
 }

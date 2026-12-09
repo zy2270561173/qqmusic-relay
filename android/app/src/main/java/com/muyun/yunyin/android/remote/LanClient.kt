@@ -3,10 +3,14 @@ package com.muyun.yunyin.android.remote
 import com.muyun.yunyin.android.api.QqJson
 import com.muyun.yunyin.android.api.int
 import com.muyun.yunyin.android.api.obj
+import com.muyun.yunyin.android.api.objList
+import com.muyun.yunyin.android.api.pathArray
 import com.muyun.yunyin.android.api.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -184,16 +188,27 @@ class LanClient {
     // /api/status
     // ------------------------------------------------------------------
 
-    suspend fun status(host: LanHost): Result<String?> = get("${base(host)}/api/status")
-        .mapCatching { body ->
-            val root = QqJson.obj(body) ?: return@mapCatching null
-            val data = (root["data"] as? JsonObject)
-                ?: (root["song"] as? JsonObject)
-                ?: root
-            val name = data.str("name", "title", "songName") ?: return@mapCatching null
-            val artist = data.str("artist", "singer", "singerName") ?: ""
-            if (artist.isBlank()) name else "$name - $artist"
-        }
+    suspend fun status(host: LanHost): Result<LanStatus?> = get("${base(host)}/api/status")
+        .mapCatching { body -> parseLanStatus(body) }
+
+    /** 播放/暂停、上一首、下一首、音量、收藏等无返回体的动作接口。 */
+    suspend fun action(host: LanHost, path: String): Result<Unit> =
+        post("${base(host)}/api/$path", "{}").map { Unit }
+
+    suspend fun equalizer(host: LanHost): Result<LanEqualizer> =
+        get("${base(host)}/api/equalizer").mapCatching { body -> parseEqualizer(body) }
+
+    suspend fun setEqualizer(
+        host: LanHost,
+        enabled: Boolean? = null,
+        preset: String? = null
+    ): Result<Unit> {
+        val payload = buildJsonObject {
+            if (enabled != null) put("enabled", enabled)
+            if (!preset.isNullOrBlank()) put("preset", preset)
+        }.toString()
+        return post("${base(host)}/api/equalizer", payload).map { Unit }
+    }
 
     // ------------------------------------------------------------------
     // 底层
@@ -275,3 +290,68 @@ fun buildReorderPayload(from: Int, to: Int): String = buildJsonObject {
     put("from", from)
     put("to", to)
 }.toString()
+
+/** 解析 `/api/status`：兼容 currentSong / song / data 包装，position/duration 秒或毫秒。 */
+fun parseLanStatus(body: String): LanStatus? {
+    val root = QqJson.obj(body) ?: return null
+    val data = (root["data"] as? JsonObject) ?: root
+    val song = (data["currentSong"] as? JsonObject)
+        ?: (data["song"] as? JsonObject)
+        ?: data
+    val name = song.str("name", "title", "songName") ?: return null
+    val artist = song.objList("ar", "artists", "singer")
+        .mapNotNull { it.str("name") }
+        .filter { it.isNotBlank() }
+        .joinToString(" / ")
+        .ifBlank { song.str("artist", "singer", "singerName") ?: "" }
+    val pic = song.str("picUrl", "pic", "cover")
+        ?: ((song["al"] as? JsonObject)?.str("picUrl", "pic"))
+        ?: ((song["album"] as? JsonObject)?.str("picUrl", "pic"))
+        ?: ""
+    val position = data.str("position", "currentTime", "progress")?.toDoubleOrNull() ?: 0.0
+    val duration = data.str("duration")?.toDoubleOrNull()
+        ?: song.str("duration", "dt")?.toDoubleOrNull() ?: 0.0
+    return LanStatus(
+        name = name,
+        artist = artist,
+        picUrl = pic,
+        isPlaying = data.str("isPlaying")?.toBoolean() ?: false,
+        positionMs = toMillis(position),
+        durationMs = toMillis(duration)
+    )
+}
+
+/** 秒/毫秒自适应：>10000 视为毫秒，否则按秒换算。 */
+private fun toMillis(value: Double): Long = when {
+    value <= 0.0 -> 0L
+    value > 10_000 -> value.toLong()
+    else -> (value * 1000).toLong()
+}
+
+/** 解析 `/api/equalizer`。 */
+fun parseEqualizer(body: String): LanEqualizer {
+    val root = QqJson.obj(body) ?: error("均衡器返回不是合法 JSON")
+    val data = (root["data"] as? JsonObject) ?: root
+    val presets = data.pathArray("presets")?.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val id = obj.str("id") ?: return@mapNotNull null
+        EqualizerPreset(
+            id = id,
+            label = obj.str("label", "name") ?: id,
+            gains = parseGains(obj["gains"] as? JsonObject)
+        )
+    } ?: emptyList()
+    return LanEqualizer(
+        enabled = data.str("enabled")?.toBoolean() ?: false,
+        preset = data.str("preset") ?: "",
+        presets = presets
+    )
+}
+
+private fun parseGains(obj: JsonObject?): Map<String, Float> {
+    if (obj == null) return emptyMap()
+    return obj.mapNotNull { (key, value) ->
+        val text = (value as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        text.toFloatOrNull()?.let { key to it }
+    }.toMap()
+}
