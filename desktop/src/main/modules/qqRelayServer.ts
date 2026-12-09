@@ -697,11 +697,29 @@ function setupRoutes(appInstance: express.Application) {
       const data = await relay(`/v1/songlist/${encodeURIComponent(id)}`, { num: 100 });
       const info = findDeep(data, 'dirinfo') || {};
       const list = findDeep(data, 'songlist') || [];
-      const songs = (Array.isArray(list) ? list : []).map(toNcmSong);
+      let songs = (Array.isArray(list) ? list : []).map(toNcmSong);
+      let playlistName = stripEm(info.title);
+      let playlistCover = info.picurl || '';
+      // 排行榜卡片走的是 playlist/detail，但 QQ 的榜单不是普通歌单：
+      // songlist 接口可能返回空或没有专辑 mid，回退到 /v1/top/{id}
+      if (!songs.length || songs.every((song: any) => !song.picUrl)) {
+        try {
+          const top = await relay(`/v1/top/${encodeURIComponent(id)}`, { num: 100 });
+          const topSongs = findDeep(top, 'songInfoList') || [];
+          if (Array.isArray(topSongs) && topSongs.length) {
+            songs = topSongs.map(toNcmSong);
+            const topInfo = findDeep(top, 'data')?.data || findDeep(top, 'data') || {};
+            playlistName = stripEm(topInfo.title) || playlistName;
+            playlistCover = topInfo.frontPicUrl || topInfo.headPicUrl || playlistCover;
+          }
+        } catch {
+          /* 不是榜单就保持原样 */
+        }
+      }
       const playlist = {
         id: Number(id) || 0,
-        name: stripEm(info.title),
-        coverImgUrl: info.picurl || '',
+        name: playlistName,
+        coverImgUrl: playlistCover,
         description: stripEm(info.desc),
         trackCount: Number(info.songnum || data?.total_song_num || songs.length),
         playCount: Number(info.listennum || 0),
@@ -742,7 +760,7 @@ function setupRoutes(appInstance: express.Application) {
       const id = String(req.query.id || '');
       const data = await relay(`/v1/top/${encodeURIComponent(id)}`, { num: 100 });
       const songs = (findDeep(data, 'songInfoList') || []).map(toNcmSong);
-      const info = findDeep(data, 'data') || {};
+      const info = findDeep(data, 'data')?.data || findDeep(data, 'data') || {};
       res.json({
         code: 200,
         songs,
