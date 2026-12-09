@@ -42,6 +42,9 @@ let mainWindowRef: Electron.BrowserWindow | null = null;
 let currentSong: any = null;
 let queueSnapshot: any[] = [];
 let isPlaying: boolean = false;
+/** 远程页歌词高亮用的播放进度（秒） */
+let playPosition = 0;
+let playDuration = 0;
 
 // 获取本地IP地址
 function getLocalIpAddresses(): string[] {
@@ -60,6 +63,13 @@ function getLocalIpAddresses(): string[] {
   }
 
   return addresses;
+}
+
+/** 本机 QQ 中转适配服务地址（qqMusicApiPort，默认 30489） */
+function getAdapterBaseUrl(): string {
+  const store = getStore() as any;
+  const port = Number(store.get('set.qqMusicApiPort')) || 30489;
+  return `http://127.0.0.1:${port}`;
 }
 
 // 初始化远程控制服务
@@ -85,10 +95,22 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
   // 监听当前歌曲变化
   ipcMain.on('update-current-song', (_, song: any) => {
     currentSong = song;
+    // 换歌时重置进度，时长优先用歌曲自带的 dt（毫秒）
+    playPosition = 0;
+    const rawDuration = Number(song?.dt || song?.duration || 0);
+    playDuration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration;
   });
 
   ipcMain.on('update-play-queue', (_, queue: any[]) => {
     queueSnapshot = Array.isArray(queue) ? queue.slice(0, 500) : [];
+  });
+
+  // 播放进度（秒）：远程页用来高亮歌词 / 显示进度条
+  ipcMain.on('update-play-progress', (_, progress: any) => {
+    const position = Number(progress?.position);
+    const duration = Number(progress?.duration);
+    if (Number.isFinite(position) && position >= 0) playPosition = position;
+    if (Number.isFinite(duration) && duration > 0) playDuration = duration;
   });
 
   // 监听播放状态变化
@@ -189,7 +211,9 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
   app.get('/api/status', (_, res) => {
     res.json({
       isPlaying,
-      currentSong
+      currentSong,
+      position: playPosition,
+      duration: playDuration
     });
   });
 
@@ -262,16 +286,20 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     });
   });
 
-  // 点歌搜索：走本机 QQ 中转适配服务（NCM 形状）
+  // 点歌搜索：走本机 QQ 中转适配服务（NCM 形状），支持分页
   app.get('/api/search', async (req, res) => {
     const keywords = String(req.query.keywords || '').trim();
-    const limit = Math.min(Number(req.query.limit || 20), 30);
-    if (!keywords) return res.json({ code: 200, songs: [] });
+    const rawLimit = Math.floor(Number(req.query.limit || 50));
+    const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 50, 1), 50);
+    const rawPage = Math.floor(Number(req.query.page || 1));
+    const page = Math.max(Number.isFinite(rawPage) ? rawPage : 1, 1);
+    if (!keywords) return res.json({ code: 200, songs: [], page, hasMore: false });
     try {
-      const store = getStore() as any;
-      const port = Number(store.get('set.qqMusicApiPort')) || 30489;
+      const offset = (page - 1) * limit;
       const response = await fetch(
-        `http://127.0.0.1:${port}/cloudsearch?keywords=${encodeURIComponent(keywords)}&limit=${limit}&type=1`
+        `${getAdapterBaseUrl()}/cloudsearch?keywords=${encodeURIComponent(
+          keywords
+        )}&limit=${limit}&type=1&offset=${offset}&page=${page}`
       );
       const data: any = await response.json();
       const songs = (data?.result?.songs || []).map((song: any) => ({
@@ -282,10 +310,63 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         picUrl: song.picUrl || '',
         duration: song.dt || 0
       }));
-      res.json({ code: 200, songs });
+      const hasMore =
+        typeof data?.result?.hasMore === 'boolean' ? data.result.hasMore : songs.length >= limit;
+      res.json({ code: 200, songs, page, hasMore });
     } catch (error) {
       console.error('手机点歌搜索失败:', error);
-      res.json({ code: 500, songs: [], message: '搜索失败，请确认 QQ 中转服务已启动' });
+      res.json({ code: 500, songs: [], page, hasMore: false, message: '搜索失败，请确认 QQ 中转服务已启动' });
+    }
+  });
+
+  // 歌词：转发本机适配层 /lyric/new，原样返回 { lrc, tlyric }
+  app.get('/api/lyric', async (req, res) => {
+    const id = String(req.query.id || '').trim();
+    if (!id) return res.status(400).json({ error: '缺少歌曲 id', lrc: { lyric: '' }, tlyric: { lyric: '' } });
+    try {
+      const response = await fetch(`${getAdapterBaseUrl()}/lyric/new?id=${encodeURIComponent(id)}`);
+      const data: any = await response.json();
+      res.json(data);
+    } catch (error) {
+      console.error('获取歌词失败:', error);
+      res.status(500).json({ lrc: { lyric: '' }, tlyric: { lyric: '' }, message: '获取歌词失败' });
+    }
+  });
+
+  // 成员歌单列表：转发本机适配层（未登录时返回 code=401）
+  app.get('/api/library/playlists', async (_req, res) => {
+    try {
+      const response = await fetch(`${getAdapterBaseUrl()}/library/playlists`);
+      res.json(await response.json());
+    } catch (error) {
+      console.error('获取成员歌单失败:', error);
+      res.json({ code: 500, data: [], message: '无法连接中转服务，请确认桌面端已启动' });
+    }
+  });
+
+  // 成员歌单详情（含 songs）
+  app.get('/api/library/playlists/:id', async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.json({ code: 400, data: null, message: '缺少歌单 ID' });
+    try {
+      const response = await fetch(
+        `${getAdapterBaseUrl()}/library/playlists/${encodeURIComponent(id)}`
+      );
+      res.json(await response.json());
+    } catch (error) {
+      console.error('获取成员歌单详情失败:', error);
+      res.json({ code: 500, data: null, message: '无法连接中转服务，请确认桌面端已启动' });
+    }
+  });
+
+  // 我的收藏：转发本机适配层（未登录时返回 code=401）
+  app.get('/api/library/favorites', async (_req, res) => {
+    try {
+      const response = await fetch(`${getAdapterBaseUrl()}/library/favorites`);
+      res.json(await response.json());
+    } catch (error) {
+      console.error('获取收藏失败:', error);
+      res.json({ code: 500, data: [], message: '无法连接中转服务，请确认桌面端已启动' });
     }
   });
 
@@ -351,6 +432,8 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     res.json({
       currentSong,
       isPlaying,
+      position: playPosition,
+      duration: playDuration,
       priority: config.priority || 'next',
       queue: queueSnapshot
     });

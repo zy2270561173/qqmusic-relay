@@ -1,6 +1,7 @@
 import { createDiscreteApi } from 'naive-ui';
 import { watch } from 'vue';
 
+import { audioService } from '@/services/audioService';
 import { usePlayerCoreStore } from '@/store/modules/playerCore';
 import { usePlaylistStore } from '@/store/modules/playlist';
 import type { SongResult } from '@/types/music';
@@ -107,6 +108,33 @@ export function initRemoteRequest() {
     },
     { immediate: true }
   );
+
+  // 每秒上报播放进度（秒），远程页用来高亮歌词 / 展示进度条
+  const reportPlayProgress = () => {
+    const sound = audioService.getCurrentSound();
+    let position = 0;
+    let duration = 0;
+    if (sound) {
+      try {
+        const seek = sound.seek();
+        const total = sound.duration();
+        position = typeof seek === 'number' && Number.isFinite(seek) ? seek : 0;
+        duration = typeof total === 'number' && Number.isFinite(total) ? total : 0;
+      } catch {
+        return;
+      }
+    }
+    if (duration <= 0) {
+      const raw = Number(playerCore.playMusic?.dt || playerCore.playMusic?.duration || 0);
+      duration = raw > 1000 ? raw / 1000 : raw;
+    }
+    window.electron?.ipcRenderer.send('update-play-progress', {
+      position: Math.max(0, position),
+      duration: duration > 0 ? duration : 0
+    });
+  };
+
+  setInterval(reportPlayProgress, 1000);
 
   // ==================== 队列同步 ====================
   let queueSyncTimer: ReturnType<typeof setTimeout> | null = null;

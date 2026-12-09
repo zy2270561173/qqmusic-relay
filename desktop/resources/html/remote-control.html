@@ -900,6 +900,239 @@
         border-radius: 3px;
       }
 
+      /* ============ 播放进度 ============ */
+      .progress-block {
+        margin: -2px 0 12px;
+      }
+
+      .progress-bar {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--medium-gray);
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        width: 0;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--primary-color);
+        transition: width 0.5s linear;
+      }
+
+      .progress-time {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ============ 歌词 ============ */
+      .lyric-list {
+        position: relative;
+        height: 220px;
+        overflow-y: auto;
+        text-align: center;
+        padding: 6px 0;
+        scroll-behavior: smooth;
+        overscroll-behavior: contain;
+      }
+
+      @media (min-width: 900px) {
+        .lyric-list {
+          height: 260px;
+        }
+      }
+
+      .lyric-line {
+        padding: 6px 6px;
+        font-size: 14px;
+        line-height: 1.45;
+        color: var(--text-secondary);
+        transition:
+          color 0.2s ease,
+          transform 0.2s ease,
+          opacity 0.2s ease;
+        opacity: 0.75;
+        cursor: default;
+      }
+
+      .lyric-line.active {
+        color: var(--primary-color);
+        font-weight: 600;
+        opacity: 1;
+        transform: scale(1.02);
+      }
+
+      .lyric-trans {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--dark-gray);
+      }
+
+      .lyric-line.active .lyric-trans {
+        color: var(--text-secondary);
+      }
+
+      /* ============ 我的歌单 ============ */
+      .lib-tabs {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .lib-tab {
+        flex: 1;
+        height: 34px;
+        border-radius: 9px;
+        border: 1px solid var(--medium-gray);
+        background: var(--light-gray);
+        color: var(--text-secondary);
+        font-size: 13px;
+        transition:
+          background 0.2s ease,
+          color 0.2s ease;
+      }
+
+      .lib-tab.active {
+        background: var(--primary-soft);
+        border-color: transparent;
+        color: var(--primary-color);
+        font-weight: 600;
+      }
+
+      .library-body {
+        max-height: 340px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+
+      .lib-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 8px;
+        border-radius: 10px;
+        cursor: pointer;
+        border-bottom: 1px solid var(--medium-gray);
+        border-bottom-color: color-mix(in srgb, var(--medium-gray) 70%, transparent);
+      }
+
+      .lib-row:last-child {
+        border-bottom: none;
+      }
+
+      .lib-row:active {
+        background: var(--light-gray);
+      }
+
+      .lib-cover {
+        width: 40px;
+        height: 40px;
+        flex: none;
+        border-radius: 8px;
+        object-fit: cover;
+        background: var(--medium-gray);
+      }
+
+      .lib-main {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .lib-name {
+        font-size: 14px;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .lib-sub {
+        font-size: 12px;
+        color: var(--text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .lib-count {
+        flex: none;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .lib-chevron {
+        flex: none;
+        color: var(--dark-gray);
+        font-size: 15px;
+      }
+
+      .lib-detail-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+        flex-wrap: wrap;
+      }
+
+      .lib-back {
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 8px;
+        border: 1px solid var(--medium-gray);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 12px;
+      }
+
+      .lib-detail-title {
+        flex: 1;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .lib-login {
+        padding: 18px 10px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+
+      .lib-login strong {
+        color: var(--primary-color);
+        font-weight: 600;
+      }
+
+      /* ============ 搜索分页 ============ */
+      .list-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--medium-gray);
+        border-top-color: color-mix(in srgb, var(--medium-gray) 70%, transparent);
+      }
+
+      .list-footer[hidden] {
+        display: none;
+      }
+
+      .list-footer .btn-mini {
+        min-width: 88px;
+        height: 32px;
+      }
+
       @media (max-width: 350px) {
         .cover {
           width: 64px;
@@ -957,6 +1190,14 @@
             </div>
           </div>
 
+          <div class="progress-block">
+            <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+            <div class="progress-time">
+              <span id="timeNow">00:00</span>
+              <span id="timeTotal">00:00</span>
+            </div>
+          </div>
+
           <div class="transport">
             <button id="prevBtn" class="tbtn" type="button" aria-label="上一首">
               <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
@@ -981,6 +1222,17 @@
             <span class="volume-label">音量</span>
             <button id="volumeDownBtn" class="vbtn" type="button">− 减小</button>
             <button id="volumeUpBtn" class="vbtn" type="button">＋ 增大</button>
+          </div>
+        </div>
+
+        <!-- 歌词 -->
+        <div class="card lyric-card">
+          <div class="card-head">
+            <h3>歌词</h3>
+            <span id="lyricState" class="hint">暂无歌词</span>
+          </div>
+          <div id="lyricList" class="lyric-list">
+            <div class="empty">暂无歌词</div>
           </div>
         </div>
 
@@ -1019,6 +1271,10 @@
           </div>
 
           <div id="searchResults" class="song-list"></div>
+          <div id="searchFooter" class="list-footer" hidden>
+            <span id="searchCount" class="hint">已加载 0 首</span>
+            <button id="searchMoreBtn" class="btn-mini ghost" type="button">加载更多</button>
+          </div>
         </div>
 
         <!-- 推荐 -->
@@ -1042,6 +1298,21 @@
           </div>
           <div id="playlistInfo" class="playlist-info"></div>
           <div id="playlistSongs" class="song-list"></div>
+        </div>
+
+        <!-- 我的歌单 / 收藏 -->
+        <div class="card library-card">
+          <div class="card-head">
+            <h3>我的歌单</h3>
+            <button id="libraryRefresh" class="link-btn" type="button">刷新</button>
+          </div>
+          <div class="lib-tabs">
+            <button id="libraryTabPlaylists" class="lib-tab active" type="button">歌单</button>
+            <button id="libraryTabFavorites" class="lib-tab" type="button">我的收藏</button>
+          </div>
+          <div id="libraryBody" class="library-body">
+            <div class="empty">加载中…</div>
+          </div>
         </div>
       </section>
 
@@ -1083,6 +1354,11 @@
           playBtn: $('playBtn'),
           playIcon: $('playIcon'),
           playBtnText: $('playBtnText'),
+          progressFill: $('progressFill'),
+          timeNow: $('timeNow'),
+          timeTotal: $('timeTotal'),
+          lyricList: $('lyricList'),
+          lyricState: $('lyricState'),
           prevBtn: $('prevBtn'),
           nextBtn: $('nextBtn'),
           favoriteBtn: $('favoriteBtn'),
@@ -1097,12 +1373,19 @@
           searchInput: $('searchInput'),
           searchBtn: $('searchBtn'),
           searchResults: $('searchResults'),
+          searchFooter: $('searchFooter'),
+          searchCount: $('searchCount'),
+          searchMoreBtn: $('searchMoreBtn'),
           recommendList: $('recommendList'),
           recommendRefresh: $('recommendRefresh'),
           playlistId: $('playlistId'),
           playlistBtn: $('playlistBtn'),
           playlistInfo: $('playlistInfo'),
           playlistSongs: $('playlistSongs'),
+          libraryRefresh: $('libraryRefresh'),
+          libraryTabPlaylists: $('libraryTabPlaylists'),
+          libraryTabFavorites: $('libraryTabFavorites'),
+          libraryBody: $('libraryBody'),
           queueList: $('queueList'),
           queueCount: $('queueCount'),
           toastWrap: $('toastWrap')
@@ -1111,9 +1394,32 @@
         var state = {
           isPlaying: false,
           currentSong: null,
+          position: 0,
+          duration: 0,
           queue: [],
           dragging: false,
-          online: null
+          online: null,
+          lyric: {
+            songId: null,
+            lines: [],
+            activeIndex: -1,
+            requestId: 0
+          },
+          search: {
+            keywords: '',
+            page: 0,
+            limit: 50,
+            hasMore: false,
+            songs: [],
+            loading: false
+          },
+          library: {
+            tab: 'playlists',
+            playlists: null,
+            detail: null,
+            favorites: null,
+            error: ''
+          }
         };
 
         // ==================== 工具 ====================
@@ -1205,6 +1511,43 @@
           return song.artist || '';
         }
 
+        /** 把成员库/收藏里的 SongResult 归一成点歌接口需要的精简结构 */
+        function normalizeSong(raw) {
+          var song = raw && typeof raw === 'object' ? raw : {};
+          var al = song.al || song.album || {};
+          var artist = songArtist(song);
+          if (!artist && typeof song.artist === 'string') artist = song.artist;
+          return {
+            id: song.id !== undefined && song.id !== null ? song.id : song.songid || song.mid || '',
+            name: song.name || song.title || '',
+            artist: artist || '',
+            album: (al && al.name) || (typeof song.album === 'string' ? song.album : '') || '',
+            picUrl: song.picUrl || (al && al.picUrl) || '',
+            duration: Number(song.dt || song.duration || 0)
+          };
+        }
+
+        function formatTime(seconds) {
+          var value = Number(seconds);
+          if (!Number.isFinite(value) || value < 0) value = 0;
+          var total = Math.floor(value);
+          var minutes = Math.floor(total / 60);
+          var secs = total % 60;
+          return (minutes < 10 ? '0' : '') + minutes + ':' + (secs < 10 ? '0' : '') + secs;
+        }
+
+        function updateProgress() {
+          var song = state.currentSong;
+          var fallbackDuration = song && (song.dt || song.duration) ? Number(song.dt || song.duration) / 1000 : 0;
+          var duration = state.duration > 0 ? state.duration : fallbackDuration;
+          var position = Math.max(0, state.position || 0);
+          if (duration > 0) position = Math.min(position, duration);
+          var percent = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
+          el.progressFill.style.width = percent + '%';
+          el.timeNow.textContent = formatTime(position);
+          el.timeTotal.textContent = formatTime(duration);
+        }
+
         // ==================== 点歌人 ====================
         function saveRequester(value) {
           try {
@@ -1268,6 +1611,14 @@
           } else {
             document.title = '沄音 点歌台';
           }
+
+          updateProgress();
+
+          // 换歌时重新拉歌词
+          var songId = hasSong ? song.id : null;
+          if (String(songId || '') !== String(state.lyric.songId || '')) {
+            loadLyric(songId);
+          }
         }
 
         var statusBusy = false;
@@ -1278,7 +1629,10 @@
             var data = await api('/api/status');
             state.isPlaying = !!data.isPlaying;
             state.currentSong = data.currentSong || null;
+            state.position = Number(data.position) || 0;
+            state.duration = Number(data.duration) || 0;
             renderNowPlaying();
+            updateLyricHighlight(state.position);
           } catch (error) {
             if (!silent) toast(error.message || '获取播放状态失败', 'error');
           } finally {
@@ -1295,6 +1649,162 @@
             }, 350);
           } catch (error) {
             toast(error.message || '操作失败', 'error');
+          }
+        }
+
+        // ==================== 歌词 ====================
+        function parseLrcText(text) {
+          var result = [];
+          if (!text || typeof text !== 'string') return result;
+          var lines = text.split(/\r?\n/);
+          var tagRe = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+          for (var i = 0; i < lines.length; i += 1) {
+            var raw = lines[i].trim();
+            if (!raw) continue;
+            var times = [];
+            var match;
+            tagRe.lastIndex = 0;
+            while ((match = tagRe.exec(raw))) {
+              var minutes = Number(match[1]);
+              var seconds = Number(match[2]);
+              var fraction = match[3] || '0';
+              var millis =
+                fraction.length === 1
+                  ? Number(fraction) * 100
+                  : fraction.length === 2
+                    ? Number(fraction) * 10
+                    : Number(fraction);
+              times.push(minutes * 60 + seconds + millis / 1000);
+            }
+            if (!times.length) continue;
+            tagRe.lastIndex = 0;
+            var content = raw.replace(tagRe, '').trim();
+            if (!content) continue;
+            for (var t = 0; t < times.length; t += 1) {
+              result.push({ time: times[t], text: content, trans: '' });
+            }
+          }
+          result.sort(function (a, b) {
+            return a.time - b.time;
+          });
+          return result;
+        }
+
+        function mergeTranslation(lines, transText) {
+          var trans = parseLrcText(transText);
+          if (!trans.length) return lines;
+          var ti = 0;
+          for (var i = 0; i < lines.length; i += 1) {
+            while (
+              ti < trans.length - 1 &&
+              Math.abs(trans[ti + 1].time - lines[i].time) <= Math.abs(trans[ti].time - lines[i].time)
+            ) {
+              ti += 1;
+            }
+            if (Math.abs(trans[ti].time - lines[i].time) <= 0.35) {
+              lines[i].trans = trans[ti].text;
+            }
+          }
+          return lines;
+        }
+
+        function renderLyric(lines) {
+          state.lyric.lines = lines || [];
+          state.lyric.activeIndex = -1;
+          el.lyricList.innerHTML = '';
+          if (!state.lyric.lines.length) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = '暂无歌词';
+            el.lyricList.appendChild(empty);
+            el.lyricState.textContent = '暂无歌词';
+            return;
+          }
+          state.lyric.lines.forEach(function (line, index) {
+            var node = document.createElement('div');
+            node.className = 'lyric-line';
+            node.dataset.index = String(index);
+            var text = document.createElement('span');
+            text.className = 'lyric-text';
+            text.textContent = line.text;
+            node.appendChild(text);
+            if (line.trans) {
+              var trans = document.createElement('span');
+              trans.className = 'lyric-trans';
+              trans.textContent = line.trans;
+              node.appendChild(trans);
+            }
+            el.lyricList.appendChild(node);
+          });
+          el.lyricState.textContent = 'LRC · ' + state.lyric.lines.length + ' 行';
+        }
+
+        function findLyricIndex(position) {
+          var lines = state.lyric.lines;
+          if (!lines.length) return -1;
+          var low = 0;
+          var high = lines.length - 1;
+          var answer = -1;
+          while (low <= high) {
+            var mid = (low + high) >> 1;
+            if (lines[mid].time <= position + 0.15) {
+              answer = mid;
+              low = mid + 1;
+            } else {
+              high = mid - 1;
+            }
+          }
+          return answer;
+        }
+
+        function updateLyricHighlight(position) {
+          if (!state.lyric.lines.length) return;
+          var index = findLyricIndex(position);
+          if (index === state.lyric.activeIndex) return;
+          var previous = el.lyricList.querySelector('.lyric-line.active');
+          if (previous) previous.classList.remove('active');
+          state.lyric.activeIndex = index;
+          if (index < 0) return;
+          var node = el.lyricList.children[index];
+          if (!node) return;
+          node.classList.add('active');
+          var target = node.offsetTop - el.lyricList.clientHeight / 2 + node.offsetHeight / 2;
+          el.lyricList.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+        }
+
+        async function loadLyric(songId) {
+          var requestId = state.lyric.requestId + 1;
+          state.lyric.requestId = requestId;
+          state.lyric.songId = songId || null;
+          state.lyric.lines = [];
+          state.lyric.activeIndex = -1;
+          el.lyricList.innerHTML = '';
+          el.lyricState.textContent = songId ? '加载中' : '暂无歌词';
+
+          if (!songId) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = '暂无歌词';
+            el.lyricList.appendChild(empty);
+            return;
+          }
+
+          var loading = document.createElement('div');
+          loading.className = 'empty';
+          loading.textContent = '歌词加载中…';
+          el.lyricList.appendChild(loading);
+
+          try {
+            var data = await api('/api/lyric?id=' + encodeURIComponent(songId));
+            if (requestId !== state.lyric.requestId) return;
+            var lrcText = (data && data.lrc && data.lrc.lyric) || (data && data.lyric) || '';
+            var transText = (data && data.tlyric && data.tlyric.lyric) || '';
+            var lines = mergeTranslation(parseLrcText(lrcText), transText);
+            renderLyric(lines);
+            updateLyricHighlight(state.position || 0);
+          } catch (error) {
+            if (requestId !== state.lyric.requestId) return;
+            renderLyric([]);
           }
         }
 
@@ -1360,101 +1870,169 @@
         }
 
         // ==================== 歌曲行渲染 ====================
+        function buildSongRow(song, options) {
+          options = options || {};
+          var row = document.createElement('div');
+          row.className = 'song-row';
+
+          var thumb = document.createElement('img');
+          thumb.className = 'song-thumb';
+          thumb.loading = 'lazy';
+          thumb.alt = '';
+          setImage(thumb, song.picUrl);
+
+          var meta = document.createElement('div');
+          meta.className = 'song-meta';
+          var name = document.createElement('div');
+          name.className = 'song-name';
+          name.textContent = song.name || '未知歌曲';
+          var sub = document.createElement('div');
+          sub.className = 'song-sub';
+          sub.textContent = [song.artist, song.album].filter(Boolean).join(' · ') || '未知歌手';
+          meta.appendChild(name);
+          meta.appendChild(sub);
+
+          var actions = document.createElement('div');
+          actions.className = 'song-actions';
+
+          var addBtn = document.createElement('button');
+          addBtn.type = 'button';
+          addBtn.className = 'btn-mini primary';
+          addBtn.textContent = '点歌';
+          addBtn.addEventListener('click', function () {
+            requestSongs([song], { button: addBtn });
+          });
+          actions.appendChild(addBtn);
+
+          if (options.playNow !== false) {
+            var playBtn = document.createElement('button');
+            playBtn.type = 'button';
+            playBtn.className = 'btn-mini ghost';
+            playBtn.textContent = '▶';
+            playBtn.title = '发送到本机播放（插到下一首，暂停时自动开始）';
+            playBtn.setAttribute('aria-label', '发送到本机播放');
+            playBtn.addEventListener('click', function () {
+              requestSongs([song], { button: playBtn, playNow: true });
+            });
+            actions.appendChild(playBtn);
+          }
+
+          row.appendChild(thumb);
+          row.appendChild(meta);
+          row.appendChild(actions);
+          return row;
+        }
+
         function renderSongRows(container, songs, options) {
           options = options || {};
-          container.innerHTML = '';
+          if (!options.append) {
+            container.innerHTML = '';
+          }
           if (!songs || !songs.length) {
+            if (options.append) return;
             var empty = document.createElement('div');
             empty.className = 'empty';
             empty.textContent = options.emptyText || '没有结果';
             container.appendChild(empty);
             return;
           }
-
           songs.forEach(function (song) {
-            var row = document.createElement('div');
-            row.className = 'song-row';
-
-            var thumb = document.createElement('img');
-            thumb.className = 'song-thumb';
-            thumb.loading = 'lazy';
-            thumb.alt = '';
-            setImage(thumb, song.picUrl);
-
-            var meta = document.createElement('div');
-            meta.className = 'song-meta';
-            var name = document.createElement('div');
-            name.className = 'song-name';
-            name.textContent = song.name || '未知歌曲';
-            var sub = document.createElement('div');
-            sub.className = 'song-sub';
-            sub.textContent =
-              [song.artist, song.album].filter(Boolean).join(' · ') || '未知歌手';
-            meta.appendChild(name);
-            meta.appendChild(sub);
-
-            var actions = document.createElement('div');
-            actions.className = 'song-actions';
-
-            var addBtn = document.createElement('button');
-            addBtn.type = 'button';
-            addBtn.className = 'btn-mini primary';
-            addBtn.textContent = '点歌';
-            addBtn.addEventListener('click', function () {
-              requestSongs([song], { button: addBtn });
-            });
-            actions.appendChild(addBtn);
-
-            if (options.playNow !== false) {
-              var playBtn = document.createElement('button');
-              playBtn.type = 'button';
-              playBtn.className = 'btn-mini ghost';
-              playBtn.textContent = '▶';
-              playBtn.title = '发送到本机播放（插到下一首，暂停时自动开始）';
-              playBtn.setAttribute('aria-label', '发送到本机播放');
-              playBtn.addEventListener('click', function () {
-                requestSongs([song], { button: playBtn, playNow: true });
-              });
-              actions.appendChild(playBtn);
-            }
-
-            row.appendChild(thumb);
-            row.appendChild(meta);
-            row.appendChild(actions);
-            container.appendChild(row);
+            container.appendChild(buildSongRow(song, options));
           });
         }
 
-        // ==================== 搜索 ====================
-        async function doSearch() {
+        // ==================== 搜索（分页） ====================
+        function updateSearchFooter() {
+          var search = state.search;
+          var hasQuery = !!search.keywords;
+          el.searchFooter.hidden = !hasQuery;
+          if (!hasQuery) return;
+          el.searchCount.textContent = '已加载 ' + search.songs.length + ' 首';
+          el.searchMoreBtn.hidden = !search.hasMore;
+          el.searchMoreBtn.disabled = search.loading;
+          el.searchMoreBtn.textContent = search.loading ? '加载中…' : '加载更多';
+        }
+
+        async function fetchSearchPage(page) {
+          var search = state.search;
+          if (search.loading) return;
+          search.loading = true;
+          el.searchBtn.disabled = true;
+          el.searchBtn.textContent = '搜索中';
+          updateSearchFooter();
+
+          try {
+            var data = await api(
+              '/api/search?keywords=' +
+                encodeURIComponent(search.keywords) +
+                '&page=' +
+                page +
+                '&limit=' +
+                search.limit
+            );
+            if (data.code && data.code !== 200) {
+              throw new Error(data.message || '搜索失败');
+            }
+            var songs = data.songs || [];
+            search.page = page;
+            search.hasMore =
+              data.hasMore === true ||
+              (data.hasMore === undefined && songs.length >= search.limit);
+
+            if (page === 1) {
+              search.songs = songs;
+              renderSongRows(el.searchResults, songs, {
+                emptyText: '没有找到歌曲，换个关键词试试'
+              });
+            } else {
+              search.songs = search.songs.concat(songs);
+              renderSongRows(el.searchResults, songs, { append: true });
+            }
+            updateSearchFooter();
+          } catch (error) {
+            if (page === 1) {
+              search.songs = [];
+              search.hasMore = false;
+              el.searchResults.innerHTML = '';
+              var node = document.createElement('div');
+              node.className = 'empty error';
+              node.textContent = error.message || '搜索失败，请确认桌面端已启动';
+              el.searchResults.appendChild(node);
+            }
+            toast(error.message || '搜索失败', 'error');
+            updateSearchFooter();
+          } finally {
+            search.loading = false;
+            el.searchBtn.disabled = false;
+            el.searchBtn.textContent = '搜索';
+            updateSearchFooter();
+          }
+        }
+
+        function doSearch(reset) {
           var keywords = (el.searchInput.value || '').trim();
           if (!keywords) {
             el.searchInput.focus();
             return;
           }
+          var search = state.search;
+          if (search.loading) return;
 
-          el.searchBtn.disabled = true;
-          el.searchBtn.textContent = '搜索中';
-          el.searchResults.innerHTML = '<div class="empty">搜索中…</div>';
-          try {
-            var data = await api('/api/search?keywords=' + encodeURIComponent(keywords));
-            if (data.code && data.code !== 200) {
-              throw new Error(data.message || '搜索失败');
-            }
-            renderSongRows(el.searchResults, data.songs || [], {
-              emptyText: '没有找到歌曲，换个关键词试试'
-            });
-          } catch (error) {
-            el.searchResults.innerHTML = '';
-            var node = document.createElement('div');
-            node.className = 'empty error';
-            node.textContent = error.message || '搜索失败，请确认桌面端已启动';
-            el.searchResults.appendChild(node);
-            toast(error.message || '搜索失败', 'error');
-          } finally {
-            el.searchBtn.disabled = false;
-            el.searchBtn.textContent = '搜索';
+          var isReset = reset !== false || keywords !== search.keywords;
+          if (isReset) {
+            search.keywords = keywords;
+            search.page = 0;
+            search.songs = [];
+            search.hasMore = true;
+            el.searchResults.innerHTML = '<div class="empty">搜索中…</div>';
+            el.searchFooter.hidden = false;
+            el.searchCount.textContent = '已加载 0 首';
+            el.searchMoreBtn.hidden = true;
+          } else if (!search.hasMore) {
+            return;
           }
+
+          void fetchSearchPage(isReset ? 1 : search.page + 1);
         }
 
         // ==================== 推荐 ====================
@@ -1612,6 +2190,285 @@
           }
         }
 
+        // ==================== 我的歌单 / 收藏 ====================
+        function playlistCover(item) {
+          return item.cover || item.coverImgUrl || item.picUrl || item.logo || '';
+        }
+
+        function playlistCount(item) {
+          var candidates = [
+            item.songCount,
+            item.trackCount,
+            item.count,
+            item.songs && item.songs.length
+          ];
+          for (var i = 0; i < candidates.length; i += 1) {
+            var value = Number(candidates[i]);
+            if (Number.isFinite(value) && value >= 0) return value;
+          }
+          return 0;
+        }
+
+        function setLibraryError(message) {
+          state.library.error = message || '加载失败';
+          renderLibrary();
+        }
+
+        function renderLibraryEmpty(text) {
+          var node = document.createElement('div');
+          node.className = 'empty';
+          node.textContent = text;
+          el.libraryBody.appendChild(node);
+        }
+
+        function renderLibrary() {
+          var lib = state.library;
+          el.libraryTabPlaylists.classList.toggle('active', lib.tab === 'playlists');
+          el.libraryTabFavorites.classList.toggle('active', lib.tab === 'favorites');
+          el.libraryBody.innerHTML = '';
+
+          if (lib.error) {
+            var error = document.createElement('div');
+            error.className = 'empty error';
+            error.textContent = lib.error;
+            el.libraryBody.appendChild(error);
+            return;
+          }
+
+          if (lib.tab === 'favorites') {
+            if (!lib.favorites) {
+              renderLibraryEmpty('加载中…');
+            } else if (!lib.favorites.length) {
+              renderLibraryEmpty('还没有收藏歌曲');
+            } else {
+              renderSongRows(el.libraryBody, lib.favorites, { emptyText: '还没有收藏歌曲' });
+            }
+            return;
+          }
+
+          if (lib.detail) {
+            var head = document.createElement('div');
+            head.className = 'lib-detail-head';
+
+            var back = document.createElement('button');
+            back.type = 'button';
+            back.className = 'lib-back';
+            back.textContent = '‹ 歌单';
+            back.addEventListener('click', function () {
+              lib.detail = null;
+              renderLibrary();
+            });
+
+            var title = document.createElement('div');
+            title.className = 'lib-detail-title';
+            title.textContent = lib.detail.name || '歌单';
+
+            var count = document.createElement('span');
+            count.className = 'lib-count';
+            count.textContent = lib.detail.songs.length + ' 首';
+
+            var requestAll = document.createElement('button');
+            requestAll.type = 'button';
+            requestAll.className = 'btn-mini primary';
+            requestAll.textContent = '整单点歌';
+            requestAll.disabled = !lib.detail.songs.length;
+            requestAll.addEventListener('click', function () {
+              requestSongs(lib.detail.songs, { button: requestAll });
+            });
+
+            head.appendChild(back);
+            head.appendChild(title);
+            head.appendChild(count);
+            head.appendChild(requestAll);
+            el.libraryBody.appendChild(head);
+
+            if (!lib.detail.songs.length) {
+              renderLibraryEmpty('歌单里还没有歌曲');
+            } else {
+              renderSongRows(el.libraryBody, lib.detail.songs, {
+                append: true,
+                emptyText: '歌单里还没有歌曲',
+                playNow: true
+              });
+            }
+            return;
+          }
+
+          if (!lib.playlists) {
+            renderLibraryEmpty('加载中…');
+            return;
+          }
+          if (!lib.playlists.length) {
+            renderLibraryEmpty('还没有成员歌单');
+            return;
+          }
+
+          lib.playlists.forEach(function (item) {
+            var row = document.createElement('div');
+            row.className = 'lib-row';
+
+            var cover = document.createElement('img');
+            cover.className = 'lib-cover';
+            cover.loading = 'lazy';
+            cover.alt = '';
+            setImage(cover, playlistCover(item));
+
+            var main = document.createElement('div');
+            main.className = 'lib-main';
+            var name = document.createElement('div');
+            name.className = 'lib-name';
+            name.textContent = item.name || item.title || '未命名歌单';
+            main.appendChild(name);
+
+            var desc = item.description || (item.creator && item.creator.nickname) || '';
+            if (desc) {
+              var sub = document.createElement('div');
+              sub.className = 'lib-sub';
+              sub.textContent = desc;
+              main.appendChild(sub);
+            }
+
+            var count = document.createElement('span');
+            count.className = 'lib-count';
+            count.textContent = playlistCount(item) + ' 首';
+
+            var chevron = document.createElement('span');
+            chevron.className = 'lib-chevron';
+            chevron.textContent = '›';
+
+            row.appendChild(cover);
+            row.appendChild(main);
+            row.appendChild(count);
+            row.appendChild(chevron);
+            row.addEventListener('click', function () {
+              openLibraryPlaylist(item);
+            });
+            el.libraryBody.appendChild(row);
+          });
+        }
+
+        function normalizeLibrarySongs(rawSongs) {
+          return (Array.isArray(rawSongs) ? rawSongs : [])
+            .map(normalizeSong)
+            .filter(function (song) {
+              return song && song.id && song.name;
+            });
+        }
+
+        async function loadLibraryPlaylists(force) {
+          var lib = state.library;
+          if (lib.playlists && !force) {
+            renderLibrary();
+            return;
+          }
+          lib.error = '';
+          lib.detail = null;
+          renderLibrary();
+
+          try {
+            var data = await api('/api/library/playlists');
+            if (data.code === 401) {
+              setLibraryError('请先在桌面端登录中转账号');
+              return;
+            }
+            if (data.code && data.code !== 200) {
+              throw new Error(data.message || '加载歌单失败');
+            }
+            lib.playlists = Array.isArray(data.data)
+              ? data.data
+              : (data.data && data.data.list) || [];
+            renderLibrary();
+          } catch (error) {
+            setLibraryError(error.message || '加载歌单失败');
+          }
+        }
+
+        async function openLibraryPlaylist(item) {
+          var lib = state.library;
+          var detailRequest = (lib.detailRequest || 0) + 1;
+          lib.detailRequest = detailRequest;
+          lib.error = '';
+          lib.detail = null;
+          renderLibrary();
+
+          try {
+            var id = item.id !== undefined && item.id !== null ? item.id : item.playlistId;
+            var data = await api('/api/library/playlists/' + encodeURIComponent(id));
+            if (detailRequest !== lib.detailRequest) return;
+            if (data.code === 401) {
+              setLibraryError('请先在桌面端登录中转账号');
+              return;
+            }
+            if (data.code && data.code !== 200) {
+              throw new Error(data.message || '加载歌单失败');
+            }
+            var detail = data.data || {};
+            lib.detail = {
+              id: id,
+              name: detail.name || item.name || '歌单',
+              songs: normalizeLibrarySongs(detail.songs || detail.tracks || [])
+            };
+            renderLibrary();
+          } catch (error) {
+            if (detailRequest !== lib.detailRequest) return;
+            setLibraryError(error.message || '加载歌单失败');
+          }
+        }
+
+        async function loadLibraryFavorites(force) {
+          var lib = state.library;
+          if (lib.favorites && !force) {
+            renderLibrary();
+            return;
+          }
+          lib.error = '';
+          renderLibrary();
+
+          try {
+            var data = await api('/api/library/favorites');
+            if (data.code === 401) {
+              setLibraryError('请先在桌面端登录中转账号');
+              return;
+            }
+            if (data.code && data.code !== 200) {
+              throw new Error(data.message || '加载收藏失败');
+            }
+            lib.favorites = normalizeLibrarySongs(data.data);
+            renderLibrary();
+          } catch (error) {
+            setLibraryError(error.message || '加载收藏失败');
+          }
+        }
+
+        function switchLibraryTab(tab) {
+          var lib = state.library;
+          if (lib.tab === tab) return;
+          lib.tab = tab;
+          lib.error = '';
+          lib.detail = null;
+          lib.detailRequest = (lib.detailRequest || 0) + 1;
+          renderLibrary();
+          if (tab === 'playlists') {
+            void loadLibraryPlaylists(false);
+          } else {
+            void loadLibraryFavorites(false);
+          }
+        }
+
+        function refreshLibrary() {
+          var lib = state.library;
+          lib.error = '';
+          lib.detailRequest = (lib.detailRequest || 0) + 1;
+          if (lib.tab === 'playlists') {
+            lib.detail = null;
+            lib.playlists = null;
+            void loadLibraryPlaylists(true);
+          } else {
+            lib.favorites = null;
+            void loadLibraryFavorites(true);
+          }
+        }
+
         // ==================== 队列 ====================
         var queueBusy = false;
         var lastQueueSignature = '';
@@ -1627,6 +2484,12 @@
             }
             if (typeof data.isPlaying === 'boolean') {
               state.isPlaying = data.isPlaying;
+            }
+            if (typeof data.position === 'number') {
+              state.position = data.position;
+            }
+            if (typeof data.duration === 'number') {
+              state.duration = data.duration;
             }
             renderQueue(force);
           } catch (error) {
@@ -1863,12 +2726,17 @@
             sendCommand('volume-down');
           });
 
-          el.searchBtn.addEventListener('click', doSearch);
+          el.searchBtn.addEventListener('click', function () {
+            doSearch(true);
+          });
           el.searchInput.addEventListener('keydown', function (event) {
             if (event.key === 'Enter') {
               event.preventDefault();
-              doSearch();
+              doSearch(true);
             }
+          });
+          el.searchMoreBtn.addEventListener('click', function () {
+            doSearch(false);
           });
 
           el.recommendRefresh.addEventListener('click', loadRecommend);
@@ -1880,11 +2748,20 @@
             }
           });
 
+          el.libraryTabPlaylists.addEventListener('click', function () {
+            switchLibraryTab('playlists');
+          });
+          el.libraryTabFavorites.addEventListener('click', function () {
+            switchLibraryTab('favorites');
+          });
+          el.libraryRefresh.addEventListener('click', refreshLibrary);
+
           el.refreshBtn.addEventListener('click', function () {
             void loadInfo();
             void loadStatus();
             void loadQueue(true);
             void loadRecommend();
+            refreshLibrary();
           });
 
           el.queueList.addEventListener('pointerdown', onQueuePointerDown);
@@ -1915,10 +2792,12 @@
           void loadStatus();
           void loadQueue(true);
           void loadRecommend();
+          void loadLibraryPlaylists(false);
 
+          // 歌词高亮依赖播放进度，1 秒轮询一次
           setInterval(function () {
             if (!document.hidden) void loadStatus(true);
-          }, 2000);
+          }, 1000);
 
           setInterval(function () {
             if (!document.hidden) void loadQueue(false);
