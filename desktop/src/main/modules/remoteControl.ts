@@ -160,6 +160,13 @@ function startServer(config: RemoteControlConfig) {
       console.log(`远程控制服务已启动，监听端口: ${config.port}`);
       if (config.discovery !== false) startDiscovery(config.port);
     });
+    server.on('error', (error: NodeJS.ErrnoException) => {
+      console.error(`远程控制服务启动失败（端口 ${config.port}）:`, error.message);
+      server = null;
+      if (error.code === 'EADDRINUSE') {
+        console.error('端口被占用，请在设置中更换远程控制端口，或关闭占用该端口的程序');
+      }
+    });
   } catch (error) {
     console.error('启动远程控制服务失败:', error);
   }
