@@ -48,7 +48,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.muyun.yunyin.android.BuildConfig
 import com.muyun.yunyin.android.api.AuthState
+import com.muyun.yunyin.android.data.UpdateInfo
+import com.muyun.yunyin.android.data.UpdateRepository
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.ui.components.MiniPlayer
 import com.muyun.yunyin.android.ui.components.SongActionSheetHost
@@ -59,6 +62,7 @@ import com.muyun.yunyin.android.ui.detail.PlaylistsSquareScreen
 import com.muyun.yunyin.android.ui.detail.TopDetailScreen
 import com.muyun.yunyin.android.ui.detail.ToplistSquareScreen
 import com.muyun.yunyin.android.ui.home.HomeScreen
+import com.muyun.yunyin.android.ui.lan.LanQueueScreen
 import com.muyun.yunyin.android.ui.lan.LanScreen
 import com.muyun.yunyin.android.ui.login.LoginScreen
 import com.muyun.yunyin.android.ui.lyric.LyricScreen
@@ -68,6 +72,7 @@ import com.muyun.yunyin.android.ui.player.NowPlayingScreen
 import com.muyun.yunyin.android.ui.profile.LibraryListScreen
 import com.muyun.yunyin.android.ui.profile.ProfileScreen
 import com.muyun.yunyin.android.ui.queue.QueueSheet
+import com.muyun.yunyin.android.ui.update.UpdateAvailableDialog
 import com.muyun.yunyin.android.ui.search.SearchScreen
 import com.muyun.yunyin.android.ui.settings.SettingsScreen
 import com.muyun.yunyin.android.ui.theme.YunYinTheme
@@ -80,6 +85,7 @@ private object Routes {
     const val PROFILE = "profile"
     const val SETTINGS = "settings"
     const val LAN = "lan"
+    const val LAN_QUEUE = "lan/queue"
     const val FAVORITES = "favorites"
     const val HISTORY = "history"
     const val PLAYER = "player"
@@ -202,6 +208,15 @@ private fun MainShell() {
     val currentRoute = backStackEntry?.destination?.route
     val showBars = currentRoute in tabs.map { it.route }
     var queueVisible by remember { mutableStateOf(false) }
+    var startupUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+
+    // 启动时静默检查更新（设置里可关闭），只有发现新版才弹窗
+    LaunchedEffect(Unit) {
+        if (ServiceLocator.settings.current.autoCheckUpdate) {
+            UpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME)
+                .onSuccess { if (it.hasUpdate) startupUpdate = it }
+        }
+    }
 
     fun openPlayer() {
         if (currentRoute != Routes.PLAYER) {
@@ -372,8 +387,13 @@ private fun MainShell() {
                 composable(Routes.LAN) {
                     LanScreen(
                         onBack = { navController.popBackStack() },
-                        lanRepository = ServiceLocator.lan
+                        lanRepository = ServiceLocator.lan,
+                        onOpenQueue = { navController.navigate(Routes.LAN_QUEUE) }
                     )
+                }
+
+                composable(Routes.LAN_QUEUE) {
+                    LanQueueScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable(Routes.FAVORITES) {
@@ -419,6 +439,10 @@ private fun MainShell() {
 
     if (queueVisible) {
         QueueSheet(onDismiss = { queueVisible = false })
+    }
+
+    startupUpdate?.let { info ->
+        UpdateAvailableDialog(info = info, onDismiss = { startupUpdate = null })
     }
 
     // 全局歌曲操作菜单（长按任意歌曲 / 点「更多」）

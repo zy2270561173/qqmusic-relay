@@ -32,15 +32,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +55,8 @@ import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.model.Album
 import com.muyun.yunyin.android.model.Artist
 import com.muyun.yunyin.android.model.Mv
+import com.muyun.yunyin.android.remote.LanSong
+import com.muyun.yunyin.android.remote.LanState
 import com.muyun.yunyin.android.model.Playlist
 import com.muyun.yunyin.android.model.SearchType
 import com.muyun.yunyin.android.model.Song
@@ -66,7 +71,9 @@ import com.muyun.yunyin.android.ui.components.MvRow
 import com.muyun.yunyin.android.ui.components.PlaylistCard
 import com.muyun.yunyin.android.ui.components.SongRow
 import com.muyun.yunyin.android.ui.components.rememberLoad
+import android.widget.Toast
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+import kotlinx.coroutines.launch
 
 private data class SearchBundle(
     val songs: List<Song> = emptyList(),
@@ -98,6 +105,7 @@ fun SearchScreen(
 
     val settings by ServiceLocator.settings.state.collectAsState()
     val history by ServiceLocator.musicStore.searchHistory.collectAsState()
+    val lanState by ServiceLocator.lan.state.collectAsState()
 
     fun submit(keyword: String) {
         val trimmed = keyword.trim()
@@ -136,7 +144,8 @@ fun SearchScreen(
             SearchIdle(
                 history = history,
                 onPick = { submit(it) },
-                onClearHistory = { ServiceLocator.musicStore.clearSearchHistory() }
+                onClearHistory = { ServiceLocator.musicStore.clearSearchHistory() },
+                lanConnected = lanState is LanState.Connected
             )
         } else {
             val state = rememberLoad(submitted + "|" + type.name + "|" + refreshKey) {
@@ -282,7 +291,8 @@ private fun TokenHint(onOpenSettings: () -> Unit) {
 private fun SearchIdle(
     history: List<String>,
     onPick: (String) -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    lanConnected: Boolean
 ) {
     val hot = rememberLoad("hotkey") { ServiceLocator.repository.hotKeys() }
 
@@ -353,6 +363,122 @@ private fun SearchIdle(
                 }
             }
         }
+
+        item {
+            Spacer(Modifier.height(18.dp))
+            if (lanConnected) {
+                LanRecommendSection()
+            } else {
+                Text(
+                    text = "连接设备后可查看「设备推荐」并直接点歌",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalYunExtra.current.textFaint
+                )
+            }
+        }
+    }
+}
+
+/** 搜索空态里的「设备推荐」：来自当前连接设备的 /api/recommend。 */
+@Composable
+private fun LanRecommendSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableStateOf(0) }
+    val state = rememberLoad(refresh) { ServiceLocator.lan.recommend(20) }
+
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "设备推荐",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "来自当前连接的设备",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalYunExtra.current.textFaint,
+                modifier = Modifier.clickable { refresh++ }
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        when (val current = state) {
+            is LoadState.Loading -> Text(
+                text = "加载中…",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalYunExtra.current.textFaint
+            )
+
+            is LoadState.Failure -> Text(
+                text = current.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+
+            is LoadState.Success -> {
+                if (current.data.isEmpty()) {
+                    Text(
+                        text = "设备没有返回推荐歌曲",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalYunExtra.current.textFaint
+                    )
+                } else {
+                    current.data.take(8).forEach { song ->
+                        LanRecommendRow(
+                            song = song,
+                            onRequest = {
+                                scope.launch {
+                                    val result = ServiceLocator.lan.requestLanSongs(listOf(song))
+                                    Toast.makeText(
+                                        context,
+                                        result.fold(
+                                            onSuccess = { "已点给设备：${song.name}" },
+                                            onFailure = { it.message ?: "点歌失败" }
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanRecommendRow(song: LanSong, onRequest: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        com.muyun.yunyin.android.ui.components.CoverImage(
+            url = song.picUrl,
+            modifier = Modifier.size(44.dp),
+            corner = 10.dp
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = song.artist.ifBlank { "未知歌手" },
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalYunExtra.current.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        TextButton(onClick = onRequest) { Text("点歌") }
     }
 }
 

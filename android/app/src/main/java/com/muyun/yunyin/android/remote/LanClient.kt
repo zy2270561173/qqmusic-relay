@@ -31,7 +31,8 @@ class LanClient {
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
+        // 设备端 keep-alive 只有 5 秒，复用到已关闭的连接时需要重试
+        .retryOnConnectionFailure(true)
         .build()
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
@@ -51,7 +52,8 @@ class LanClient {
                 port = data.int("port") ?: host.port,
                 discoveryPort = data.int("discoveryPort") ?: LanProtocol.DISCOVERY_PORT,
                 priority = data.str("priority") ?: "next",
-                musicSource = data.str("musicSource") ?: ""
+                musicSource = data.str("musicSource") ?: "",
+                type = data.str("type") ?: ""
             )
         }
 
@@ -104,13 +106,77 @@ class LanClient {
     suspend fun request(
         host: LanHost,
         songs: List<LanSong>,
-        priority: String = "next"
+        priority: String = "next",
+        requester: String = ""
     ): Result<Int> {
-        return post("${base(host)}/api/request", buildRequestPayload(songs, priority)).mapCatching { body ->
+        val payload = buildRequestPayload(
+            songs = songs,
+            priority = priority,
+            requester = requester
+        )
+        return post("${base(host)}/api/request", payload).mapCatching { body ->
             val root = QqJson.obj(body) ?: return@mapCatching songs.size
             val success = root.str("success")
             if (success == "false") error(root.str("message", "error") ?: "电脑端拒绝了点歌请求")
             root.int("count") ?: songs.size
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // /api/queue
+    // ------------------------------------------------------------------
+
+    suspend fun queue(host: LanHost): Result<LanQueue> = get("${base(host)}/api/queue")
+        .mapCatching { body ->
+            val root = QqJson.obj(body) ?: return@mapCatching LanQueue()
+            val data = (root["data"] as? JsonObject) ?: root
+            val array = (data["queue"] as? JsonArray) ?: JsonArray(emptyList())
+            LanQueue(
+                currentSong = (data["currentSong"] as? JsonObject)?.let { parseQueueItem(it) },
+                isPlaying = data.str("isPlaying")?.toBoolean() ?: false,
+                priority = data.str("priority") ?: "next",
+                items = array.mapNotNull { element ->
+                    (element as? JsonObject)?.let { parseQueueItem(it) }
+                }
+            )
+        }
+
+    private fun parseQueueItem(obj: JsonObject): LanQueueItem? {
+        val name = obj.str("name", "title", "songname") ?: return null
+        return LanQueueItem(
+            id = obj.str("id", "mid", "songmid") ?: name,
+            name = name,
+            artist = obj.str("artist", "singer", "singerName", "artists") ?: "",
+            picUrl = obj.str("picUrl", "pic", "cover") ?: "",
+            requester = obj.str("requester", "nickname", "user") ?: "",
+            current = obj.str("current")?.toBoolean() ?: (obj.int("current") == 1)
+        )
+    }
+
+    /** 调整队列顺序（序号从 0 开始）。 */
+    suspend fun reorder(host: LanHost, from: Int, to: Int): Result<Unit> {
+        return post("${base(host)}/api/queue/reorder", buildReorderPayload(from, to)).mapCatching { body ->
+            val root = QqJson.obj(body)
+            if (root?.str("success") == "false") {
+                error(root.str("message", "error") ?: "设备端拒绝排序")
+            }
+            Unit
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // /api/recommend（设备推荐新歌）
+    // ------------------------------------------------------------------
+
+    suspend fun recommend(host: LanHost, limit: Int = 20): Result<List<LanSong>> {
+        return get("${base(host)}/api/recommend?limit=$limit").mapCatching { body ->
+            val root = QqJson.obj(body) ?: return@mapCatching emptyList()
+            val data = root["data"]
+            val array = (root["songs"] as? JsonArray)
+                ?: (data as? JsonArray)
+                ?: ((data as? JsonObject)?.get("songs") as? JsonArray)
+                ?: JsonArray(emptyList())
+            array.mapNotNull { element -> (element as? JsonObject)?.let { parseSong(it) } }
         }
     }
 
@@ -179,9 +245,14 @@ fun com.muyun.yunyin.android.model.Song.toLanSong(): LanSong = LanSong(
 )
 
 /** 组装 `/api/request` 的请求体（单独抽出便于单元测试）。 */
-fun buildRequestPayload(songs: List<LanSong>, priority: String = "next"): String = buildJsonObject {
+fun buildRequestPayload(
+    songs: List<LanSong>,
+    priority: String = "next",
+    requester: String = ""
+): String = buildJsonObject {
     put("songs", buildJsonArray { songs.forEach { add(it.toRequestJson()) } })
     put("priority", priority)
+    if (requester.isNotBlank()) put("requester", requester)
     // 兼容只认 song 字段的老版本桌面端
     if (songs.size == 1) put("song", songs.first().toRequestJson())
 }.toString()
@@ -196,4 +267,11 @@ fun LanSong.toRequestJson(): JsonObject = buildJsonObject {
     put("picUrl", picUrl)
     put("duration", durationSec)
     put("source", "qq")
+    if (requester.isNotBlank()) put("requester", requester)
 }
+
+/** `/api/queue/reorder` 的请求体（序号从 0 开始）。 */
+fun buildReorderPayload(from: Int, to: Int): String = buildJsonObject {
+    put("from", from)
+    put("to", to)
+}.toString()

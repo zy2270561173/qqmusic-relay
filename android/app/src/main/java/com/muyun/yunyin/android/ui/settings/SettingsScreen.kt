@@ -49,12 +49,15 @@ import com.muyun.yunyin.android.api.AuthState
 import com.muyun.yunyin.android.remote.LanState
 import com.muyun.yunyin.android.data.AppSettings
 import com.muyun.yunyin.android.data.ServiceLocator
+import com.muyun.yunyin.android.data.UpdateInfo
+import com.muyun.yunyin.android.data.UpdateRepository
 import com.muyun.yunyin.android.model.AudioQuality
 import com.muyun.yunyin.android.model.PlayMode
 import com.muyun.yunyin.android.player.PlayerController
 import com.muyun.yunyin.android.ui.components.UserAvatar
 import com.muyun.yunyin.android.ui.components.VipBadge
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
+import com.muyun.yunyin.android.ui.update.UpdateAvailableDialog
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
 import kotlinx.coroutines.launch
 
@@ -74,6 +77,9 @@ fun SettingsScreen(
     var baseUrlInput by remember(settings.baseUrl) { mutableStateOf(settings.baseUrl) }
     var testResult by remember { mutableStateOf<TestResult?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
+    var updateAvailable by remember { mutableStateOf<UpdateInfo?>(null) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -371,6 +377,59 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsSection(
+                title = "应用更新",
+                subtitle = "当前版本 ${BuildConfig.VERSION_NAME}（GitHub Releases）"
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PrimaryTextButton(
+                        label = if (checkingUpdate) "检查中…" else "检查更新",
+                        enabled = !checkingUpdate,
+                        onClick = {
+                            checkingUpdate = true
+                            updateMessage = null
+                            scope.launch {
+                                val result = UpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME)
+                                checkingUpdate = false
+                                result.fold(
+                                    onSuccess = { info ->
+                                        if (info.hasUpdate) {
+                                            updateAvailable = info
+                                        } else {
+                                            updateMessage = "已是最新版本"
+                                        }
+                                    },
+                                    onFailure = { updateMessage = it.message ?: "检查失败" }
+                                )
+                            }
+                        }
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    if (checkingUpdate) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                updateMessage?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                SwitchRow(
+                    title = "启动时自动检查更新",
+                    subtitle = "静默请求 GitHub Releases，有新版时弹窗提示",
+                    checked = settings.autoCheckUpdate,
+                    onCheckedChange = { ServiceLocator.settings.setAutoCheckUpdate(it) }
+                )
+            }
+
             SettingsSection(title = "关于") {
                 InfoRow("应用", "沄音 YunYin (Android)")
                 InfoRow("版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
@@ -387,6 +446,10 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(28.dp))
         }
+    }
+
+    updateAvailable?.let { info ->
+        UpdateAvailableDialog(info = info, onDismiss = { updateAvailable = null })
     }
 }
 

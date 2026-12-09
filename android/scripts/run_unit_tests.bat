@@ -19,6 +19,9 @@ for /f "delims=" %%F in ('dir /b /s "%GC%\org.jetbrains.kotlinx\kotlinx-serializ
 for /f "delims=" %%F in ('dir /b /s "%GC%\org.jetbrains.kotlinx\kotlinx-serialization-core-jvm\1.7.3\*.jar" 2^>nul') do set CP=!CP!;%%F
 for /f "delims=" %%F in ('dir /b /s "%GC%\junit\junit\4.13.2\*.jar" 2^>nul') do set CP=!CP!;%%F
 for /f "delims=" %%F in ('dir /b /s "%GC%\org.hamcrest\hamcrest-core\1.3\*.jar" 2^>nul') do set CP=!CP!;%%F
+for /f "delims=" %%F in ('dir /b /s "%GC%\com.squareup.okhttp3\okhttp\4.12.0\*.jar" 2^>nul') do set CP=!CP!;%%F
+for /f "delims=" %%F in ('dir /b /s "%GC%\com.squareup.okio\okio-jvm\3.9.0\*.jar" 2^>nul') do set CP=!CP!;%%F
+for /f "delims=" %%F in ('dir /b /s "%GC%\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.10.2\*.jar" 2^>nul') do set CP=!CP!;%%F
 
 echo [2/2] Running QqJsonTest...
-java -cp "!CP!" org.junit.runner.JUnitCore com.muyun.yunyin.android.api.QqJsonTest com.muyun.yunyin.android.remote.LanProtocolTest com.muyun.yunyin.android.api.AuthTokenTest com.muyun.yunyin.android.api.MvTest
+java -cp "!CP!" org.junit.runner.JUnitCore com.muyun.yunyin.android.api.QqJsonTest com.muyun.yunyin.android.remote.LanProtocolTest com.muyun.yunyin.android.api.AuthTokenTest com.muyun.yunyin.android.api.MvTest com.muyun.yunyin.android.data.UpdateTest

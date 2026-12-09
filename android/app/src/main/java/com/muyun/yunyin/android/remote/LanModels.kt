@@ -44,8 +44,13 @@ data class LanInfo(
     val port: Int = LanProtocol.DEFAULT_PORT,
     val discoveryPort: Int = LanProtocol.DISCOVERY_PORT,
     val priority: String = "next",
-    val musicSource: String = ""
-)
+    val musicSource: String = "",
+    /** `tv` 表示电视端，其它/空为电脑端 */
+    val type: String = ""
+) {
+    val isTv: Boolean get() = type.equals("tv", ignoreCase = true)
+    val deviceLabel: String get() = if (isTv) "电视" else "电脑"
+}
 
 /** 桌面端点歌用的歌曲结构（与桌面 SearchResult 对齐）。 */
 data class LanSong(
@@ -55,11 +60,31 @@ data class LanSong(
     val album: String = "",
     val picUrl: String = "",
     val durationSec: Int = 0,
-    val mid: String = ""
+    val mid: String = "",
+    /** 点歌人（当前登录账号昵称/用户名） */
+    val requester: String = ""
 ) {
     val durationText: String
         get() = if (durationSec <= 0) "--:--" else "%02d:%02d".format(durationSec / 60, durationSec % 60)
 }
+
+/** 桌面/电视端点歌队列中的一项。 */
+data class LanQueueItem(
+    val id: String,
+    val name: String,
+    val artist: String = "",
+    val picUrl: String = "",
+    val requester: String = "",
+    val current: Boolean = false
+)
+
+/** `GET /api/queue` 的解析结果。 */
+data class LanQueue(
+    val currentSong: LanQueueItem? = null,
+    val isPlaying: Boolean = false,
+    val priority: String = "next",
+    val items: List<LanQueueItem> = emptyList()
+)
 
 sealed interface LanState {
     data object Disconnected : LanState

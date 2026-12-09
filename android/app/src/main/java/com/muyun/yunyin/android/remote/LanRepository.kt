@@ -2,6 +2,7 @@ package com.muyun.yunyin.android.remote
 
 import android.content.Context
 import com.muyun.yunyin.android.data.AppScope
+import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.model.Song
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -139,20 +140,73 @@ class LanRepository private constructor(private val context: Context) {
         return client.search(host, keywords, limit)
     }
 
-    suspend fun requestSongs(songs: List<Song>, priority: String = "next"): Result<Int> {
-        if (songs.isEmpty()) return Result.failure(IOException("没有可点的歌曲"))
-        val host = connectedHost
-            ?: return Result.failure(IOException("请先连接电脑"))
-        return client.request(host, songs.map { it.toLanSong() }, priority)
-            .onFailure { _lastError.value = it.message }
+    /** 当前登录账号的昵称（没有则用户名），作为点歌人。 */
+    fun requesterName(): String {
+        val settings = runCatching { ServiceLocator.settings.current }.getOrNull()
+            ?: return "手机用户"
+        return settings.nickname.ifBlank { settings.authUsername }.ifBlank { "手机用户" }
     }
 
-    suspend fun requestLanSongs(songs: List<LanSong>, priority: String = "next"): Result<Int> {
+    /**
+     * 把 App 内歌曲点给设备。歌曲数超过 [MAX_BATCH] 时自动分批发送
+     * （设备端单次最多 500 首），[onProgress] 回报已发送数量。
+     */
+    suspend fun requestSongs(
+        songs: List<Song>,
+        priority: String = "next",
+        onProgress: ((sent: Int, total: Int) -> Unit)? = null
+    ): Result<Int> {
+        if (songs.isEmpty()) return Result.failure(IOException("没有可点的歌曲"))
+        val requester = requesterName()
+        val lanSongs = songs.map { it.toLanSong().copy(requester = requester) }
+        return requestLanSongs(lanSongs, priority, onProgress)
+    }
+
+    suspend fun requestLanSongs(
+        songs: List<LanSong>,
+        priority: String = "next",
+        onProgress: ((sent: Int, total: Int) -> Unit)? = null
+    ): Result<Int> {
         if (songs.isEmpty()) return Result.failure(IOException("没有可点的歌曲"))
         val host = connectedHost
             ?: return Result.failure(IOException("请先连接电脑"))
-        return client.request(host, songs, priority)
-            .onFailure { _lastError.value = it.message }
+        val requester = requesterName()
+        val filled = songs.map { if (it.requester.isBlank()) it.copy(requester = requester) else it }
+
+        var sent = 0
+        return try {
+            for (batch in filled.chunked(MAX_BATCH)) {
+                client.request(host, batch, priority, requester).getOrThrow()
+                sent += batch.size
+                onProgress?.invoke(sent, filled.size)
+            }
+            Result.success(sent)
+        } catch (e: Exception) {
+            _lastError.value = e.message
+            if (sent > 0) {
+                Result.failure(IOException("已发送 $sent/${filled.size} 首后失败：${e.message ?: "未知错误"}"))
+            } else {
+                Result.failure(IOException(e.message ?: "点歌失败"))
+            }
+        }
+    }
+
+    /** 拉取设备端「已点队列」。 */
+    suspend fun queue(): Result<LanQueue> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接电脑"))
+        return client.queue(host)
+    }
+
+    /** 调整设备队列顺序（从 0 开始）。 */
+    suspend fun reorder(from: Int, to: Int): Result<Unit> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接电脑"))
+        return client.reorder(host, from, to).onFailure { _lastError.value = it.message }
+    }
+
+    /** 设备端推荐新歌。 */
+    suspend fun recommend(limit: Int = 20): Result<List<LanSong>> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接电脑"))
+        return client.recommend(host, limit)
     }
 
     suspend fun currentStatus(): Result<String?> {
@@ -174,6 +228,8 @@ class LanRepository private constructor(private val context: Context) {
     }
 
     companion object {
+        /** 设备端 /api/request 单次上限（后端已放宽到 8MB / 500 首） */
+        const val MAX_BATCH = 500
         private const val PREF = "yunyin_lan"
         private const val KEY_LAST_HOST = "last_host"
 

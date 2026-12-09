@@ -57,7 +57,15 @@ fun PlaylistDetailScreen(
                         Toast.makeText(
                             context,
                             result.fold(
-                                onSuccess = { "已点给电脑 ${page.songs.size} 首" },
+                                onSuccess = {
+                                    val total = page.songs.size
+                                    val batches = (total + ServiceLocator.lan.let { 499 }) / 500
+                                    if (total > 500) {
+                                        "已分 $batches 批点给设备，共 $total 首"
+                                    } else {
+                                        "已点给设备 $total 首"
+                                    }
+                                },
                                 onFailure = { it.message ?: "点歌单失败" }
                             ),
                             Toast.LENGTH_SHORT

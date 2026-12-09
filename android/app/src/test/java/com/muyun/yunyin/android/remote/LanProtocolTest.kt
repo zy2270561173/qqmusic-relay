@@ -161,4 +161,20 @@ class LanProtocolTest {
         val song = Song(mid = "0039MnYb0qxYhV", name = "七里香", id = 0)
         assertEquals("0039MnYb0qxYhV", song.toLanSong().id)
     }
+
+    @Test
+    fun `点歌请求带 requester（顶层与每首歌）`() {
+        val song = LanSong(id = "1", name = "A", artist = "X", durationSec = 100)
+            .copy(requester = "小V")
+        val payload = payloadOf(buildRequestPayload(listOf(song), "next", "小V"))
+        assertEquals("小V", payload.str("requester"))
+        assertEquals("小V", payload["songs"]!!.jsonArray[0].jsonObject.str("requester"))
+    }
+
+    @Test
+    fun `排序请求体是 from to`() {
+        val payload = payloadOf(buildReorderPayload(3, 0))
+        assertEquals(3, payload.int("from"))
+        assertEquals(0, payload.int("to"))
+    }
 }

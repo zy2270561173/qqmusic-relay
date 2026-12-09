@@ -1,0 +1,404 @@
+package com.muyun.yunyin.android.ui.lan
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.muyun.yunyin.android.data.ServiceLocator
+import com.muyun.yunyin.android.remote.LanQueue
+import com.muyun.yunyin.android.remote.LanQueueItem
+import com.muyun.yunyin.android.remote.LanState
+import com.muyun.yunyin.android.ui.components.CoverImage
+import com.muyun.yunyin.android.ui.components.EmptyState
+import com.muyun.yunyin.android.ui.components.ErrorState
+import com.muyun.yunyin.android.ui.components.LoadState
+import com.muyun.yunyin.android.ui.components.LoadingState
+import com.muyun.yunyin.android.ui.components.rememberLoad
+import com.muyun.yunyin.android.ui.detail.DetailTopBar
+import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+import kotlinx.coroutines.launch
+
+private data class QueueRow(
+    val item: LanQueueItem,
+    val originalIndex: Int,
+    val uid: Long
+)
+
+/**
+ * 「已点队列」：拉取当前连接设备的 `/api/queue`，
+ * 支持上移/下移（兜底）与长按拖拽排序（队列较短时），松手后调用 `/api/queue/reorder`。
+ */
+@Composable
+fun LanQueueScreen(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lanState by ServiceLocator.lan.state.collectAsState()
+    val connected = lanState as? LanState.Connected
+    var refresh by remember { mutableIntStateOf(0) }
+    var reordering by remember { mutableStateOf(false) }
+    var localRows by remember { mutableStateOf<List<QueueRow>?>(null) }
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val rowHeightPx = with(density) { 72.dp.toPx() }
+
+    val state = rememberLoad(connected?.host?.key to refresh) {
+        ServiceLocator.lan.queue()
+    }
+
+    // 服务器数据刷新后同步本地拖拽副本
+    LaunchedEffect(state) {
+        val loaded = (state as? LoadState.Success)?.data
+        if (loaded != null && draggingId == null) {
+            localRows = loaded.items.mapIndexed { index, item ->
+                QueueRow(item, index, index.toLong())
+            }
+        }
+    }
+
+    fun submitReorder(from: Int, to: Int) {
+        if (reordering || from == to || from < 0 || to < 0) return
+        reordering = true
+        scope.launch {
+            ServiceLocator.lan.reorder(from, to)
+            reordering = false
+            refresh++
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+    ) {
+        DetailTopBar(
+            onBack = onBack,
+            title = "已点队列",
+            actions = {
+                IconButton(onClick = { refresh++ }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "刷新队列",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        )
+
+        if (connected == null) {
+            EmptyState(text = "请先在「连接电脑」里连接设备")
+            return@Column
+        }
+
+        when (val current = state) {
+            is LoadState.Loading -> LoadingState()
+            is LoadState.Failure -> ErrorState(current.message, onRetry = { refresh++ })
+            is LoadState.Success -> {
+                val queue = current.data
+                val rows = localRows ?: queue.items.mapIndexed { index, item ->
+                    QueueRow(item, index, index.toLong())
+                }
+                if (rows.isEmpty()) {
+                    EmptyState(text = "队列是空的，去点一首歌吧")
+                    return@Column
+                }
+
+                CurrentDeviceHeader(
+                    deviceName = connected.host.name,
+                    deviceLabel = connected.info?.deviceLabel ?: "电脑",
+                    queue = queue
+                )
+
+                if (rows.size <= 60) {
+                    // 短队列：支持长按拖拽
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        rows.forEachIndexed { index, row ->
+                            key(row.uid) {
+                                QueueRowView(
+                                    position = index,
+                                    item = row.item,
+                                    canDrag = true,
+                                    dragging = draggingId == row.uid,
+                                    enabled = !reordering,
+                                    onMoveUp = {
+                                        submitReorder(row.originalIndex, row.originalIndex - 1)
+                                    },
+                                    onMoveDown = {
+                                        submitReorder(row.originalIndex, row.originalIndex + 1)
+                                    },
+                                    modifier = Modifier
+                                        .zIndex(if (draggingId == row.uid) 1f else 0f)
+                                        .graphicsLayer {
+                                            translationY = if (draggingId == row.uid) dragOffset else 0f
+                                        }
+                                        .pointerInput(row.uid) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggingId = row.uid
+                                                    dragOffset = 0f
+                                                },
+                                                onDrag = { change, amount ->
+                                                    change.consume()
+                                                    dragOffset += amount.y
+                                                    val current = localRows ?: return@detectDragGesturesAfterLongPress
+                                                    val from = current.indexOfFirst { it.uid == row.uid }
+                                                    if (from < 0) return@detectDragGesturesAfterLongPress
+                                                    when {
+                                                        dragOffset > rowHeightPx / 2 && from < current.lastIndex -> {
+                                                            val next = current.toMutableList()
+                                                            next.add(from + 1, next.removeAt(from))
+                                                            localRows = next
+                                                            dragOffset -= rowHeightPx
+                                                        }
+
+                                                        dragOffset < -rowHeightPx / 2 && from > 0 -> {
+                                                            val next = current.toMutableList()
+                                                            next.add(from - 1, next.removeAt(from))
+                                                            localRows = next
+                                                            dragOffset += rowHeightPx
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    val current = localRows
+                                                    val finalIndex = current
+                                                        ?.indexOfFirst { it.uid == row.uid } ?: -1
+                                                    draggingId = null
+                                                    dragOffset = 0f
+                                                    if (finalIndex >= 0) {
+                                                        submitReorder(row.originalIndex, finalIndex)
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    draggingId = null
+                                                    dragOffset = 0f
+                                                    refresh++
+                                                }
+                                            )
+                                        }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                } else {
+                    // 长队列用 LazyColumn，仅提供上移/下移
+                    LazyColumn(modifier = Modifier.weight(1f)) {
+                        itemsIndexed(rows, key = { _, row -> row.uid }) { index, row ->
+                            QueueRowView(
+                                position = index,
+                                item = row.item,
+                                canDrag = false,
+                                dragging = false,
+                                enabled = !reordering,
+                                onMoveUp = {
+                                    submitReorder(row.originalIndex, row.originalIndex - 1)
+                                },
+                                onMoveDown = {
+                                    submitReorder(row.originalIndex, row.originalIndex + 1)
+                                }
+                            )
+                        }
+                        item { Spacer(Modifier.height(16.dp)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurrentDeviceHeader(deviceName: String, deviceLabel: String, queue: LanQueue) {
+    val extra = LocalYunExtra.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(extra.glass)
+            .padding(12.dp)
+    ) {
+        Text(
+            text = "$deviceName · $deviceLabel",
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalYunExtra.current.textFaint
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = queue.currentSong?.let { "正在播放：${it.name}" }
+                ?: if (queue.isPlaying) "设备正在播放" else "设备未在播放",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "共 ${queue.items.size} 首 · 长按拖动或点箭头调整顺序",
+            style = MaterialTheme.typography.labelSmall,
+            color = extra.textFaint
+        )
+    }
+}
+
+@Composable
+private fun QueueRowView(
+    position: Int,
+    item: LanQueueItem,
+    canDrag: Boolean,
+    dragging: Boolean,
+    enabled: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val extra = LocalYunExtra.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                when {
+                    dragging -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                    item.current -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    else -> androidx.compose.ui.graphics.Color.Transparent
+                }
+            )
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.width(28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = (position + 1).toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (item.current) MaterialTheme.colorScheme.primary else extra.textFaint
+            )
+        }
+        CoverImage(
+            url = item.picUrl,
+            modifier = Modifier.size(44.dp),
+            corner = 10.dp
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (item.current) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (item.current) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (item.current) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "播放中",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Text(
+                text = buildString {
+                    append(item.artist)
+                    if (item.requester.isNotBlank()) append(" · 点歌：${item.requester}")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = extra.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = onMoveUp,
+            enabled = enabled && position > 0,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowUpward,
+                contentDescription = "上移",
+                tint = if (enabled && position > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                else extra.textFaint.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = enabled,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowDownward,
+                contentDescription = "下移",
+                tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                else extra.textFaint.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        if (canDrag) {
+            Text(
+                text = "⋮⋮",
+                style = MaterialTheme.typography.labelSmall,
+                color = extra.textFaint,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
+    }
+}

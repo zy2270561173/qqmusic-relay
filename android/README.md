@@ -30,10 +30,13 @@
 | MV | ✅ | 搜索 MV Tab → MV 详情（封面/简介/播放量）→ 视频播放页（Media3 ExoPlayer + PlayerView） |
 | 收藏 / 历史 | ✅ | DataStore 本地持久化 |
 | 设置 | ✅ | 账号、baseUrl、Token 只读展示（可清空/重新获取）、音质、深色/跟随系统、旋转封面、默认播放模式、歌词翻译 |
-| **局域网连接电脑** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；「我的/设置」显示状态、可断开 |
+| **局域网连接电脑/电视** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；`/api/info` 的 `type=tv` 显示「电视」；点歌自带点歌人 |
+| **已点队列** | ✅ | `/api/queue` 列表（序号/歌名/歌手/点歌人/播放中高亮）+ 上移/下移 + 长按拖拽排序（`/api/queue/reorder`） |
+| **设备推荐** | ✅ | 搜索空态展示当前连接设备的 `/api/recommend`，可一键点歌 |
+| **应用更新** | ✅ | 设置页检查 GitHub Releases（ghfast 镜像兜底）、下载 APK 并拉起安装；启动静默检查可关 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
 | **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
-| 单元测试 | ✅ | 37 个用例：QQ JSON / 局域网协议 / Token / MV 解析（`scripts/run_unit_tests.bat`） |
+| 单元测试 | ✅ | 43 个用例：QQ JSON / 局域网协议 / Token / MV / 更新版本比较（`scripts/run_unit_tests.bat`） |
 | 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
 
 ---
@@ -210,6 +213,26 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 1. 手机与电脑不在同一网段（尤其路由器开了 AP 隔离）。
 2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
 3. 桌面端「局域网远程控制」未开启。
+
+### 6.5 已点队列与排序（v5.1.0）
+
+| 能力 | 接口 | 说明 |
+|---|---|---|
+| 队列列表 | `GET /api/queue` | `{currentSong,isPlaying,priority,queue:[{id,name,artist,picUrl,requester,current}]}`；序号从 1 显示、当前播放高亮 |
+| 排序 | `POST /api/queue/reorder` `{from,to}` | 序号从 0 开始；上移/下移按钮 + 长按拖拽（队列 ≤60 首启用拖拽，长队列用按钮），松手即提交并刷新 |
+| 设备推荐 | `GET /api/recommend?limit=20` | 搜索空态「设备推荐」，点「点歌」直接投送 |
+| 点歌人 | `/api/request` | 每首歌与请求体顶层都带 `requester`，取当前登录账号昵称（无则用户名，再兜底「手机用户」） |
+| 大批量投送 | `/api/request` | 歌单先分页拉全（每页 100 循环到没有更多），再按 **500 首/批** 分批 POST；UI 提示「已分 N 批点给设备，共 M 首」 |
+
+入口：「我的 → 连接电脑」连接成功后的「队列」按钮（连接页状态卡）。设备类型取自 `/api/info.type`：`tv` → 电视图标/文案，其它 → 电脑。
+
+| 已点队列 | 电视设备 | 设备推荐 |
+|---|---|---|
+| ![队列](docs/screenshots/lan_queue.png) | ![电视](docs/screenshots/lan_tv.png) | ![推荐](docs/screenshots/search_recommend.png) |
+
+> 实测：用 mock 电视端（`type:"tv"`，端口 31890）验证了队列渲染、上移/下移、长按拖拽、reorder 请求与点歌人字段；
+> 运行中的真实桌面端仍是旧版本（`/api/queue` 无 `queue` 字段，`/api/recommend`、`/api/queue/reorder` 均 404），
+> App 对缺字段/404 做了容错（队列显示空态），需桌面端升级后复测。
 4. 公司/校园网禁止广播，只能手动 IP。
 
 ## 7. 关键实现
@@ -329,7 +352,7 @@ JUnit version 4.13.2
 ...................
 Time: 0.124
 
-OK (37 tests)
+OK (43 tests)
 ```
 
 覆盖点：
@@ -443,7 +466,20 @@ OK (37 tests)
 
 ![我的页头像](docs/screenshots/profile_avatar.png)
 
-## 14. 声明
+## 14. 应用更新（v5.1.0）
+
+- 版本号：`versionName = "5.1.0"` / `versionCode = 510`，与 GitHub Release `v5.1.0` 对齐。
+- 检查更新：`GET https://api.github.com/repos/zy2270561173/qqmusic-relay/releases/latest`
+  - 比较 `tag_name` 去掉 `v` 与当前版本（逐段数字比较）；
+  - 取 `assets` 中 `YunYin-Android-*.apk` 的 `browser_download_url`；
+  - GitHub API 失败时用 `https://ghfast.top/https://api.github.com/...` 重试，下载同样支持镜像前缀。
+- 下载到 `cacheDir/updates/`，通过 `FileProvider`（`${applicationId}.fileprovider`）拉起系统安装器；已声明 `REQUEST_INSTALL_PACKAGES`。
+- 设置页「应用更新」：当前版本、检查更新、启动时自动检查开关（默认开，可关）。
+- 启动时静默检查一次，只有发现新版才弹窗（立即更新 / 稍后）。
+
+![检查更新](docs/screenshots/settings_update.png)
+
+## 15. 声明
 
 - 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
 - 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。

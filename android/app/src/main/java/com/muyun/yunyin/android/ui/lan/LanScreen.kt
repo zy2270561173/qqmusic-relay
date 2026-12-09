@@ -22,7 +22,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -64,6 +66,7 @@ import kotlinx.coroutines.launch
 fun LanScreen(
     onBack: () -> Unit,
     lanRepository: com.muyun.yunyin.android.remote.LanRepository,
+    onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by lanRepository.state.collectAsState()
@@ -105,7 +108,8 @@ fun LanScreen(
                 onDisconnect = {
                     lanRepository.disconnect()
                     toast("已断开连接")
-                }
+                },
+                onOpenQueue = onOpenQueue
             )
 
             Spacer(Modifier.height(16.dp))
@@ -168,6 +172,9 @@ fun LanScreen(
                         host = host,
                         connected = (state as? LanState.Connected)?.host?.key == host.key,
                         connecting = connectingKey == host.key,
+                        isTv = ((state as? LanState.Connected)
+                            ?.takeIf { it.host.key == host.key }
+                            ?.info?.isTv) == true,
                         onConnect = {
                             connectingKey = host.key
                             scope.launch {
@@ -263,7 +270,11 @@ fun LanScreen(
 }
 
 @Composable
-private fun StatusCard(state: LanState, onDisconnect: () -> Unit) {
+private fun StatusCard(
+    state: LanState,
+    onDisconnect: () -> Unit,
+    onOpenQueue: () -> Unit
+) {
     val extra = LocalYunExtra.current
     Row(
         modifier = Modifier
@@ -285,9 +296,11 @@ private fun StatusCard(state: LanState, onDisconnect: () -> Unit) {
                 ),
             contentAlignment = Alignment.Center
         ) {
+            val connectedInfo = (state as? LanState.Connected)?.info
             Icon(
-                imageVector = Icons.Rounded.Computer,
-                contentDescription = null,
+                imageVector = if (connectedInfo?.isTv == true) Icons.Rounded.Tv
+                else Icons.Rounded.Computer,
+                contentDescription = connectedInfo?.deviceLabel,
                 tint = if (state is LanState.Connected) MaterialTheme.colorScheme.primary
                 else extra.textFaint,
                 modifier = Modifier.size(22.dp)
@@ -304,7 +317,7 @@ private fun StatusCard(state: LanState, onDisconnect: () -> Unit) {
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = state.host.endpoint +
+                        text = state.host.endpoint + " · " + (state.info?.deviceLabel ?: "电脑") +
                             (state.info?.musicSource?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
@@ -347,6 +360,15 @@ private fun StatusCard(state: LanState, onDisconnect: () -> Unit) {
         }
         if (state is LanState.Connected) {
             Text(
+                text = "队列",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenQueue)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+            Text(
                 text = "断开",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.error,
@@ -364,7 +386,8 @@ private fun HostRow(
     host: LanHost,
     connected: Boolean,
     connecting: Boolean,
-    onConnect: () -> Unit
+    onConnect: () -> Unit,
+    isTv: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -376,8 +399,8 @@ private fun HostRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Rounded.Computer,
-            contentDescription = null,
+            imageVector = if (isTv) Icons.Rounded.Tv else Icons.Rounded.Computer,
+            contentDescription = if (isTv) "电视" else "电脑",
             tint = if (connected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp)
