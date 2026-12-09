@@ -24,4 +24,4 @@ for /f "delims=" %%F in ('dir /b /s "%GC%\com.squareup.okio\okio-jvm\3.9.0\*.jar
 for /f "delims=" %%F in ('dir /b /s "%GC%\org.jetbrains.kotlinx\kotlinx-coroutines-core-jvm\1.10.2\*.jar" 2^>nul') do set CP=!CP!;%%F
 
 echo [2/2] Running QqJsonTest...
-java -cp "!CP!" org.junit.runner.JUnitCore com.muyun.yunyin.android.api.QqJsonTest com.muyun.yunyin.android.remote.LanProtocolTest com.muyun.yunyin.android.api.AuthTokenTest com.muyun.yunyin.android.api.MvTest com.muyun.yunyin.android.data.UpdateTest com.muyun.yunyin.android.remote.RemoteTest
+java -cp "!CP!" org.junit.runner.JUnitCore com.muyun.yunyin.android.api.QqJsonTest com.muyun.yunyin.android.remote.LanProtocolTest com.muyun.yunyin.android.api.AuthTokenTest com.muyun.yunyin.android.api.MvTest com.muyun.yunyin.android.data.UpdateTest com.muyun.yunyin.android.remote.RemoteTest com.muyun.yunyin.android.api.SponsorTest

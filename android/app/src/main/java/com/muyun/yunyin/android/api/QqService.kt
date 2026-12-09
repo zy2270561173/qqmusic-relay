@@ -154,6 +154,10 @@ interface QqService {
         @Query("source") source: String = "qq"
     ): JsonElement
 
+    /** 赞助信息（公开接口，无需鉴权） */
+    @GET("api/sponsor")
+    suspend fun sponsor(): JsonElement
+
     @GET("v1/mv/search")
     suspend fun mvSearch(
         @Query("mid") midQuery: String,

@@ -33,11 +33,12 @@
 | **局域网连接电脑/电视** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；`/api/info` 的 `type=tv` 显示「电视」；点歌自带点歌人 |
 | **已点队列** | ✅ | `/api/queue` 列表（序号/歌名/歌手/点歌人/播放中高亮）+ 上移/下移 + 长按拖拽排序（`/api/queue/reorder`）+ 顶部迷你传输控制 |
 | **遥控器** | ✅ | 当前播放/进度（1.5s 轮询）、播放暂停/切歌/音量/收藏、均衡器开关与 9 个预设；断线可重连 |
+| **赞助支持** | ✅ | 设置页「支持开发」入口（`enabled=false` 隐藏）+ 二维码对话框；接口 `/api/sponsor`、`/api/sponsor/qr` |
 | **设备推荐** | ✅ | 搜索空态展示当前连接设备的 `/api/recommend`，可一键点歌 |
 | **应用更新** | ✅ | 设置页检查 GitHub Releases（ghfast 镜像兜底）、下载 APK 并拉起安装；启动静默检查可关 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
 | **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
-| 单元测试 | ✅ | 48 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status 与 equalizer 解析（`scripts/run_unit_tests.bat`） |
+| 单元测试 | ✅ | 53 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status、equalizer、赞助解析（`scripts/run_unit_tests.bat`） |
 | 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
 
 ---
@@ -215,7 +216,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
 3. 桌面端「局域网远程控制」未开启。
 
-### 6.5 已点队列与排序（v5.2.0）
+### 6.5 已点队列与排序（v5.4.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -233,7 +234,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 设备类型取自 `/api/info.type`：`tv` → 电视图标/文案，其它 → 电脑。
 
-### 6.6 遥控器与队列入口（v5.2.0）
+### 6.6 遥控器与队列入口（v5.4.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -381,7 +382,7 @@ JUnit version 4.13.2
 ...................
 Time: 0.124
 
-OK (48 tests)
+OK (53 tests)
 ```
 
 覆盖点：
@@ -495,9 +496,9 @@ OK (48 tests)
 
 ![我的页头像](docs/screenshots/profile_avatar.png)
 
-## 14. 应用更新（v5.2.0）
+## 14. 应用更新（v5.4.0）
 
-- 版本号：`versionName = "5.2.0"` / `versionCode = 520`，与 GitHub Release `v5.2.0` 对齐。
+- 版本号：`versionName = "5.4.0"` / `versionCode = 540`，与 GitHub Release `v5.4.0` 对齐。
 - 检查更新：`GET https://api.github.com/repos/zy2270561173/qqmusic-relay/releases/latest`
   - 比较 `tag_name` 去掉 `v` 与当前版本（逐段数字比较）；
   - 取 `assets` 中 `YunYin-Android-*.apk` 的 `browser_download_url`；
@@ -508,7 +509,20 @@ OK (48 tests)
 
 ![检查更新](docs/screenshots/settings_update.png)
 
-## 15. 声明
+## 15. 赞助支持（v5.4.0）
+
+| 项 | 实现 |
+|---|---|
+| 接口 | `GET {baseUrl}/api/sponsor`（公开，无需鉴权）→ `{code,data:{enabled,title,description,qr_url,custom}}` |
+| 二维码 | `GET {baseUrl}/api/sponsor/qr` 直接返回 PNG；App 里用 `baseUrl + qr_url` 拼绝对地址（`qr_url` 自带 `?v=`，更新后自动刷新） |
+| 入口 | 设置页「支持开发」；`enabled=false`、接口失败或无数据时整块隐藏 |
+| 对话框 | 标题 + 说明 + 二维码（Coil 加载，含加载中/失败占位）+ 底部「长按识别 / 扫码支持」+ 关闭 |
+
+| 设置入口 | 赞助对话框 |
+|---|---|
+| ![入口](docs/screenshots/sponsor_entry.png) | ![赞助](docs/screenshots/sponsor.png) |
+
+## 16. 声明
 
 - 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
 - 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。

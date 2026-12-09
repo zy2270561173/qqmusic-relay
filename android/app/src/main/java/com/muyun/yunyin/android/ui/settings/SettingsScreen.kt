@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.muyun.yunyin.android.BuildConfig
 import com.muyun.yunyin.android.api.AuthState
 import com.muyun.yunyin.android.remote.LanState
 import com.muyun.yunyin.android.data.AppSettings
+import com.muyun.yunyin.android.api.SponsorInfo
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.data.UpdateInfo
 import com.muyun.yunyin.android.data.UpdateRepository
@@ -57,6 +62,7 @@ import com.muyun.yunyin.android.player.PlayerController
 import com.muyun.yunyin.android.ui.components.UserAvatar
 import com.muyun.yunyin.android.ui.components.VipBadge
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
+import com.muyun.yunyin.android.ui.sponsor.SponsorDialog
 import com.muyun.yunyin.android.ui.update.UpdateAvailableDialog
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
 import kotlinx.coroutines.launch
@@ -77,10 +83,16 @@ fun SettingsScreen(
     var baseUrlInput by remember(settings.baseUrl) { mutableStateOf(settings.baseUrl) }
     var testResult by remember { mutableStateOf<TestResult?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var sponsorInfo by remember { mutableStateOf<SponsorInfo?>(null) }
+    var showSponsorDialog by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var updateAvailable by remember { mutableStateOf<UpdateInfo?>(null) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        ServiceLocator.sponsor.sponsor().onSuccess { info -> sponsorInfo = info }
+    }
 
     Column(
         modifier = modifier
@@ -377,6 +389,53 @@ fun SettingsScreen(
                 )
             }
 
+            val sponsor = sponsorInfo
+            if (sponsor != null && sponsor.enabled) {
+                SettingsSection(
+                    title = "支持开发",
+                    subtitle = sponsor.title.ifBlank { "赞助支持" }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LocalYunExtra.current.glass)
+                            .clickable { showSponsorDialog = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sponsor.title.ifBlank { "赞助支持" },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (sponsor.description.isNotBlank()) {
+                                Text(
+                                    text = sponsor.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LocalYunExtra.current.textFaint,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = LocalYunExtra.current.textFaint
+                        )
+                    }
+                }
+            }
+
             SettingsSection(
                 title = "应用更新",
                 subtitle = "当前版本 ${BuildConfig.VERSION_NAME}（GitHub Releases）"
@@ -446,6 +505,15 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(28.dp))
         }
+    }
+
+    val sponsorForDialog = sponsorInfo
+    if (showSponsorDialog && sponsorForDialog != null) {
+        SponsorDialog(
+            info = sponsorForDialog,
+            qrUrl = ServiceLocator.sponsor.qrUrl(sponsorForDialog),
+            onDismiss = { showSponsorDialog = false }
+        )
     }
 
     updateAvailable?.let { info ->

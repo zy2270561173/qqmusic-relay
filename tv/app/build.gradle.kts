@@ -16,8 +16,8 @@ android {
         // Android 4.0-4.3（API 14-18）不再支持，详见 README。
         minSdk = 19
         targetSdk = 35
-        versionCode = 530
-        versionName = "5.3.0"
+        versionCode = 540
+        versionName = "5.4.0"
 
         vectorDrawables { useSupportLibrary = true }
         multiDexEnabled = true
