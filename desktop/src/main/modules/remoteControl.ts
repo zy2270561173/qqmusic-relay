@@ -40,6 +40,7 @@ let app: express.Application | null = null;
 let server: any = null;
 let mainWindowRef: Electron.BrowserWindow | null = null;
 let currentSong: any = null;
+let queueSnapshot: any[] = [];
 let isPlaying: boolean = false;
 
 // 获取本地IP地址
@@ -84,6 +85,10 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
   // 监听当前歌曲变化
   ipcMain.on('update-current-song', (_, song: any) => {
     currentSong = song;
+  });
+
+  ipcMain.on('update-play-queue', (_, queue: any[]) => {
+    queueSnapshot = Array.isArray(queue) ? queue.slice(0, 500) : [];
   });
 
   // 监听播放状态变化
@@ -132,7 +137,7 @@ function startServer(config: RemoteControlConfig) {
 
   // 跨域配置
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: '8mb' }));
 
   // IP 过滤中间件
   app.use((req, res, next) => {
@@ -288,19 +293,24 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         : [];
     const valid = songs
       .filter((item: any) => item && item.id && item.name)
-      .slice(0, 100)
+      .slice(0, 500)
       .map((item: any) => ({
         id: item.id,
         name: item.name,
         artist: item.artist || '',
         album: item.album || '',
         picUrl: item.picUrl || '',
-        duration: item.duration || 0
+        duration: item.duration || 0,
+        requester: String(item.requester || body.requester || '')
       }));
     if (!valid.length) return res.status(400).json({ error: '缺少歌曲信息' });
     const priority =
       body.priority === 'end' ? 'end' : body.priority === 'next' ? 'next' : config.priority || 'next';
-    mainWindowRef.webContents.send('remote:request-song', { songs: valid, priority });
+    mainWindowRef.webContents.send('remote:request-song', {
+      songs: valid,
+      priority,
+      requester: String(body.requester || '')
+    });
     res.json({ success: true, priority, count: valid.length, message: `已加入播放队列（${valid.length} 首）` });
   });
 
@@ -331,7 +341,50 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   // 当前队列状态
   app.get('/api/queue', (_, res) => {
-    res.json({ currentSong, isPlaying, priority: config.priority || 'next' });
+    res.json({
+      currentSong,
+      isPlaying,
+      priority: config.priority || 'next',
+      queue: queueSnapshot
+    });
+  });
+
+  // 队列拖拽排序：把 from 移到 to
+  app.post('/api/queue/reorder', (req, res) => {
+    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
+    const from = Number(req.body?.from);
+    const to = Number(req.body?.to);
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0) {
+      return res.status(400).json({ error: '参数不合法' });
+    }
+    mainWindowRef.webContents.send('remote:reorder-queue', { from, to });
+    res.json({ success: true });
+  });
+
+  // 推荐歌曲（远程页面推荐区）
+  app.get('/api/recommend', async (req, res) => {
+    try {
+      const store = getStore() as any;
+      const port = Number(store.get('set.qqMusicApiPort')) || 30489;
+      const limit = Math.min(Number(req.query.limit || 20), 30);
+      const response = await fetch(
+        `http://127.0.0.1:${port}/personalized/newsong?limit=${limit}`
+      );
+      const data: any = await response.json();
+      const items = data?.result || data?.songs || [];
+      const songs = (Array.isArray(items) ? items : []).slice(0, limit).map((song: any) => ({
+        id: song.id,
+        name: song.name,
+        artist: (song.ar || []).map((item: any) => item.name).join(' / '),
+        album: song.al?.name || '',
+        picUrl: song.picUrl || '',
+        duration: song.dt || 0
+      }));
+      res.json({ code: 200, songs });
+    } catch (error) {
+      console.error('获取推荐失败:', error);
+      res.json({ code: 500, songs: [], message: '获取推荐失败' });
+    }
   });
 
   // 提供远程控制界面HTML

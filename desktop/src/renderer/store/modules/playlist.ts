@@ -33,7 +33,9 @@ const minifySong = (s: SongResult) => ({
   ar: s.ar?.map((a) => ({ id: a.id, name: a.name })),
   al: s.al,
   source: s.source,
-  dt: s.dt
+  dt: s.dt,
+  // 保留远程点歌人，刷新/重启后队列里仍能看到是谁点的
+  requestedBy: s.requestedBy
 });
 
 const minifySongList = (list: SongResult[] | undefined) => list?.map(minifySong) ?? [];
@@ -337,6 +339,68 @@ export const usePlaylistStore = defineStore(
       list.splice(insertIndex, 0, song);
 
       setPlayList(list, true);
+    };
+
+    /**
+     * 移动播放列表中的歌曲位置（远程队列拖拽排序）
+     * 移动后让 playListIndex 继续跟随当前正在播放的歌曲
+     */
+    const moveSong = (from: number, to: number) => {
+      const length = playList.value.length;
+      if (
+        !Number.isInteger(from) ||
+        !Number.isInteger(to) ||
+        from < 0 ||
+        to < 0 ||
+        from >= length ||
+        to >= length ||
+        from === to
+      ) {
+        return false;
+      }
+
+      const playerCore = usePlayerCoreStore();
+      const currentSong = playerCore.playMusic;
+      const oldIndex = playListIndex.value;
+
+      const list = [...playList.value];
+      const [movedSong] = list.splice(from, 1);
+      list.splice(to, 0, movedSong);
+      playList.value = list;
+
+      // 优先按当前歌曲 id 重新定位；找不到（如 FM 单曲）时按位移推算
+      let nextIndex = -1;
+      if (currentSong?.id !== undefined && currentSong?.id !== null) {
+        nextIndex = list.findIndex(
+          (song) =>
+            song.id === currentSong.id &&
+            (!song.source || !currentSong.source || song.source === currentSong.source)
+        );
+      }
+      if (nextIndex === -1) {
+        if (oldIndex === from) {
+          nextIndex = to;
+        } else if (from < oldIndex && to >= oldIndex) {
+          nextIndex = oldIndex - 1;
+        } else if (from > oldIndex && to <= oldIndex) {
+          nextIndex = oldIndex + 1;
+        } else {
+          nextIndex = oldIndex;
+        }
+      }
+      playListIndex.value = Math.max(0, Math.min(nextIndex, list.length - 1));
+
+      // 随机模式下同步原始列表，避免切回顺序播放时顺序被还原
+      if (originalPlayList.value.length) {
+        const original = [...originalPlayList.value];
+        if (original[from]?.id === movedSong.id) {
+          const [originalSong] = original.splice(from, 1);
+          original.splice(Math.min(to, original.length), 0, originalSong);
+          originalPlayList.value = original;
+        }
+      }
+
+      return true;
     };
 
     /**
@@ -733,6 +797,7 @@ export const usePlaylistStore = defineStore(
       // Actions
       setPlayList,
       addToNextPlay,
+      moveSong,
       removeFromPlayList,
       clearPlayAll,
       togglePlayMode,

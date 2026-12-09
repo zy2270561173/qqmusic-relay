@@ -3,19 +3,46 @@ import { watch } from 'vue';
 
 import { usePlayerCoreStore } from '@/store/modules/playerCore';
 import { usePlaylistStore } from '@/store/modules/playlist';
+import type { SongResult } from '@/types/music';
 import request from '@/utils/request';
 
-function toSongResult(song: any): any {
+/** 网页/手机端没填昵称时的默认点歌人 */
+const DEFAULT_REQUESTER = '网页';
+
+/** 队列快照：主进程 /api/queue 直接返回给远程页 */
+export interface RemoteQueueItem {
+  id: string | number;
+  name: string;
+  artist: string;
+  picUrl: string;
+  requester: string;
+  current: boolean;
+}
+
+function toSongResult(song: any, fallbackRequester = ''): SongResult {
+  const ar =
+    Array.isArray(song.ar) && song.ar.length
+      ? song.ar
+      : song.artist
+        ? [{ id: 0, name: song.artist }]
+        : [];
+
   return {
     id: song.id,
     name: song.name,
     picUrl: song.picUrl || '',
-    ar: song.artist ? [{ id: 0, name: song.artist }] : [],
-    al: { id: 0, name: song.album || '', picUrl: song.picUrl || '' },
+    ar,
+    al: {
+      id: 0,
+      name: song.album || '',
+      picUrl: song.picUrl || ''
+    } as SongResult['al'],
     dt: song.duration || 0,
     duration: song.duration || 0,
     source: 'qq',
-    count: 0
+    count: 0,
+    // 点歌人：单曲上的 requester 优先，其次用整批请求的 requester
+    requestedBy: String(song.requester || fallbackRequester || '').trim() || DEFAULT_REQUESTER
   };
 }
 
@@ -43,9 +70,25 @@ async function fetchFallbackSongs(limit = 20): Promise<any[]> {
   }
 }
 
+/** 把播放列表映射成远程页需要的精简队列结构 */
+function buildQueueSnapshot(playList: SongResult[], playListIndex: number): RemoteQueueItem[] {
+  return playList.slice(0, 500).map((song, index) => ({
+    id: song.id,
+    name: song.name,
+    artist: (song.ar || [])
+      .map((artist) => artist?.name)
+      .filter(Boolean)
+      .join(' / '),
+    picUrl: song.picUrl || '',
+    requester: song.requestedBy || '',
+    current: index === playListIndex
+  }));
+}
+
 /**
  * 手机点歌 / 远程控制桥接：
  * - 当前播放歌曲同步给主进程
+ * - 播放队列同步给主进程（远程页 /api/queue 展示 + 拖拽排序）
  * - 点歌（单曲或整张歌单）优先插到当前歌曲之后；播完继续原歌单
  * - 原本没有歌单时，点歌列表后面自动补推荐歌曲
  */
@@ -65,13 +108,52 @@ export function initRemoteRequest() {
     { immediate: true }
   );
 
+  // ==================== 队列同步 ====================
+  let queueSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const sendQueueSnapshot = () => {
+    const snapshot = buildQueueSnapshot(playlistStore.playList, playlistStore.playListIndex);
+    window.electron?.ipcRenderer.send('update-play-queue', snapshot);
+  };
+
+  // 合并短时间内的多次变化，避免拖动/加载时频繁 IPC
+  const scheduleQueueSync = () => {
+    if (queueSyncTimer) return;
+    queueSyncTimer = setTimeout(() => {
+      queueSyncTimer = null;
+      sendQueueSnapshot();
+    }, 120);
+  };
+
+  // 用数组作为 getter 返回值：triggerRef 触发的重算也能被 watch 感知
+  watch(
+    () => [playlistStore.playList, playlistStore.playListIndex],
+    () => scheduleQueueSync(),
+    { flush: 'post' }
+  );
+
+  // 首屏先同步一次，手机打开就能看到当前队列
+  sendQueueSnapshot();
+
+  // 远程页拖拽排序
+  window.electron.ipcRenderer.on('remote:reorder-queue', (_event: unknown, payload: any) => {
+    const from = Number(payload?.from);
+    const to = Number(payload?.to);
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return;
+    playlistStore.moveSong(from, to);
+  });
+
+  // ==================== 点歌 ====================
   window.electron.ipcRenderer.on('remote:request-song', async (_event: unknown, payload: any) => {
     const rawSongs = Array.isArray(payload?.songs)
       ? payload.songs
       : payload?.song
         ? [payload.song]
         : [];
-    const songs = rawSongs.filter((item: any) => item?.id && item?.name).map(toSongResult);
+    const fallbackRequester = String(payload?.requester || '').trim();
+    const songs = rawSongs
+      .filter((item: any) => item?.id && item?.name)
+      .map((item: any) => toSongResult(item, fallbackRequester));
     if (!songs.length) return;
 
     const message = createDiscreteApi(['message']).message;
@@ -89,6 +171,7 @@ export function initRemoteRequest() {
       }
     }
 
-    message.success(`已收到点歌：${songs.length} 首`);
+    const requester = songs[0]?.requestedBy || fallbackRequester;
+    message.success(`已收到点歌：${songs.length} 首${requester ? `（${requester}）` : ''}`);
   });
 }

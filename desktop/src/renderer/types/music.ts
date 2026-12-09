@@ -73,6 +73,8 @@ export interface SongResult {
   dt?: number;
   isFirstPlay?: boolean;
   isPodcast?: boolean;
+  /** 点歌人（远程点歌时带上的昵称，随列表持久化） */
+  requestedBy?: string;
 }
 
 export interface Song {
