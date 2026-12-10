@@ -1,6 +1,6 @@
 {
   "name": "yunyin-player",
-  "version": "5.5.0",
+  "version": "5.6.0",
   "description": "沄音 - 桌面音乐播放器（QQ 音乐曲库 / 本地播放）",
   "author": "慕沄",
   "main": "./out/main/index.js",
@@ -49,6 +49,7 @@
     "form-data": "^4.0.5",
     "husky": "^9.1.7",
     "jsencrypt": "^3.5.4",
+    "koffi": "^3.5.0",
     "music-metadata": "^11.10.3",
     "netease-cloud-music-api-alger": "^4.30.0",
     "node-fetch": "^2.7.0",
@@ -56,7 +57,8 @@
     "node-machine-id": "^1.1.12",
     "pinia-plugin-persistedstate": "^4.7.1",
     "qrcode": "^1.5.4",
-    "vue-i18n": "^11.2.2"
+    "vue-i18n": "^11.2.2",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config": "^2.1.0",
@@ -69,6 +71,7 @@
     "@types/node-fetch": "^2.6.13",
     "@types/qrcode": "^1.5.6",
     "@types/tinycolor2": "^1.4.6",
+    "@types/ws": "^8.18.1",
     "@typescript-eslint/eslint-plugin": "^8.49.0",
     "@typescript-eslint/parser": "^8.49.0",
     "@vitejs/plugin-vue": "^5.2.4",
@@ -132,6 +135,13 @@
       {
         "from": "python/dist/qqmusic-bridge",
         "to": "bridge",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/bin",
+        "to": "bin",
         "filter": [
           "**/*"
         ]

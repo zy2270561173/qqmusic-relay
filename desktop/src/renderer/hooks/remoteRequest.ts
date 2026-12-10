@@ -138,6 +138,26 @@ export function initRemoteRequest() {
 
   setInterval(reportPlayProgress, 1000);
 
+  // 每 500ms 上报内置音量（0-1），远程页用来显示「内置音量」滑条
+  const reportBuiltinVolume = () => {
+    const value = Number(playerCore.getVolume?.());
+    if (!Number.isFinite(value)) return;
+    window.electron?.ipcRenderer.send('update-volume', {
+      value: Math.max(0, Math.min(1, value))
+    });
+  };
+
+  setInterval(reportBuiltinVolume, 500);
+  reportBuiltinVolume();
+
+  // 远程页拖动「内置音量」滑条
+  window.electron.ipcRenderer.on('remote:set-volume', (_event: unknown, payload: any) => {
+    const value = Number(payload?.value);
+    if (!Number.isFinite(value)) return;
+    playerCore.setVolume(Math.max(0, Math.min(1, value)));
+    reportBuiltinVolume();
+  });
+
   // ==================== 队列同步 ====================
   let queueSyncTimer: ReturnType<typeof setTimeout> | null = null;
 

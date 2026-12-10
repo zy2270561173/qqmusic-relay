@@ -1,10 +1,14 @@
 import cors from 'cors';
 import dgram from 'dgram';
-import { ipcMain } from 'electron';
+import dns from 'dns';
+import { app as electronApp, ipcMain } from 'electron';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import os from 'os';
 import path from 'path';
+import QRCode from 'qrcode';
+import { WebSocket, WebSocketServer } from 'ws';
 
 import {
   EQUALIZER_PRESETS,
@@ -12,6 +16,7 @@ import {
   getEqualizerPresetGains
 } from '../../shared/equalizerPresets';
 import { getStore } from './config';
+import { changeSystemVolume, getSystemVolume, setSystemVolume } from './systemVolume';
 
 // 定义远程控制相关接口
 export interface RemoteControlConfig {
@@ -42,7 +47,10 @@ let discoverySocket: dgram.Socket | null = null;
 let discoveryTimer: NodeJS.Timeout | null = null;
 
 let app: express.Application | null = null;
-let server: any = null;
+let httpServer: http.Server | null = null;
+let wsServer: WebSocketServer | null = null;
+let stateBroadcastTimer: NodeJS.Timeout | null = null;
+let activeConfig: RemoteControlConfig | null = null;
 let mainWindowRef: Electron.BrowserWindow | null = null;
 let currentSong: any = null;
 let queueSnapshot: any[] = [];
@@ -50,6 +58,8 @@ let isPlaying: boolean = false;
 /** 远程页歌词高亮用的播放进度（秒） */
 let playPosition = 0;
 let playDuration = 0;
+/** 渲染层上报的内置音量（0-1） */
+let builtinVolume = 1;
 /** 桌面端均衡器状态（由渲染层上报，远程页读取/修改） */
 let equalizerState: { enabled: boolean; preset: string; gains: Record<string, number> } = {
   enabled: false,
@@ -83,6 +93,263 @@ function getAdapterBaseUrl(): string {
   return `http://127.0.0.1:${port}`;
 }
 
+// ==================== 客户端背景图存储 ====================
+
+const backgroundHostCache = new Map<string, string>();
+
+function getBackgroundDir(): string {
+  return path.join(electronApp.getPath('userData'), 'remote-backgrounds');
+}
+
+function ensureBackgroundDir(): string {
+  const dir = getBackgroundDir();
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** 用客户端反查的计算机名作为 key，失败时退回 IP；文件名只保留安全字符 */
+async function resolveBackgroundClientKey(req: express.Request): Promise<string> {
+  const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (backgroundHostCache.has(ip)) return backgroundHostCache.get(ip) as string;
+
+  let hostname = '';
+  try {
+    const names = await dns.promises.reverse(ip);
+    hostname = names[0] || '';
+  } catch {
+    hostname = '';
+  }
+  const key =
+    String(hostname || ip || 'unknown')
+      .replace(/[^A-Za-z0-9._-]/g, '_')
+      .slice(0, 120) || 'unknown';
+  backgroundHostCache.set(ip, key);
+  return key;
+}
+
+function findBackgroundFile(key: string): string | null {
+  const dir = getBackgroundDir();
+  if (!fs.existsSync(dir)) return null;
+  const prefix = `${key}.`;
+  const match = fs.readdirSync(dir).find((file) => file.startsWith(prefix));
+  return match ? path.join(dir, match) : null;
+}
+
+/** 校验 PNG / JPEG / WebP 文件头 */
+function detectImageExtension(buffer: Buffer): 'png' | 'jpg' | 'webp' | null {
+  if (!buffer || buffer.length < 8) return null;
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return 'png';
+  }
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'jpg';
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.toString('ascii', 0, 4) === 'RIFF' &&
+    buffer.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
+// ==================== 远程状态 / WebSocket 命令 ====================
+
+function requireMainWindow(): Electron.BrowserWindow {
+  if (!mainWindowRef) throw new Error('主窗口未初始化');
+  return mainWindowRef;
+}
+
+/** 供 HTTP / WebSocket 共用的状态快照 */
+function getRemoteState() {
+  return {
+    currentSong,
+    isPlaying,
+    position: playPosition,
+    duration: playDuration,
+    builtinVolume,
+    systemVolume: getSystemVolume(),
+    eq: {
+      enabled: equalizerState.enabled,
+      preset: equalizerState.preset,
+      gains: equalizerState.gains,
+      presets: EQUALIZER_PRESETS.map((preset) => ({
+        id: preset.id,
+        label: preset.label
+      }))
+    },
+    queue: queueSnapshot
+  };
+}
+
+function broadcastState() {
+  if (!wsServer) return;
+  const payload = JSON.stringify({ type: 'state', data: getRemoteState() });
+  wsServer.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(payload);
+    }
+  });
+}
+
+function sendShortcut(action: string) {
+  requireMainWindow().webContents.send('global-shortcut', action);
+}
+
+function setBuiltinVolume(value: number) {
+  const next = Number(value);
+  if (!Number.isFinite(next)) throw new Error('内置音量参数不合法');
+  builtinVolume = Math.max(0, Math.min(1, next));
+  requireMainWindow().webContents.send('remote:set-volume', { value: builtinVolume });
+  return builtinVolume;
+}
+
+/** 内置音量未满 -> 调内置；已满 -> 调系统音量 */
+function adjustVolume(direction: 'up' | 'down') {
+  if (builtinVolume < 0.995) {
+    sendShortcut(direction === 'up' ? 'volumeUp' : 'volumeDown');
+    return {
+      target: 'builtin' as const,
+      builtinVolume,
+      systemVolume: getSystemVolume()
+    };
+  }
+  const systemVolume = changeSystemVolume(direction === 'up' ? 5 : -5);
+  return { target: 'system' as const, builtinVolume, systemVolume };
+}
+
+function applyEqualizer(body: any) {
+  const payload = body || {};
+  const enabled =
+    typeof payload.enabled === 'boolean' ? payload.enabled : equalizerState.enabled;
+  const requestedPreset =
+    typeof payload.preset === 'string' ? getEqualizerPreset(payload.preset) : null;
+  const preset = requestedPreset?.id || equalizerState.preset;
+  const gains = requestedPreset ? requestedPreset.gains : equalizerState.gains;
+
+  equalizerState = { enabled, preset, gains };
+  requireMainWindow().webContents.send('remote:eq-apply', { enabled, preset, gains });
+  return { enabled, preset };
+}
+
+function removeQueueSong(index: number) {
+  if (!Number.isInteger(index) || index < 0) throw new Error('队列下标不合法');
+  requireMainWindow().webContents.send('remote:remove-from-queue', { index });
+}
+
+function clearQueueSongs() {
+  requireMainWindow().webContents.send('remote:clear-queue');
+}
+
+function reorderQueueSongs(from: number, to: number) {
+  if (
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 0 ||
+    to < 0
+  ) {
+    throw new Error('队列参数不合法');
+  }
+  requireMainWindow().webContents.send('remote:reorder-queue', { from, to });
+}
+
+function normalizeRequestSongs(body: any) {
+  const songs = Array.isArray(body?.songs)
+    ? body.songs
+    : body?.song
+      ? [body.song]
+      : [];
+  return songs
+    .filter((item: any) => item && item.id && item.name)
+    .slice(0, 500)
+    .map((item: any) => ({
+      id: item.id,
+      name: item.name,
+      artist: item.artist || '',
+      album: item.album || '',
+      picUrl: item.picUrl || '',
+      duration: item.duration || 0,
+      requester: String(item.requester || body?.requester || '')
+    }));
+}
+
+function enqueueSongs(body: any, defaultPriority?: string) {
+  const valid = normalizeRequestSongs(body);
+  if (!valid.length) throw new Error('缺少歌曲信息');
+  const priority =
+    body?.priority === 'end'
+      ? 'end'
+      : body?.priority === 'next'
+        ? 'next'
+        : defaultPriority === 'end'
+          ? 'end'
+          : 'next';
+  requireMainWindow().webContents.send('remote:request-song', {
+    songs: valid,
+    priority,
+    requester: String(body?.requester || '')
+  });
+  return {
+    priority,
+    count: valid.length,
+    message: `已加入播放队列（${valid.length} 首）`
+  };
+}
+
+async function handleRemoteCommand(action: string, payload: any) {
+  const data = payload || {};
+  switch (action) {
+    case 'toggle':
+      sendShortcut('togglePlay');
+      break;
+    case 'prev':
+      sendShortcut('prevPlay');
+      break;
+    case 'next':
+      sendShortcut('nextPlay');
+      break;
+    case 'volume-up':
+      adjustVolume('up');
+      break;
+    case 'volume-down':
+      adjustVolume('down');
+      break;
+    case 'set-builtin-volume':
+      setBuiltinVolume(Number(data.value));
+      break;
+    case 'set-system-volume': {
+      const percent = Number(data.value ?? data.percent);
+      if (!Number.isFinite(percent)) throw new Error('系统音量参数不合法');
+      setSystemVolume(percent);
+      break;
+    }
+    case 'queue-delete':
+      removeQueueSong(Number(data.index));
+      break;
+    case 'queue-clear':
+      clearQueueSongs();
+      break;
+    case 'queue-reorder':
+      reorderQueueSongs(Number(data.from), Number(data.to));
+      break;
+    case 'eq':
+      applyEqualizer(data);
+      break;
+    case 'request':
+      enqueueSongs(data, activeConfig?.priority);
+      break;
+    default:
+      throw new Error(`未知命令: ${action}`);
+  }
+  broadcastState();
+}
+
 // 初始化远程控制服务
 export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
   mainWindowRef = mainWindow;
@@ -110,10 +377,12 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
     playPosition = 0;
     const rawDuration = Number(song?.dt || song?.duration || 0);
     playDuration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration;
+    broadcastState();
   });
 
   ipcMain.on('update-play-queue', (_, queue: any[]) => {
     queueSnapshot = Array.isArray(queue) ? queue.slice(0, 500) : [];
+    broadcastState();
   });
 
   // 播放进度（秒）：远程页用来高亮歌词 / 显示进度条
@@ -122,6 +391,14 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
     const duration = Number(progress?.duration);
     if (Number.isFinite(position) && position >= 0) playPosition = position;
     if (Number.isFinite(duration) && duration > 0) playDuration = duration;
+  });
+
+  // 内置音量（0-1）：渲染层每 500ms 上报一次
+  ipcMain.on('update-volume', (_, payload: any) => {
+    const value = Number(payload?.value);
+    if (!Number.isFinite(value)) return;
+    builtinVolume = Math.max(0, Math.min(1, value));
+    broadcastState();
   });
 
   // 均衡器状态：渲染层启动/修改后上报，远程页通过 /api/equalizer 读取
@@ -135,16 +412,18 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
         ? equalizer.gains
         : getEqualizerPresetGains(preset);
     equalizerState = { enabled: !!equalizer.enabled, preset, gains };
+    broadcastState();
   });
 
   // 监听播放状态变化
   ipcMain.on('update-play-state', (_, playing: boolean) => {
     isPlaying = playing;
+    broadcastState();
   });
 
   // 监听远程控制配置变化
   ipcMain.on('update-remote-control-config', (_, newConfig: RemoteControlConfig) => {
-    if (server) {
+    if (httpServer) {
       stopServer();
     }
 
@@ -172,13 +451,14 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
   }
 }
 
-// 启动远程控制服务器
+// 启动远程控制服务器（HTTP + WebSocket）
 function startServer(config: RemoteControlConfig) {
   if (!mainWindowRef) {
     console.error('主窗口未初始化，无法启动远程控制服务');
     return;
   }
 
+  activeConfig = config;
   app = express();
 
   // 跨域配置
@@ -189,7 +469,6 @@ function startServer(config: RemoteControlConfig) {
   app.use((req, res, next) => {
     const clientIp = req.ip || req.socket.remoteAddress || '';
     const cleanIp = clientIp.replace(/^::ffff:/, ''); // 移除IPv6前缀
-    console.log('config', config);
     if (config.allowedIps.length === 0 || config.allowedIps.includes(cleanIp)) {
       next();
     } else {
@@ -200,15 +479,70 @@ function startServer(config: RemoteControlConfig) {
   // 路由配置
   setupRoutes(app, config);
 
-  // 启动服务器
+  // 启动 HTTP + WebSocket
   try {
-    server = app.listen(config.port, '0.0.0.0', () => {
+    httpServer = http.createServer(app);
+    wsServer = new WebSocketServer({ server: httpServer, path: '/ws' });
+
+    wsServer.on('connection', (client, request) => {
+      const clientIp = (request.socket.remoteAddress || '').replace(/^::ffff:/, '');
+      if (config.allowedIps.length > 0 && !config.allowedIps.includes(clientIp)) {
+        client.close(1008, '未授权的IP地址');
+        return;
+      }
+
+      // 连接后立即推送一次完整状态
+      client.send(JSON.stringify({ type: 'state', data: getRemoteState() }));
+
+      client.on('message', async (raw) => {
+        let message: any;
+        try {
+          message = JSON.parse(raw.toString());
+        } catch {
+          return;
+        }
+        if (!message || message.type !== 'cmd') return;
+        const id = message.id;
+        try {
+          await handleRemoteCommand(String(message.action || ''), message.payload || {});
+          client.send(JSON.stringify({ type: 'ack', id, ok: true }));
+        } catch (error) {
+          client.send(
+            JSON.stringify({
+              type: 'ack',
+              id,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error)
+            })
+          );
+        }
+        broadcastState();
+      });
+    });
+
+    // 每 500ms 广播一次状态（状态变化时也会主动广播）
+    stateBroadcastTimer = setInterval(broadcastState, 500);
+
+    httpServer.listen(config.port, '0.0.0.0', () => {
       console.log(`远程控制服务已启动，监听端口: ${config.port}`);
       if (config.discovery !== false) startDiscovery(config.port);
     });
-    server.on('error', (error: NodeJS.ErrnoException) => {
+    httpServer.on('error', (error: NodeJS.ErrnoException) => {
       console.error(`远程控制服务启动失败（端口 ${config.port}）:`, error.message);
-      server = null;
+      httpServer = null;
+      if (wsServer) {
+        try {
+          wsServer.close();
+        } catch {
+          /* 已关闭 */
+        }
+        wsServer = null;
+      }
+      if (stateBroadcastTimer) {
+        clearInterval(stateBroadcastTimer);
+        stateBroadcastTimer = null;
+      }
+      activeConfig = null;
       if (error.code === 'EADDRINUSE') {
         console.error('端口被占用，请在设置中更换远程控制端口，或关闭占用该端口的程序');
       }
@@ -221,12 +555,32 @@ function startServer(config: RemoteControlConfig) {
 // 停止远程控制服务器
 function stopServer() {
   stopDiscovery();
-  if (server) {
-    server.close();
-    server = null;
-    app = null;
-    console.log('远程控制服务已停止');
+  if (stateBroadcastTimer) {
+    clearInterval(stateBroadcastTimer);
+    stateBroadcastTimer = null;
   }
+  if (wsServer) {
+    wsServer.clients.forEach((client) => {
+      try {
+        client.close();
+      } catch {
+        /* 已关闭 */
+      }
+    });
+    try {
+      wsServer.close();
+    } catch {
+      /* 已关闭 */
+    }
+    wsServer = null;
+  }
+  if (httpServer) {
+    httpServer.close();
+    httpServer = null;
+  }
+  app = null;
+  activeConfig = null;
+  console.log('远程控制服务已停止');
 }
 
 // 设置路由
@@ -237,62 +591,110 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       isPlaying,
       currentSong,
       position: playPosition,
-      duration: playDuration
+      duration: playDuration,
+      builtinVolume,
+      systemVolume: getSystemVolume()
     });
   });
 
   // 播放/暂停
   app.post('/api/toggle-play', (_, res) => {
-    if (!mainWindowRef) {
-      return res.status(500).json({ error: '主窗口未初始化' });
+    try {
+      sendShortcut('togglePlay');
+      res.json({ success: true, message: '已发送播放/暂停指令' });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
     }
-    mainWindowRef.webContents.send('global-shortcut', 'togglePlay');
-    res.json({ success: true, message: '已发送播放/暂停指令' });
   });
 
   // 上一首
   app.post('/api/prev', (_, res) => {
-    if (!mainWindowRef) {
-      return res.status(500).json({ error: '主窗口未初始化' });
+    try {
+      sendShortcut('prevPlay');
+      res.json({ success: true, message: '已发送上一首指令' });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
     }
-    mainWindowRef.webContents.send('global-shortcut', 'prevPlay');
-    res.json({ success: true, message: '已发送上一首指令' });
   });
 
   // 下一首
   app.post('/api/next', (_, res) => {
-    if (!mainWindowRef) {
-      return res.status(500).json({ error: '主窗口未初始化' });
+    try {
+      sendShortcut('nextPlay');
+      res.json({ success: true, message: '已发送下一首指令' });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
     }
-    mainWindowRef.webContents.send('global-shortcut', 'nextPlay');
-    res.json({ success: true, message: '已发送下一首指令' });
   });
 
-  // 音量加
+  // 音量加：内置音量未满调内置，已满调系统
   app.post('/api/volume-up', (_, res) => {
-    if (!mainWindowRef) {
-      return res.status(500).json({ error: '主窗口未初始化' });
+    try {
+      const result = adjustVolume('up');
+      broadcastState();
+      res.json({
+        success: true,
+        ...result,
+        message: result.target === 'builtin' ? '已调整内置音量' : '已调整系统音量'
+      });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
     }
-    mainWindowRef.webContents.send('global-shortcut', 'volumeUp');
-    res.json({ success: true, message: '已发送音量加指令' });
   });
 
   // 音量减
   app.post('/api/volume-down', (_, res) => {
-    if (!mainWindowRef) {
-      return res.status(500).json({ error: '主窗口未初始化' });
+    try {
+      const result = adjustVolume('down');
+      broadcastState();
+      res.json({
+        success: true,
+        ...result,
+        message: result.target === 'builtin' ? '已调整内置音量' : '已调整系统音量'
+      });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
     }
-    mainWindowRef.webContents.send('global-shortcut', 'volumeDown');
-    res.json({ success: true, message: '已发送音量减指令' });
+  });
+
+  // 系统音量（0-100）
+  app.get('/api/system-volume', (_, res) => {
+    res.json({ percent: getSystemVolume() });
+  });
+
+  app.post('/api/system-volume', (req, res) => {
+    const percent = Number(req.body?.percent ?? req.body?.value);
+    if (!Number.isFinite(percent)) {
+      return res.status(400).json({ error: '音量参数不合法' });
+    }
+    const value = setSystemVolume(percent);
+    broadcastState();
+    res.json({ success: true, percent: value });
+  });
+
+  // 内置音量直接设置（WS 不可用时的降级接口）
+  app.post('/api/builtin-volume', (req, res) => {
+    const value = Number(req.body?.value);
+    if (!Number.isFinite(value)) {
+      return res.status(400).json({ error: '音量参数不合法' });
+    }
+    try {
+      const next = setBuiltinVolume(value);
+      broadcastState();
+      res.json({ success: true, value: next });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '设置失败' });
+    }
   });
 
   // 收藏/取消收藏
   app.post('/api/toggle-favorite', (_, res) => {
-    if (!mainWindowRef) {
-      return res.status(500).json({ error: '主窗口未初始化' });
+    try {
+      sendShortcut('toggleFavorite');
+      res.json({ success: true, message: '已发送收藏/取消收藏指令' });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
     }
-    mainWindowRef.webContents.send('global-shortcut', 'toggleFavorite');
-    res.json({ success: true, message: '已发送收藏/取消收藏指令' });
   });
 
   // 服务信息（手机端连接后展示）
@@ -326,17 +728,13 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   // 均衡器：开关 / 切换预设，立即下发给渲染层应用
   app.post('/api/equalizer', (req, res) => {
-    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
-    const body = req.body || {};
-    const enabled = typeof body.enabled === 'boolean' ? body.enabled : equalizerState.enabled;
-    const requestedPreset =
-      typeof body.preset === 'string' ? getEqualizerPreset(body.preset) : null;
-    const preset = requestedPreset?.id || equalizerState.preset;
-    const gains = requestedPreset ? requestedPreset.gains : equalizerState.gains;
-
-    equalizerState = { enabled, preset, gains };
-    mainWindowRef.webContents.send('remote:eq-apply', { enabled, preset, gains });
-    res.json({ success: true, enabled, preset });
+    try {
+      const result = applyEqualizer(req.body || {});
+      broadcastState();
+      res.json({ success: true, ...result });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '应用均衡器失败' });
+    }
   });
 
   // 点歌搜索：走本机 QQ 中转适配服务（NCM 形状），支持分页
@@ -425,34 +823,13 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   // 手机点歌：支持单曲或整张歌单（按顺序插到当前歌曲之后）
   app.post('/api/request', (req, res) => {
-    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
-    const body = req.body || {};
-    const songs = Array.isArray(body.songs)
-      ? body.songs
-      : body.song
-        ? [body.song]
-        : [];
-    const valid = songs
-      .filter((item: any) => item && item.id && item.name)
-      .slice(0, 500)
-      .map((item: any) => ({
-        id: item.id,
-        name: item.name,
-        artist: item.artist || '',
-        album: item.album || '',
-        picUrl: item.picUrl || '',
-        duration: item.duration || 0,
-        requester: String(item.requester || body.requester || '')
-      }));
-    if (!valid.length) return res.status(400).json({ error: '缺少歌曲信息' });
-    const priority =
-      body.priority === 'end' ? 'end' : body.priority === 'next' ? 'next' : config.priority || 'next';
-    mainWindowRef.webContents.send('remote:request-song', {
-      songs: valid,
-      priority,
-      requester: String(body.requester || '')
-    });
-    res.json({ success: true, priority, count: valid.length, message: `已加入播放队列（${valid.length} 首）` });
+    try {
+      const result = enqueueSongs(req.body || {}, config.priority);
+      broadcastState();
+      res.json({ success: true, ...result });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : '缺少歌曲信息' });
+    }
   });
 
   // 手机点歌：按歌单 ID 取整张歌单的曲目
@@ -480,6 +857,139 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     }
   });
 
+  // 推荐歌单：代理本机适配层 /personalized，供远程页卡片区使用
+  app.get('/api/playlists', async (req, res) => {
+    const limit = Math.min(Math.max(Number(req.query.limit || 12), 1), 30);
+    try {
+      const response = await fetch(`${getAdapterBaseUrl()}/personalized?limit=${limit}`);
+      const data: any = await response.json();
+      const items = data?.playlists || data?.result || [];
+      const playlists = (Array.isArray(items) ? items : []).slice(0, limit).map((item: any) => ({
+        id: Number(item.id || 0),
+        name: item.name || '',
+        picUrl: item.picUrl || item.coverImgUrl || '',
+        trackCount: Number(item.trackCount || 0),
+        playCount: Number(item.playCount || 0),
+        description: item.description || item.copywriter || ''
+      }));
+      res.json({ code: 200, playlists });
+    } catch (error) {
+      console.error('获取推荐歌单失败:', error);
+      res.json({ code: 500, playlists: [], message: '获取推荐歌单失败' });
+    }
+  });
+
+  // 分享/扫码：生成当前远程页地址的二维码 PNG
+  app.get('/api/qr', async (req, res) => {
+    const text = String(req.query.text || '')
+      .trim()
+      .slice(0, 2048);
+    if (!text) return res.status(400).json({ error: '缺少二维码文本' });
+    try {
+      const buffer = await QRCode.toBuffer(text, {
+        type: 'png',
+        width: 360,
+        margin: 1,
+        errorCorrectionLevel: 'M'
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(buffer);
+    } catch (error) {
+      console.error('生成二维码失败:', error);
+      res.status(500).json({ error: '生成二维码失败' });
+    }
+  });
+
+  // ==================== 客户端本地上传背景 ====================
+  // 按客户端计算机名（反查失败用 IP）保存，每个客户端只保留最新一张
+
+  app.get('/api/background/image', async (req, res) => {
+    try {
+      const key = await resolveBackgroundClientKey(req);
+      const file = findBackgroundFile(key);
+      if (!file) return res.status(404).json({ error: '没有背景图片' });
+      const ext = path.extname(file).slice(1).toLowerCase();
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
+      res.type(ext === 'jpg' ? 'jpeg' : ext || 'png');
+      res.send(fs.readFileSync(file));
+    } catch (error) {
+      console.error('读取远程背景失败:', error);
+      res.status(500).json({ error: '读取背景失败' });
+    }
+  });
+
+  app.get('/api/background', async (req, res) => {
+    try {
+      const key = await resolveBackgroundClientKey(req);
+      const file = findBackgroundFile(key);
+      if (!file) return res.json({ url: null });
+      const stat = fs.statSync(file);
+      res.json({ url: `/api/background/image?v=${Math.round(stat.mtimeMs)}` });
+    } catch (error) {
+      console.error('获取远程背景信息失败:', error);
+      res.json({ url: null });
+    }
+  });
+
+  app.post(
+    '/api/background',
+    express.raw({ type: 'image/*', limit: '6mb' }),
+    async (req, res) => {
+      const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!buffer || !buffer.length) {
+        return res.status(400).json({ error: '缺少图片数据' });
+      }
+      const ext = detectImageExtension(buffer);
+      if (!ext) {
+        return res.status(400).json({ error: '仅支持 PNG / JPEG / WebP 图片' });
+      }
+      try {
+        const key = await resolveBackgroundClientKey(req);
+        const dir = ensureBackgroundDir();
+        // 同一客户端只保留最新一张：先删除同 key 的旧文件
+        for (const file of fs.readdirSync(dir)) {
+          if (file.startsWith(`${key}.`)) {
+            try {
+              fs.unlinkSync(path.join(dir, file));
+            } catch {
+              /* 忽略删除失败 */
+            }
+          }
+        }
+        const target = path.join(dir, `${key}.${ext}`);
+        fs.writeFileSync(target, buffer);
+        res.json({ url: `/api/background/image?v=${Date.now()}` });
+      } catch (error) {
+        console.error('保存远程背景失败:', error);
+        res.status(500).json({ error: '保存背景失败' });
+      }
+    }
+  );
+
+  app.delete('/api/background', async (req, res) => {
+    try {
+      const key = await resolveBackgroundClientKey(req);
+      const dir = getBackgroundDir();
+      if (fs.existsSync(dir)) {
+        for (const file of fs.readdirSync(dir)) {
+          if (file.startsWith(`${key}.`)) {
+            try {
+              fs.unlinkSync(path.join(dir, file));
+            } catch {
+              /* 忽略删除失败 */
+            }
+          }
+        }
+      }
+      res.json({ success: true });
+    } catch (error) {
+      console.error('删除远程背景失败:', error);
+      res.status(500).json({ error: '删除背景失败' });
+    }
+  });
+
   // 当前队列状态
   app.get('/api/queue', (_, res) => {
     res.json({
@@ -487,6 +997,8 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       isPlaying,
       position: playPosition,
       duration: playDuration,
+      builtinVolume,
+      systemVolume: getSystemVolume(),
       priority: config.priority || 'next',
       queue: queueSnapshot
     });
@@ -494,32 +1006,35 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   // 队列拖拽排序：把 from 移到 to
   app.post('/api/queue/reorder', (req, res) => {
-    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
-    const from = Number(req.body?.from);
-    const to = Number(req.body?.to);
-    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0) {
-      return res.status(400).json({ error: '参数不合法' });
+    try {
+      reorderQueueSongs(Number(req.body?.from), Number(req.body?.to));
+      broadcastState();
+      res.json({ success: true });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : '参数不合法' });
     }
-    mainWindowRef.webContents.send('remote:reorder-queue', { from, to });
-    res.json({ success: true });
   });
 
   // 删除队列中的某一首（按当前队列下标）
   app.delete('/api/queue/:index', (req, res) => {
-    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
-    const index = Number(req.params.index);
-    if (!Number.isInteger(index) || index < 0) {
-      return res.status(400).json({ error: '参数不合法' });
+    try {
+      removeQueueSong(Number(req.params.index));
+      broadcastState();
+      res.json({ success: true });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : '参数不合法' });
     }
-    mainWindowRef.webContents.send('remote:remove-from-queue', { index });
-    res.json({ success: true });
   });
 
   // 清空队列（桌面端默认保留当前播放）
   app.delete('/api/queue', (_, res) => {
-    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
-    mainWindowRef.webContents.send('remote:clear-queue');
-    res.json({ success: true });
+    try {
+      clearQueueSongs();
+      broadcastState();
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
+    }
   });
 
   // 赞助信息：转发本机中转适配层 /sponsor（qr_url 已在适配层拼成绝对地址）

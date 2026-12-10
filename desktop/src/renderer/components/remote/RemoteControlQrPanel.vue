@@ -33,6 +33,14 @@
           <div class="qr-url">{{ urlOf(ip) }}</div>
           <n-button text type="primary" size="tiny" @click="copyUrl(ip)">复制地址</n-button>
         </div>
+
+        <div v-if="sponsor.enabled && sponsor.qrUrl" class="qr-card qr-card--sponsor">
+          <div class="qr-img">
+            <img :src="sponsor.qrUrl" alt="赞助二维码" />
+          </div>
+          <div class="qr-url">{{ sponsor.title || '赞助支持' }}</div>
+          <div class="qr-sponsor-tip">扫码支持开发者</div>
+        </div>
       </div>
       <div class="qr-tip">
         有多个网卡时会全部列出，用手机能访问的那个；若打不开，请在系统防火墙放行端口
@@ -46,6 +54,10 @@
 import { useMessage } from 'naive-ui';
 import QRCode from 'qrcode';
 import { onMounted, ref, watch } from 'vue';
+
+import { loadSponsor, useSponsor } from '@/hooks/useSponsor';
+
+const { sponsor } = useSponsor();
 
 const props = withDefaults(
   defineProps<{
@@ -127,6 +139,7 @@ const refresh = async () => {
     const list = await window.electron.ipcRenderer.invoke('get-local-ip-addresses');
     ips.value = Array.isArray(list) ? list : [];
     await generateQrCodes();
+    await loadSponsor().catch(() => undefined);
   } catch (error) {
     console.error('刷新手机遥控地址失败:', error);
   } finally {
