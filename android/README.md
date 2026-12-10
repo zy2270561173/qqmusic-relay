@@ -31,7 +31,7 @@
 | 收藏 / 历史 | ✅ | DataStore 本地持久化 |
 | 设置 | ✅ | 账号、baseUrl、Token 只读展示（可清空/重新获取）、音质、深色/跟随系统、旋转封面、默认播放模式、歌词翻译 |
 | **局域网连接电脑/电视** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；`/api/info` 的 `type=tv` 显示「电视」；点歌自带点歌人 |
-| **已点队列** | ✅ | `/api/queue` 列表（序号/歌名/歌手/点歌人/播放中高亮）+ 上移/下移 + 长按拖拽排序（`/api/queue/reorder`）+ 顶部迷你传输控制 |
+| **已点队列** | ✅ | `/api/queue` 列表（序号/歌名/歌手/点歌人/播放中高亮）+ 上移/下移 + 长按拖拽排序 + 删除单曲 / 清空队列（旧桌面端 404 提示升级）+ 顶部迷你传输控制 |
 | **遥控器** | ✅ | 当前播放/进度（1.5s 轮询）、播放暂停/切歌/音量/收藏、均衡器开关与 9 个预设；断线可重连 |
 | **赞助支持** | ✅ | 设置页「支持开发」入口（`enabled=false` 隐藏）+ 二维码对话框；接口 `/api/sponsor`、`/api/sponsor/qr` |
 | **设备推荐** | ✅ | 搜索空态展示当前连接设备的 `/api/recommend`，可一键点歌 |
@@ -216,12 +216,15 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
 3. 桌面端「局域网远程控制」未开启。
 
-### 6.5 已点队列与排序（v5.4.0）
+### 6.5 已点队列与排序（v5.5.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
 | 队列列表 | `GET /api/queue` | `{currentSong,isPlaying,priority,queue:[{id,name,artist,picUrl,requester,current}]}`；序号从 1 显示、当前播放高亮 |
 | 排序 | `POST /api/queue/reorder` `{from,to}` | 序号从 0 开始；上移/下移按钮 + 长按拖拽（队列 ≤60 首启用拖拽，长队列用按钮），松手即提交并刷新 |
+| 删除单曲 | `DELETE /api/queue/{index}` | 每行垃圾桶按钮；**当前播放项**删除前二次确认（删除后桌面自动切下一首）；成功后刷新 |
+| 清空队列 | `DELETE /api/queue` | 标题栏「清空」按钮，二次确认「清空队列（保留当前播放）？」；成功后刷新 |
+| 旧版兼容 | — | 旧桌面端无上述接口返回 404 → 提示「桌面端版本过旧，请更新后再删除」，队列不变 |
 | 设备推荐 | `GET /api/recommend?limit=20` | 搜索空态「设备推荐」，点「点歌」直接投送 |
 | 点歌人 | `/api/request` | 每首歌与请求体顶层都带 `requester`，取当前登录账号昵称（无则用户名，再兜底「手机用户」） |
 | 大批量投送 | `/api/request` | 歌单先分页拉全（每页 100 循环到没有更多），再按 **500 首/批** 分批 POST；UI 提示「已分 N 批点给设备，共 M 首」 |
@@ -234,7 +237,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 设备类型取自 `/api/info.type`：`tv` → 电视图标/文案，其它 → 电脑。
 
-### 6.6 遥控器与队列入口（v5.4.0）
+### 6.6 遥控器与队列入口（v5.5.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -256,9 +259,13 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 |---|---|---|
 | ![搜索](docs/screenshots/search_chip.png) | ![播放页](docs/screenshots/player_chip.png) | ![我的](docs/screenshots/profile_remote.png) |
 
-| 已点队列 | 电视设备 | 设备推荐 |
+| 已点队列（删除/清空） | 删除当前播放确认 | 旧桌面端 404 提示 |
 |---|---|---|
-| ![队列](docs/screenshots/lan_queue.png) | ![电视](docs/screenshots/lan_tv.png) | ![推荐](docs/screenshots/search_recommend.png) |
+| ![队列](docs/screenshots/lan_queue.png) | ![确认](docs/screenshots/queue_confirm.png) | ![旧版](docs/screenshots/queue_old.png) |
+
+| 电视设备 | 设备推荐 | 队列空状态 |
+|---|---|---|
+| ![电视](docs/screenshots/lan_tv.png) | ![推荐](docs/screenshots/search_recommend.png) | ![空](docs/screenshots/queue_empty.png) |
 
 > 实测：用 mock 电视端（`type:"tv"`，端口 31890）验证了队列渲染、上移/下移、长按拖拽、reorder 请求与点歌人字段；
 > 运行中的真实桌面端仍是旧版本（`/api/queue` 无 `queue` 字段，`/api/recommend`、`/api/queue/reorder` 均 404），
@@ -496,9 +503,9 @@ OK (53 tests)
 
 ![我的页头像](docs/screenshots/profile_avatar.png)
 
-## 14. 应用更新（v5.4.0）
+## 14. 应用更新（v5.5.0）
 
-- 版本号：`versionName = "5.4.0"` / `versionCode = 540`，与 GitHub Release `v5.4.0` 对齐。
+- 版本号：`versionName = "5.5.0"` / `versionCode = 550`，与 GitHub Release `v5.5.0` 对齐。
 - 检查更新：`GET https://api.github.com/repos/zy2270561173/qqmusic-relay/releases/latest`
   - 比较 `tag_name` 去掉 `v` 与当前版本（逐段数字比较）；
   - 取 `assets` 中 `YunYin-Android-*.apk` 的 `browser_download_url`；
@@ -509,7 +516,7 @@ OK (53 tests)
 
 ![检查更新](docs/screenshots/settings_update.png)
 
-## 15. 赞助支持（v5.4.0）
+## 15. 赞助支持（v5.5.0）
 
 | 项 | 实现 |
 |---|---|

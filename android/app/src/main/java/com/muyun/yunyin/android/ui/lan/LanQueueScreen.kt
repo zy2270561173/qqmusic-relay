@@ -23,16 +23,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +73,7 @@ import com.muyun.yunyin.android.ui.components.LoadingState
 import com.muyun.yunyin.android.ui.components.rememberLoad
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+import android.widget.Toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -89,6 +96,11 @@ fun LanQueueScreen(
     val connected = lanState as? LanState.Connected
     var refresh by remember { mutableIntStateOf(0) }
     var reordering by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<QueueRow?>(null) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var localRows by remember { mutableStateOf<List<QueueRow>?>(null) }
     var draggingId by remember { mutableStateOf<Long?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -129,15 +141,75 @@ fun LanQueueScreen(
         }
     }
 
+    fun toast(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun performDelete(index: Int) {
+        if (deleting) return
+        deleting = true
+        actionError = null
+        scope.launch {
+            val result = ServiceLocator.lan.deleteQueueItem(index)
+            deleting = false
+            result.fold(
+                onSuccess = { toast("已删除") },
+                onFailure = {
+                    actionError = it.message ?: "删除失败"
+                    toast(actionError ?: "删除失败")
+                }
+            )
+            refresh++
+        }
+    }
+
+    fun performClear() {
+        if (deleting) return
+        deleting = true
+        actionError = null
+        scope.launch {
+            val result = ServiceLocator.lan.clearQueue()
+            deleting = false
+            result.fold(
+                onSuccess = { toast("队列已清空") },
+                onFailure = {
+                    actionError = it.message ?: "清空失败"
+                    toast(actionError ?: "清空失败")
+                }
+            )
+            refresh++
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
+        val canClear = (state as? LoadState.Success)?.data?.items?.isNotEmpty() == true
         DetailTopBar(
             onBack = onBack,
             title = "已点队列",
             actions = {
+                if (canClear) {
+                    TextButton(
+                        enabled = !deleting,
+                        onClick = { showClearConfirm = true }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "清空",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
                 IconButton(onClick = { refresh++ }) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -200,6 +272,17 @@ fun LanQueueScreen(
                     }
                 )
 
+                actionError?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
+                }
+
                 if (rows.size <= 60) {
                     // 短队列：支持长按拖拽
                     Column(
@@ -221,6 +304,11 @@ fun LanQueueScreen(
                                     onMoveDown = {
                                         submitReorder(row.originalIndex, row.originalIndex + 1)
                                     },
+                                    onDelete = {
+                                        if (row.item.current) pendingDelete = row
+                                        else performDelete(row.originalIndex)
+                                    },
+                                    deleting = deleting,
                                     modifier = Modifier
                                         .zIndex(if (draggingId == row.uid) 1f else 0f)
                                         .graphicsLayer {
@@ -291,7 +379,12 @@ fun LanQueueScreen(
                                 },
                                 onMoveDown = {
                                     submitReorder(row.originalIndex, row.originalIndex + 1)
-                                }
+                                },
+                                onDelete = {
+                                    if (row.item.current) pendingDelete = row
+                                    else performDelete(row.originalIndex)
+                                },
+                                deleting = deleting
                             )
                         }
                         item { Spacer(Modifier.height(16.dp)) }
@@ -299,6 +392,57 @@ fun LanQueueScreen(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { row ->
+        AlertDialog(
+            onDismissRequest = { if (!deleting) pendingDelete = null },
+            title = { Text("删除当前播放的歌曲？") },
+            text = {
+                Text("将删除《${row.item.name}》，桌面端会自动切到下一首。")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        val index = row.originalIndex
+                        pendingDelete = null
+                        performDelete(index)
+                    }
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { pendingDelete = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!deleting) showClearConfirm = false },
+            title = { Text("清空队列（保留当前播放）？") },
+            text = { Text("将删除队列中除当前播放外的所有歌曲，桌面端正在播放的歌曲不受影响。") },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        showClearConfirm = false
+                        performClear()
+                    }
+                ) {
+                    Text("清空", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { showClearConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 
@@ -344,6 +488,8 @@ private fun QueueRowView(
     enabled: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    onDelete: () -> Unit,
+    deleting: Boolean,
     modifier: Modifier = Modifier
 ) {
     val extra = LocalYunExtra.current
@@ -432,6 +578,19 @@ private fun QueueRowView(
                 imageVector = Icons.Rounded.ArrowDownward,
                 contentDescription = "下移",
                 tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                else extra.textFaint.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(
+            onClick = onDelete,
+            enabled = enabled && !deleting,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "删除",
+                tint = if (enabled && !deleting) MaterialTheme.colorScheme.error
                 else extra.textFaint.copy(alpha = 0.35f),
                 modifier = Modifier.size(18.dp)
             )

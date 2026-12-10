@@ -191,6 +191,31 @@ class LanRepository private constructor(private val context: Context) {
         }
     }
 
+    /** 删除队列第 [index] 首；旧桌面端 404 时提示升级。 */
+    suspend fun deleteQueueItem(index: Int): Result<Unit> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        return client.deleteQueueItem(host, index)
+            .recoverCatching { throw queueDeleteError(it) }
+            .onFailure { _lastError.value = it.message }
+    }
+
+    /** 清空队列（保留当前播放）；旧桌面端 404 时提示升级。 */
+    suspend fun clearQueue(): Result<Unit> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        return client.clearQueue(host)
+            .recoverCatching { throw queueDeleteError(it) }
+            .onFailure { _lastError.value = it.message }
+    }
+
+    private fun queueDeleteError(error: Throwable): IOException {
+        val message = error.message.orEmpty()
+        return if (message.contains("404")) {
+            IOException("桌面端版本过旧，请更新后再删除")
+        } else {
+            IOException(message.ifBlank { "删除失败" })
+        }
+    }
+
     /** 拉取设备端「已点队列」。 */
     suspend fun queue(): Result<LanQueue> {
         val host = connectedHost ?: return Result.failure(IOException("请先连接电脑"))

@@ -168,6 +168,27 @@ class LanClient {
         }
     }
 
+    /** 删除队列第 [index] 首（0 开始）。旧桌面端没有该接口，会返回 404。 */
+    suspend fun deleteQueueItem(host: LanHost, index: Int): Result<Unit> =
+        delete("${base(host)}/api/queue/$index").mapCatching { body ->
+            ensureQueueSuccess(body)
+            Unit
+        }
+
+    /** 清空队列（桌面端保留当前播放）。 */
+    suspend fun clearQueue(host: LanHost): Result<Unit> =
+        delete("${base(host)}/api/queue").mapCatching { body ->
+            ensureQueueSuccess(body)
+            Unit
+        }
+
+    private fun ensureQueueSuccess(body: String) {
+        val root = QqJson.obj(body) ?: return
+        if (root.str("success") == "false") {
+            error(root.str("message", "error") ?: "设备端拒绝操作")
+        }
+    }
+
     // ------------------------------------------------------------------
     // /api/recommend（设备推荐新歌）
     // ------------------------------------------------------------------
@@ -217,6 +238,13 @@ class LanClient {
     private suspend fun get(url: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder().url(url).get().build()
+            execute(request)
+        }.recoverCatching { throw it.asLanException() }
+    }
+
+    private suspend fun delete(url: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder().url(url).delete().build()
             execute(request)
         }.recoverCatching { throw it.asLanException() }
     }
