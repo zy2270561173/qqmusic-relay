@@ -9,6 +9,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.muyun.yunyin.tv.R
+import com.muyun.yunyin.tv.model.SearchType
 import com.muyun.yunyin.tv.player.PlaybackState
 import com.muyun.yunyin.tv.remote.RemoteState
 import com.muyun.yunyin.tv.ui.AppController
@@ -38,9 +39,10 @@ class BrowseScreen(
     private val controller: AppController,
     private val navigator: Navigator,
     initialTab: BrowseTab
-) : TvScreen(context) {
+) : TvScreen(context), KtvHost {
 
     private val navItems = LinkedHashMap<BrowseTab, TextView>()
+    private lateinit var navRail: LinearLayout
     private val contentHost = FrameLayout(context)
     private val miniPlayer = FrameLayout(context)
     private val viewCache = HashMap<BrowseTab, View>()
@@ -73,7 +75,7 @@ class BrowseScreen(
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         )
 
-        val navRail = vertical().apply {
+        navRail = vertical().apply {
             setBackgroundColor(color(R.color.tv_nav_bg))
             setPadding(dp(10), dp(18), dp(10), dp(14))
         }
@@ -170,6 +172,9 @@ class BrowseScreen(
 
     fun selectTab(tab: BrowseTab, moveFocus: Boolean) {
         currentTab = tab
+        val isHome = tab == BrowseTab.SONGS
+        // KTV 首页走全屏布局（无左侧导航 / 迷你播放条），其它页面保留导航栏
+        navRail.visibility = if (isHome) View.GONE else View.VISIBLE
         updateNavColors()
         val view = viewCache.getOrPut(tab) { createContent(tab) }
         contentHost.removeAllViews()
@@ -179,10 +184,32 @@ class BrowseScreen(
         )
         if (view is PlaybackAware) view.onPlaybackState(controller.playback.state.value)
         if (view is com.muyun.yunyin.tv.ui.RemoteAware) view.onRemoteState(controller.remote.state.value)
+        if (isHome) {
+            miniPlayer.visibility = View.GONE
+            (view as? KtvHomeView)?.onShown()
+        } else {
+            updateMiniPlayer(controller.playback.state.value)
+        }
         if (tab == BrowseTab.SEARCH && view is SearchView) view.focusInput()
         if (moveFocus) {
-            navItems[tab]?.post { navItems[tab]?.requestFocus() }
+            if (isHome) {
+                (view as? KtvHomeView)?.post { (view as? KtvHomeView)?.focusInitial() }
+            } else {
+                navItems[tab]?.post { navItems[tab]?.requestFocus() }
+            }
         }
+    }
+
+    /** 从 KTV 首页发起搜索：切到搜索页并直接执行关键词。 */
+    fun openSearch(query: String, type: SearchType) {
+        selectTab(BrowseTab.SEARCH, moveFocus = false)
+        (viewCache[BrowseTab.SEARCH] as? SearchView)?.submitExternal(query, type)
+    }
+
+    /** 只切换搜索分类，等用户输入。 */
+    fun openSearchType(type: SearchType) {
+        selectTab(BrowseTab.SEARCH, moveFocus = false)
+        (viewCache[BrowseTab.SEARCH] as? SearchView)?.selectTypeExternal(type)
     }
 
     private fun contentFirstFocus(): View? {
@@ -213,7 +240,7 @@ class BrowseScreen(
     }
 
     private fun createContent(tab: BrowseTab): View = when (tab) {
-        BrowseTab.SONGS -> HomeView(context, controller, navigator)
+        BrowseTab.SONGS -> KtvHomeView(context, controller, this)
         BrowseTab.QUEUE -> QueueView(context, controller, navigator)
         BrowseTab.SEARCH -> SearchView(context, controller, navigator)
         BrowseTab.RECOMMEND -> RecommendView(context, controller, navigator)
@@ -237,7 +264,18 @@ class BrowseScreen(
     // ------------------------------------------------------------------
 
     override fun onShown() {
-        navItems[currentTab]?.post { navItems[currentTab]?.requestFocus() }
+        if (currentTab == BrowseTab.SONGS) {
+            (contentHost.getChildAt(0) as? KtvHomeView)?.post {
+                (contentHost.getChildAt(0) as? KtvHomeView)?.focusInitial()
+            }
+        } else {
+            navItems[currentTab]?.post { navItems[currentTab]?.requestFocus() }
+        }
+    }
+
+    override fun onBack(): Boolean {
+        val home = viewCache[BrowseTab.SONGS] as? KtvHomeView
+        return currentTab == BrowseTab.SONGS && home?.closeKeyboard() == true
     }
 
     override fun onPlaybackChanged(state: PlaybackState) {
@@ -263,7 +301,29 @@ class BrowseScreen(
         )
     }
 
+    // ------------------------------------------------------------------
+    // KtvHost：首页磁贴/控制栏动作
+    // ------------------------------------------------------------------
+
+    override fun ktvOpenSearch(query: String, type: SearchType) = openSearch(query, type)
+
+    override fun ktvOpenSearchType(type: SearchType) = openSearchType(type)
+
+    override fun ktvOpenSettings() = selectTab(BrowseTab.SETTINGS, moveFocus = true)
+
+    override fun ktvOpenQueue() = selectTab(BrowseTab.QUEUE, moveFocus = true)
+
+    override fun ktvOpenRecommend() = selectTab(BrowseTab.RECOMMEND, moveFocus = true)
+
+    override fun ktvOpenPlayer() = navigator.openPlayer()
+
+    override fun ktvToast(text: String) = controller.postMessage(text)
+
     private fun updateMiniPlayer(state: PlaybackState) {
+        if (currentTab == BrowseTab.SONGS) {
+            miniPlayer.visibility = View.GONE
+            return
+        }
         val item = state.current
         if (item == null) {
             if (miniPlayer.visibility != View.GONE) {

@@ -118,6 +118,28 @@ class SearchView(
 
     override fun firstFocusTarget(): View = input
 
+    /** KTV 首页/内置键盘调用：切到指定分类并执行搜索。 */
+    fun submitExternal(query: String, type: SearchType) {
+        this.type = type
+        refreshTabs()
+        this.query = query.trim()
+        input.setText(query)
+        input.setSelection(input.text.length)
+        if (this.query.isEmpty()) {
+            showHint("输入关键词后搜索")
+        } else {
+            doSearch()
+        }
+    }
+
+    /** 只切换分类（歌星点歌/分类点歌），等待用户输入。 */
+    fun selectTypeExternal(type: SearchType) {
+        this.type = type
+        refreshTabs()
+        if (query.isNotBlank()) doSearch() else showHint("输入关键词后搜索")
+        input.requestFocus()
+    }
+
     fun focusInput() {
         input.post { input.requestFocus() }
     }

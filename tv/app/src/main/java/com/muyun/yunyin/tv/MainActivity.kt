@@ -57,11 +57,15 @@ class MainActivity : AppCompatActivity(), Navigator {
     private fun scaleTvContext(base: Context): Context {
         return runCatching {
             val metrics = base.resources.displayMetrics
-            if (metrics.widthPixels <= 0) return base
-            val targetDensity = metrics.widthPixels / 960f
-            if (metrics.density >= targetDensity * 0.95f) return base
+            val longSide = maxOf(metrics.widthPixels, metrics.heightPixels)
+            if (longSide <= 0) return base
+            // 把最长边固定为 960dp：1080p/4K 电视都能得到一致的字号与卡片比例；
+            // 手机上也能完整显示（避免 640dp 宽裁切）。
+            val targetDensity = longSide / 960f
+            val targetDpi = (targetDensity * 160f).toInt()
+            if (targetDpi <= 0 || kotlin.math.abs(metrics.densityDpi - targetDpi) < 8) return base
             val config = Configuration(base.resources.configuration)
-            config.densityDpi = (targetDensity * 160f).toInt()
+            config.densityDpi = targetDpi
             base.createConfigurationContext(config)
         }.getOrDefault(base)
     }
@@ -216,6 +220,7 @@ class MainActivity : AppCompatActivity(), Navigator {
     override fun onBackPressed() {
         val screen = current
         if (screen is MvScreen) screen.releasePlayer()
+        if (screen?.onBack() == true) return
         if (goBack()) return
         if (screen is BrowseScreen && screen.backToSongs()) return
         @Suppress("DEPRECATION")

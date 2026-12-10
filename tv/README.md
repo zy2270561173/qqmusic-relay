@@ -23,7 +23,7 @@
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | 登录 | ✅ | `POST /api/auth/login`（JSON）→ 自动 `POST /api/auth/token` 换 `X-API-Token`；`CookieJar` 持久化 `qr_session`；`/v1/…` 优先 Token，失败回退 Cookie |
-| 首页（K 歌风） | ✅ | 左侧导航（点歌/已点/搜索/推荐/设置）+ 右侧大卡片：每日推荐 Hero、推荐歌单、热门榜单、新歌速递 + 扫码点歌二维码 |
+| 首页（KTV 风，5.6.0 重做） | ✅ | 顶部「智能点歌系统」+ 搜索胶囊 + Wi-Fi/设置；左侧大 Hero（当前/新歌大封面），右侧「新歌」大卡 + 收藏/手机点歌/K歌记录三色块；6 个分类磁贴；底部 8 键控制栏；内置 26 字母键盘 |
 | 搜索 | ✅ | 歌曲/歌手/歌单/专辑/MV 五类；单曲一键点歌；歌单/专辑/歌手/榜单详情「整单点歌」「播放全部」 |
 | 已点队列 | ✅ | 当前播放卡片 + 队列列表（点歌人 / 序号 / 正在播放标记）；置顶、上移、下移、删除、清空；本地持久化 |
 | 播放页 | ✅ | 全屏逐字歌词（QRC 优先，LRC 回退）、封面背景、进度、播放模式、音质切换、快进快退 10s |
@@ -32,6 +32,7 @@
 | 扫码点歌 | ✅ | 电视首页/已点页显示二维码 `http://<TV-IP>:31890/`；手机浏览器打开即可搜索、点歌、看队列、控制播放 |
 | 检查更新 | ✅ | GitHub `releases/latest` → 版本比较 → `DownloadManager` 下载 APK → `FileProvider` 拉起安装器（未知来源需授权） |
 | 设置 | ✅ | 服务器地址、账号退出、音质、TV 名称、开机自启、局域网服务重启、检查更新、版本信息 |
+| 内置键盘 | ✅ | A-Z + 0-9 + 空格/删除/清空/取消/确定；D-pad 网格导航；输入同步到顶部搜索框；拼音/歌手/分类点歌复用 |
 | 单元测试 | ✅ | 44 个用例，覆盖协议 / JSON / 歌词 / 路由 / 真实 Socket / 版本比较 |
 
 ### 未实现 / 已知限制
@@ -91,7 +92,7 @@ app\build\outputs\apk\debug\app-debug.apk
 校验过的清单信息：
 
 ```
-package: com.muyun.yunyin.tv  versionName=5.2.0  versionCode=520
+package: com.muyun.yunyin.tv  versionName=5.6.0  versionCode=560
 sdkVersion:'19'   targetSdkVersion:'35'
 ```
 
@@ -237,8 +238,8 @@ app/src/main/java/com/muyun/yunyin/tv/
     ├── Ui.kt                 TV 焦点（放大 + 描边）、按钮/卡片/二维码/进度条
     ├── AppController.kt      登录/首页/搜索/队列/设置/更新等业务动作
     ├── Navigator.kt          页面跳转接口
-    └── screen/               Login / Browse / Home / Search / Queue / Detail /
-                              NowPlaying / Mv / Settings 页面
+    └── screen/               Login / Browse / KtvHome(5.6 首页) / LetterKeyboard /
+                              Home / Search / Queue / Detail / NowPlaying / Mv / Settings
 app/src/test/java/…           44 个 JVM 单元测试（无 Android 依赖）
 ```
 
@@ -340,15 +341,33 @@ armeabi-v7a，1920×1080 @160dpi。
 7. **已点页右侧操作列超出屏幕**：改为紧凑固定布局（二维码 96dp + 按钮 38dp），不再滚动。
 8. **启动页宽高测量错误导致文字竖排**：修正 boot 布局的 `MATCH_PARENT` 子项。
 
+### 9.5 5.6.0 KTV 首页 / 内置键盘验证（Android 15 测试机）
+
+设备：`192.168.31.229:5555`（vivo V2366GA，Android 15，横屏 1920×1080）。
+本轮只有该设备在线，未连接到 Hi3798MV200 电视盒子。
+
+| 验证项 | 结果 |
+|---|---|
+| 新版 KTV 首页渲染 | ✅ 顶栏 / 大 Hero / 新歌卡 / 三色块 / 6 磁贴 / 底部 8 键控制栏，与参考图布局一致 |
+| 内置 26 字母键盘 | ✅ 打开、A-Z/0-9/功能键网格、输入回显到顶部搜索框 |
+| 键盘提交搜索 | ✅ 输入 `JAY` → 搜索页返回周杰伦歌曲列表（夜曲/告白气球/晴天…） |
+| 手机点歌二维码弹窗 | ⚠️ 代码完成；测试设备前台被另一测试 App 频繁抢占，未能稳定截图 |
+| 返回键关闭键盘 | ⚠️ 已实现（`BrowseScreen.onBack` + 清单 `enableOnBackInvokedCallback=false`），受同一抢占影响未稳定复现 |
+| 真电视 D-pad 操作 | ❌ 电视盒子（192.168.31.119）当前离线，ADB 连接被拒绝 |
+
+![KTV 首页](docs/screenshots/09-ktv-home.png)
+![内置键盘](docs/screenshots/10-ktv-keyboard.png)
+![键盘搜索](docs/screenshots/11-ktv-search.png)
+
 ## 10. 验收记录
 
 | 项 | 结果 |
 |---|---|
 | `gradlew.bat assembleDebug` | **BUILD SUCCESSFUL** |
-| APK | `app/build/outputs/apk/debug/app-debug.apk`（约 13 MB） |
+| APK | `app/build/outputs/apk/debug/app-debug.apk`（约 13 MB，MD5 381f9cab553ab454fd4f3230b27edb9e） |
 | 清单 `minSdkVersion` | **19**（Android 4.4） |
 | `targetSdkVersion` / `compileSdkVersion` | 35 / 35 |
 | `gradlew.bat testDebugUnitTest` | **BUILD SUCCESSFUL**，44/44 通过 |
-| 真机运行 | ✅ Hi3798MV200 / Android 4.4.2（见 9.4 节与 screenshots） |
+| 真机运行 | ✅ Hi3798MV200 / Android 4.4.2（5.5.0 及以前，见 9.4）；5.6.0 首页在 Android 15 测试机验证（见 9.5） |
 | 构建日志 | `docs/build-log.txt`（clean → assembleDebug → testDebugUnitTest + aapt 清单） |
 | 手机端联调 | ⚠️ 未用真实手机 App；用手机浏览器（网页点歌）+ 协议脚本完成端到端验证 |
