@@ -109,6 +109,15 @@ data class LanEqualizer(
     val presets: List<EqualizerPreset> = emptyList()
 )
 
+/** 桌面端账号的成员歌单（`GET /api/library/playlists`）。 */
+data class LanPlaylist(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val coverUrl: String = "",
+    val songCount: Int = 0
+)
+
 sealed interface LanState {
     data object Disconnected : LanState
     data object Connecting : LanState

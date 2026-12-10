@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.net.UnknownHostException
 import java.net.SocketTimeoutException
 import java.net.ConnectException
@@ -25,6 +28,7 @@ class LanRepository private constructor(private val context: Context) {
 
     private val discovery = LanDiscovery()
     private val client = LanClient()
+    private val ws = LanWebSocket()
     private val prefs = context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow<LanState>(LanState.Disconnected)
@@ -41,6 +45,10 @@ class LanRepository private constructor(private val context: Context) {
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     val connectedHost: LanHost? get() = (_state.value as? LanState.Connected)?.host
+
+    /** WebSocket 实时状态（播放/音量/EQ/队列）；未连接时为 null，UI 回退 HTTP。 */
+    val wsSnapshot: StateFlow<WsSnapshot?> get() = ws.snapshot
+    val wsConnected: StateFlow<Boolean> get() = ws.connected
 
     // ------------------------------------------------------------------
     // 发现
@@ -75,6 +83,7 @@ class LanRepository private constructor(private val context: Context) {
             )
             prefs.edit().putString(KEY_LAST_HOST, resolved.toJson()).apply()
             _state.value = LanState.Connected(resolved, info)
+            ws.connect(resolved)
             _lastError.value = null
             Result.success(info)
         } else {
@@ -98,6 +107,7 @@ class LanRepository private constructor(private val context: Context) {
     }
 
     fun disconnect(clearSaved: Boolean = false) {
+        ws.close()
         _state.value = LanState.Disconnected
         if (clearSaved) prefs.edit().remove(KEY_LAST_HOST).apply()
     }
@@ -115,6 +125,7 @@ class LanRepository private constructor(private val context: Context) {
                     port = info.port
                 )
                 _state.value = LanState.Connected(resolved, info)
+                ws.connect(resolved)
             } else {
                 _state.value = LanState.Disconnected
             }
@@ -194,6 +205,10 @@ class LanRepository private constructor(private val context: Context) {
     /** 删除队列第 [index] 首；旧桌面端 404 时提示升级。 */
     suspend fun deleteQueueItem(index: Int): Result<Unit> {
         val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        if (ws.connected.value) {
+            ws.command("queue-delete", buildJsonObject { put("index", index) })
+                .onSuccess { return Result.success(Unit) }
+        }
         return client.deleteQueueItem(host, index)
             .recoverCatching { throw queueDeleteError(it) }
             .onFailure { _lastError.value = it.message }
@@ -202,6 +217,9 @@ class LanRepository private constructor(private val context: Context) {
     /** 清空队列（保留当前播放）；旧桌面端 404 时提示升级。 */
     suspend fun clearQueue(): Result<Unit> {
         val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        if (ws.connected.value) {
+            ws.command("queue-clear").onSuccess { return Result.success(Unit) }
+        }
         return client.clearQueue(host)
             .recoverCatching { throw queueDeleteError(it) }
             .onFailure { _lastError.value = it.message }
@@ -216,8 +234,9 @@ class LanRepository private constructor(private val context: Context) {
         }
     }
 
-    /** 拉取设备端「已点队列」。 */
+    /** 拉取设备端「已点队列」；WS 有推送时优先用实时数据。 */
     suspend fun queue(): Result<LanQueue> {
+        ws.snapshot.value?.queue?.let { return Result.success(it) }
         val host = connectedHost ?: return Result.failure(IOException("请先连接电脑"))
         return client.queue(host)
     }
@@ -225,7 +244,23 @@ class LanRepository private constructor(private val context: Context) {
     /** 调整设备队列顺序（从 0 开始）。 */
     suspend fun reorder(from: Int, to: Int): Result<Unit> {
         val host = connectedHost ?: return Result.failure(IOException("请先连接电脑"))
+        if (ws.connected.value) {
+            val payload = buildJsonObject {
+                put("from", from)
+                put("to", to)
+            }
+            ws.command("queue-reorder", payload).onSuccess { return Result.success(Unit) }
+        }
         return client.reorder(host, from, to).onFailure { _lastError.value = it.message }
+    }
+
+    /** 桌面端账号的成员歌单；接口不存在时返回空列表（UI 隐藏）。 */
+    suspend fun libraryPlaylists(): Result<List<LanPlaylist>> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        return client.libraryPlaylists(host).recoverCatching { error ->
+            val message = error.message ?: ""
+            if (message.contains("404")) emptyList() else throw error
+        }
     }
 
     /** 设备端推荐新歌。 */
@@ -236,16 +271,51 @@ class LanRepository private constructor(private val context: Context) {
 
     /** 当前播放状态（进度/播放中）。 */
     suspend fun status(): Result<LanStatus?> {
+        ws.snapshot.value?.status?.let { return Result.success(it) }
         val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
         return client.status(host)
     }
 
-    suspend fun togglePlay(): Result<Unit> = action("toggle-play")
-    suspend fun previous(): Result<Unit> = action("prev")
-    suspend fun next(): Result<Unit> = action("next")
-    suspend fun volumeUp(): Result<Unit> = action("volume-up")
-    suspend fun volumeDown(): Result<Unit> = action("volume-down")
+    suspend fun togglePlay(): Result<Unit> = wsOrHttp("toggle", "toggle-play")
+    suspend fun previous(): Result<Unit> = wsOrHttp("prev", "prev")
+    suspend fun next(): Result<Unit> = wsOrHttp("next", "next")
+    suspend fun volumeUp(): Result<Unit> = wsOrHttp("volume-up", "volume-up")
+    suspend fun volumeDown(): Result<Unit> = wsOrHttp("volume-down", "volume-down")
     suspend fun toggleFavorite(): Result<Unit> = action("toggle-favorite")
+
+    /** 内置音量 0..100（仅 WS；旧桌面端请用音量 ± 按钮）。 */
+    suspend fun setBuiltinVolume(value: Int): Result<Unit> = wsCommand(
+        "set-builtin-volume",
+        buildJsonObject { put("volume", value.coerceIn(0, 100)) },
+        fallbackMessage = "桌面端版本过旧，请更新后再用音量滑条"
+    )
+
+    /** 系统音量 0..100（仅 WS）。 */
+    suspend fun setSystemVolume(value: Int): Result<Unit> = wsCommand(
+        "set-system-volume",
+        buildJsonObject { put("volume", value.coerceIn(0, 100)) },
+        fallbackMessage = "桌面端版本过旧，请更新后再用音量滑条"
+    )
+
+    private suspend fun wsCommand(
+        action: String,
+        payload: JsonObject,
+        fallbackMessage: String
+    ): Result<Unit> {
+        if (ws.connected.value) {
+            val result = ws.command(action, payload)
+            if (result.isSuccess) return result
+        }
+        return Result.failure(IOException(fallbackMessage))
+    }
+
+    private suspend fun wsOrHttp(wsAction: String, httpPath: String): Result<Unit> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        if (ws.connected.value) {
+            ws.command(wsAction).onSuccess { return Result.success(Unit) }
+        }
+        return client.action(host, httpPath).onFailure { _lastError.value = it.message }
+    }
 
     private suspend fun action(path: String): Result<Unit> {
         val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
@@ -266,6 +336,13 @@ class LanRepository private constructor(private val context: Context) {
 
     suspend fun setEqualizer(enabled: Boolean? = null, preset: String? = null): Result<Unit> {
         val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        if (ws.connected.value) {
+            val payload = buildJsonObject {
+                if (enabled != null) put("enabled", enabled)
+                if (!preset.isNullOrBlank()) put("preset", preset)
+            }
+            ws.command("eq", payload).onSuccess { return Result.success(Unit) }
+        }
         return client.setEqualizer(host, enabled, preset)
             .recoverCatching { error ->
                 val message = error.message ?: ""

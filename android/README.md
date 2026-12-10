@@ -32,13 +32,13 @@
 | 设置 | ✅ | 账号、baseUrl、Token 只读展示（可清空/重新获取）、音质、深色/跟随系统、旋转封面、默认播放模式、歌词翻译 |
 | **局域网连接电脑/电视** | ✅ | UDP 31889 自动发现 + 手动 IP 兜底 + 记住并自动重连；`/api/info` 的 `type=tv` 显示「电视」；点歌自带点歌人 |
 | **已点队列** | ✅ | `/api/queue` 列表（序号/歌名/歌手/点歌人/播放中高亮）+ 上移/下移 + 长按拖拽排序 + 删除单曲 / 清空队列（旧桌面端 404 提示升级）+ 顶部迷你传输控制 |
-| **遥控器** | ✅ | 当前播放/进度（1.5s 轮询）、播放暂停/切歌/音量/收藏、均衡器开关与 9 个预设；断线可重连 |
+| **遥控器** | ✅ | 当前播放/进度（WebSocket 实时，失败回退 1.5s 轮询）、播放暂停/切歌/收藏、内置/系统音量滑条、均衡器开关与 9 个预设；断线可重连 |
 | **赞助支持** | ✅ | 设置页「支持开发」入口（`enabled=false` 隐藏）+ 二维码对话框；接口 `/api/sponsor`、`/api/sponsor/qr` |
 | **设备推荐** | ✅ | 搜索空态展示当前连接设备的 `/api/recommend`，可一键点歌 |
 | **应用更新** | ✅ | 设置页检查 GitHub Releases（ghfast 镜像兜底）、下载 APK 并拉起安装；启动静默检查可关 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
 | **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
-| 单元测试 | ✅ | 53 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status、equalizer、赞助解析（`scripts/run_unit_tests.bat`） |
+| 单元测试 | ✅ | 55 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status、equalizer、赞助、WS state 解析（`scripts/run_unit_tests.bat`） |
 | 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
 
 ---
@@ -216,7 +216,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
 3. 桌面端「局域网远程控制」未开启。
 
-### 6.5 已点队列与排序（v5.5.0）
+### 6.5 已点队列与排序（v5.6.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -237,7 +237,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 设备类型取自 `/api/info.type`：`tv` → 电视图标/文案，其它 → 电脑。
 
-### 6.6 遥控器与队列入口（v5.5.0）
+### 6.6 遥控器与队列入口（v5.6.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -250,6 +250,21 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | 断线 | — | 提示未连接，提供「重新连接上次设备」 |
 
 队列页顶部同样有迷你传输条（播放/暂停、上一首、下一首、进度），队列页本身就能当遥控器。
+
+### 6.7 WebSocket 实时通道（v5.6.0）
+
+- 连接设备时同时建立 `ws://<host>:31888/ws`：
+  - 服务端推送 `{type:'state', data:{currentSong,isPlaying,position,duration,builtinVolume,systemVolume,eq,queue}}`；
+  - App 发送 `{type:'cmd', id, action, payload}`，服务端回 `{type:'ack', id, ok, error}`。
+- 遥控器/队列页优先用 WS 实时刷新（界面显示「实时」）；WS 连接失败或断开时自动回退原有 HTTP 轮询与 HTTP 指令，功能不缺失。
+- 指令映射：`toggle / prev / next / volume-up / volume-down / set-builtin-volume / set-system-volume / queue-delete / queue-clear / queue-reorder / eq`。
+- 音量：WS 连接时显示「内置音量」「系统音量」两个滑条（0–100%，松手发送 `set-builtin-volume` / `set-system-volume`）；未连接时保留原有音量 ± 按钮。
+- 队列删除/清空/排序自动优先走 WS（`queue-delete / queue-clear / queue-reorder`），失败或旧版桌面端回退 HTTP DELETE。
+- 成员歌单：队列页调用 `GET /api/library/playlists` 展示账号歌单；删除接口尚未提供，按「隐藏按钮 + 提示」处理。
+
+| 遥控器（WS 实时 + 双音量滑条） | 队列（WS 实时 + 成员歌单） |
+|---|---|
+| ![遥控器 WS](docs/screenshots/remote_ws.png) | ![队列 WS](docs/screenshots/lan_queue.png) |
 
 | 遥控器 | 队列（含传输条） | 连接页入口 |
 |---|---|---|
@@ -389,7 +404,7 @@ JUnit version 4.13.2
 ...................
 Time: 0.124
 
-OK (53 tests)
+OK (55 tests)
 ```
 
 覆盖点：
@@ -503,9 +518,9 @@ OK (53 tests)
 
 ![我的页头像](docs/screenshots/profile_avatar.png)
 
-## 14. 应用更新（v5.5.0）
+## 14. 应用更新（v5.6.0）
 
-- 版本号：`versionName = "5.5.0"` / `versionCode = 550`，与 GitHub Release `v5.5.0` 对齐。
+- 版本号：`versionName = "5.6.0"` / `versionCode = 560`，与 GitHub Release `v5.6.0` 对齐。
 - 检查更新：`GET https://api.github.com/repos/zy2270561173/qqmusic-relay/releases/latest`
   - 比较 `tag_name` 去掉 `v` 与当前版本（逐段数字比较）；
   - 取 `assets` 中 `YunYin-Android-*.apk` 的 `browser_download_url`；
@@ -516,7 +531,7 @@ OK (53 tests)
 
 ![检查更新](docs/screenshots/settings_update.png)
 
-## 15. 赞助支持（v5.5.0）
+## 15. 赞助支持（v5.6.0）
 
 | 项 | 实现 |
 |---|---|

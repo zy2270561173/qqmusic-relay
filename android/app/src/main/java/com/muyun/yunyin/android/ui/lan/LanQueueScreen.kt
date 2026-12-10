@@ -63,6 +63,7 @@ import androidx.compose.ui.zIndex
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.remote.LanQueue
 import com.muyun.yunyin.android.remote.LanQueueItem
+import com.muyun.yunyin.android.remote.LanPlaylist
 import com.muyun.yunyin.android.remote.LanStatus
 import com.muyun.yunyin.android.remote.LanState
 import com.muyun.yunyin.android.ui.components.CoverImage
@@ -112,6 +113,13 @@ fun LanQueueScreen(
         ServiceLocator.lan.queue()
     }
     var status by remember { mutableStateOf<LanStatus?>(null) }
+    val ws by ServiceLocator.lan.wsSnapshot.collectAsState()
+    val wsConnected by ServiceLocator.lan.wsConnected.collectAsState()
+
+    // WebSocket 推送到新队列时刷新本地列表
+    LaunchedEffect(ws?.queue) {
+        if (ws?.queue != null) refresh++
+    }
 
     LaunchedEffect(connected?.host?.key) {
         if (connected == null) return@LaunchedEffect
@@ -119,6 +127,12 @@ fun LanQueueScreen(
             ServiceLocator.lan.status().onSuccess { status = it }
             delay(1500)
         }
+    }
+
+    var playlists by remember { mutableStateOf<List<LanPlaylist>>(emptyList()) }
+    LaunchedEffect(connected?.host?.key) {
+        if (connected == null) return@LaunchedEffect
+        ServiceLocator.lan.libraryPlaylists().onSuccess { playlists = it }
     }
 
     // 服务器数据刷新后同步本地拖拽副本
@@ -241,7 +255,8 @@ fun LanQueueScreen(
                 CurrentDeviceHeader(
                     deviceName = connected.host.name,
                     deviceLabel = connected.info?.deviceLabel ?: "电脑",
-                    queue = queue
+                    queue = queue,
+                    realtime = wsConnected
                 )
 
                 QueueTransportBar(
@@ -271,6 +286,10 @@ fun LanQueueScreen(
                         }
                     }
                 )
+
+                if (playlists.isNotEmpty()) {
+                    LibraryPlaylistSection(playlists)
+                }
 
                 actionError?.let { message ->
                     Text(
@@ -447,7 +466,12 @@ fun LanQueueScreen(
 }
 
 @Composable
-private fun CurrentDeviceHeader(deviceName: String, deviceLabel: String, queue: LanQueue) {
+private fun CurrentDeviceHeader(
+    deviceName: String,
+    deviceLabel: String,
+    queue: LanQueue,
+    realtime: Boolean = false
+) {
     val extra = LocalYunExtra.current
     Column(
         modifier = Modifier
@@ -458,9 +482,10 @@ private fun CurrentDeviceHeader(deviceName: String, deviceLabel: String, queue: 
             .padding(12.dp)
     ) {
         Text(
-            text = "$deviceName · $deviceLabel",
+            text = "$deviceName · $deviceLabel" + if (realtime) " · 实时" else "",
             style = MaterialTheme.typography.labelMedium,
-            color = LocalYunExtra.current.textFaint
+            color = if (realtime) MaterialTheme.colorScheme.primary
+            else LocalYunExtra.current.textFaint
         )
         Spacer(Modifier.height(4.dp))
         Text(
@@ -681,4 +706,58 @@ private fun formatRemoteTime(millis: Long): String {
     if (millis <= 0) return "00:00"
     val total = millis / 1000
     return "%02d:%02d".format(total / 60, total % 60)
+}
+
+/** 成员歌单：桌面端 DELETE 接口尚未提供时只展示，删除按钮隐藏并提示。 */
+@Composable
+private fun LibraryPlaylistSection(playlists: List<LanPlaylist>) {
+    val extra = LocalYunExtra.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(extra.glass)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = "成员歌单",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold
+        )
+        playlists.take(5).forEach { playlist ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CoverImage(
+                    url = playlist.coverUrl,
+                    modifier = Modifier.size(32.dp),
+                    corner = 8.dp
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${playlist.songCount} 首",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extra.textFaint
+                )
+            }
+        }
+        Text(
+            text = "歌单删除需桌面端更新后支持（当前版本暂无接口）",
+            style = MaterialTheme.typography.labelSmall,
+            color = extra.textFaint
+        )
+    }
 }

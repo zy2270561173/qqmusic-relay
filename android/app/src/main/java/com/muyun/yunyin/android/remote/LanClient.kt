@@ -145,18 +145,6 @@ class LanClient {
             )
         }
 
-    private fun parseQueueItem(obj: JsonObject): LanQueueItem? {
-        val name = obj.str("name", "title", "songname") ?: return null
-        return LanQueueItem(
-            id = obj.str("id", "mid", "songmid") ?: name,
-            name = name,
-            artist = obj.str("artist", "singer", "singerName", "artists") ?: "",
-            picUrl = obj.str("picUrl", "pic", "cover") ?: "",
-            requester = obj.str("requester", "nickname", "user") ?: "",
-            current = obj.str("current")?.toBoolean() ?: (obj.int("current") == 1)
-        )
-    }
-
     /** 调整队列顺序（序号从 0 开始）。 */
     suspend fun reorder(host: LanHost, from: Int, to: Int): Result<Unit> {
         return post("${base(host)}/api/queue/reorder", buildReorderPayload(from, to)).mapCatching { body ->
@@ -188,6 +176,30 @@ class LanClient {
             error(root.str("message", "error") ?: "设备端拒绝操作")
         }
     }
+
+    // ------------------------------------------------------------------
+    // /api/library/playlists（成员歌单，可能尚未提供）
+    // ------------------------------------------------------------------
+
+    suspend fun libraryPlaylists(host: LanHost): Result<List<LanPlaylist>> =
+        get("${base(host)}/api/library/playlists").mapCatching { body ->
+            val root = QqJson.obj(body) ?: return@mapCatching emptyList()
+            val data = root["data"]
+            val array = (data as? JsonArray)
+                ?: ((data as? JsonObject)?.get("playlists") as? JsonArray)
+                ?: JsonArray(emptyList())
+            array.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val name = obj.str("name", "title") ?: return@mapNotNull null
+                LanPlaylist(
+                    id = obj.str("id") ?: name,
+                    name = name,
+                    description = obj.str("description", "desc") ?: "",
+                    coverUrl = obj.str("cover", "coverUrl", "picUrl") ?: "",
+                    songCount = obj.int("song_count", "songCount", "count") ?: 0
+                )
+            }
+        }
 
     // ------------------------------------------------------------------
     // /api/recommend（设备推荐新歌）
@@ -382,4 +394,17 @@ private fun parseGains(obj: JsonObject?): Map<String, Float> {
         val text = (value as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
         text.toFloatOrNull()?.let { key to it }
     }.toMap()
+}
+
+/** 解析队列项（HTTP /api/queue 与 WS state 共用）。 */
+fun parseQueueItem(obj: JsonObject): LanQueueItem? {
+    val name = obj.str("name", "title", "songname") ?: return null
+    return LanQueueItem(
+        id = obj.str("id", "mid", "songmid") ?: name,
+        name = name,
+        artist = obj.str("artist", "singer", "singerName", "artists") ?: "",
+        picUrl = obj.str("picUrl", "pic", "cover") ?: "",
+        requester = obj.str("requester", "nickname", "user") ?: "",
+        current = obj.str("current")?.toBoolean() ?: (obj.int("current") == 1)
+    )
 }

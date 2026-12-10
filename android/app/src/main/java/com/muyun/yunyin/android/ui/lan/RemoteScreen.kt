@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +63,7 @@ import com.muyun.yunyin.android.remote.LanStatus
 import com.muyun.yunyin.android.ui.components.EmptyState
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -80,19 +83,33 @@ fun RemoteScreen(
     val connected = lanState as? LanState.Connected
     val extra = LocalYunExtra.current
 
+    val ws by ServiceLocator.lan.wsSnapshot.collectAsState()
+    val wsConnected by ServiceLocator.lan.wsConnected.collectAsState()
     var status by remember { mutableStateOf<LanStatus?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
     var equalizer by remember { mutableStateOf<LanEqualizer?>(null) }
     var equalizerError by remember { mutableStateOf<String?>(null) }
     var equalizerLoading by remember { mutableStateOf(false) }
     var reconnecting by remember { mutableStateOf(false) }
+    var builtinVolume by remember { mutableFloatStateOf(0f) }
+    var systemVolume by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(ws?.builtinVolume) {
+        ws?.builtinVolume?.let { builtinVolume = it.toFloat() }
+    }
+    LaunchedEffect(ws?.systemVolume) {
+        ws?.systemVolume?.let { systemVolume = it.toFloat() }
+    }
+
+    val displayStatus = ws?.status ?: status
+    val displayEqualizer = ws?.equalizer ?: equalizer
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    LaunchedEffect(connected?.host?.key) {
-        if (connected == null) return@LaunchedEffect
+    LaunchedEffect(connected?.host?.key, wsConnected) {
+        if (connected == null || wsConnected) return@LaunchedEffect
         while (true) {
             ServiceLocator.lan.status()
                 .onSuccess {
@@ -189,9 +206,10 @@ fun RemoteScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "${connected.host.endpoint} · ${connected.info?.deviceLabel ?: "电脑"}",
+                            text = "${connected.host.endpoint} · ${connected.info?.deviceLabel ?: "电脑"}" +
+                                if (wsConnected) " · 实时" else " · 轮询",
                             style = MaterialTheme.typography.labelSmall,
-                            color = extra.textFaint
+                            color = if (wsConnected) MaterialTheme.colorScheme.primary else extra.textFaint
                         )
                     }
                     Row(
@@ -221,7 +239,7 @@ fun RemoteScreen(
             item {
                 Spacer(Modifier.height(14.dp))
                 NowPlayingCard(
-                    status = status,
+                    status = displayStatus,
                     statusError = statusError,
                     onTogglePlay = {
                         scope.launch {
@@ -257,22 +275,49 @@ fun RemoteScreen(
                                 onFailure = { toast(it.message ?: "收藏失败") }
                             )
                         }
-                    }
+                    },
+                    showVolumeButtons = !wsConnected
                 )
+            }
+
+            if (wsConnected) {
+                item {
+                    Spacer(Modifier.height(14.dp))
+                    VolumeCard(
+                        builtinVolume = builtinVolume,
+                        systemVolume = systemVolume,
+                        onBuiltinChange = { builtinVolume = it },
+                        onBuiltinCommit = {
+                            scope.launch {
+                                ServiceLocator.lan.setBuiltinVolume(builtinVolume.roundToInt())
+                                    .onFailure { toast(it.message ?: "设置内置音量失败") }
+                            }
+                        },
+                        onSystemChange = { systemVolume = it },
+                        onSystemCommit = {
+                            scope.launch {
+                                ServiceLocator.lan.setSystemVolume(systemVolume.roundToInt())
+                                    .onFailure { toast(it.message ?: "设置系统音量失败") }
+                            }
+                        }
+                    )
+                }
             }
 
             item {
                 Spacer(Modifier.height(18.dp))
                 EqualizerCard(
-                    equalizer = equalizer,
+                    equalizer = displayEqualizer,
                     error = equalizerError,
                     loading = equalizerLoading,
                     onToggle = { enabled ->
                         scope.launch {
                             ServiceLocator.lan.setEqualizer(enabled = enabled).fold(
                                 onSuccess = {
-                                    ServiceLocator.lan.equalizer()
-                                        .onSuccess { equalizer = it }
+                                    if (!wsConnected) {
+                                        ServiceLocator.lan.equalizer()
+                                            .onSuccess { equalizer = it }
+                                    }
                                 },
                                 onFailure = { equalizerError = it.message }
                             )
@@ -282,8 +327,10 @@ fun RemoteScreen(
                         scope.launch {
                             ServiceLocator.lan.setEqualizer(preset = preset).fold(
                                 onSuccess = {
-                                    ServiceLocator.lan.equalizer()
-                                        .onSuccess { equalizer = it }
+                                    if (!wsConnected) {
+                                        ServiceLocator.lan.equalizer()
+                                            .onSuccess { equalizer = it }
+                                    }
                                 },
                                 onFailure = { equalizerError = it.message }
                             )
@@ -304,7 +351,8 @@ private fun NowPlayingCard(
     onNext: () -> Unit,
     onVolumeDown: () -> Unit,
     onVolumeUp: () -> Unit,
-    onFavorite: () -> Unit
+    onFavorite: () -> Unit,
+    showVolumeButtons: Boolean = true
 ) {
     val extra = LocalYunExtra.current
     Column(
@@ -558,4 +606,88 @@ internal fun formatTime(millis: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "%02d:%02d".format(minutes, seconds)
+}
+
+/** 内置音量 / 系统音量双滑条（WS state 实时回填）。 */
+@Composable
+private fun VolumeCard(
+    builtinVolume: Float,
+    systemVolume: Float,
+    onBuiltinChange: (Float) -> Unit,
+    onBuiltinCommit: () -> Unit,
+    onSystemChange: (Float) -> Unit,
+    onSystemCommit: () -> Unit
+) {
+    val extra = LocalYunExtra.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(extra.cardElevated)
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "音量",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "实时（WebSocket）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        VolumeSliderRow(
+            label = "内置音量",
+            value = builtinVolume,
+            onValueChange = onBuiltinChange,
+            onValueChangeFinished = onBuiltinCommit
+        )
+        Spacer(Modifier.height(6.dp))
+        VolumeSliderRow(
+            label = "系统音量",
+            value = systemVolume,
+            onValueChange = onSystemChange,
+            onValueChangeFinished = onSystemCommit
+        )
+        Text(
+            text = "内置音量未满 100% 时调内置，满 100% 后由桌面端自动切到系统音量。",
+            style = MaterialTheme.typography.labelSmall,
+            color = extra.textFaint
+        )
+    }
+}
+
+@Composable
+private fun VolumeSliderRow(
+    label: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(68.dp)
+        )
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = 0f..100f,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "${value.roundToInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(44.dp)
+        )
+    }
 }

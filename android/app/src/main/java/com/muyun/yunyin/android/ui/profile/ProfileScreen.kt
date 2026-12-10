@@ -277,7 +277,8 @@ fun ProfileScreen(
                 else -> "连接设备后可用（点此去连接）"
             },
             onClick = {
-                if (lanState is LanState.Connected) onOpenRemote else onOpenLan
+                // 注意要调用：if 表达式只返回函数引用的话，点击会“没反应”
+                if (lanState is LanState.Connected) onOpenRemote() else onOpenLan()
             }
         )
         Spacer(Modifier.height(8.dp))
