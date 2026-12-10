@@ -7,7 +7,7 @@ import { usePlaylistStore } from '@/store/modules/playlist';
 import type { SongResult } from '@/types/music';
 import { getEqualizerPreset, getEqualizerPresetGains } from '@/utils/equalizerPresets';
 import request from '@/utils/request';
-import { dedupeSongs } from '@/utils/songDedupe';
+import { dedupeSongs, planSongReplacement } from '@/utils/songDedupe';
 
 /** 网页/手机端没填昵称时的默认点歌人 */
 const DEFAULT_REQUESTER = '网页';
@@ -173,6 +173,25 @@ export function initRemoteRequest() {
     playlistStore.moveSong(from, to);
   });
 
+  // 远程页删除队列中的某一首
+  window.electron.ipcRenderer.on(
+    'remote:remove-from-queue',
+    (_event: unknown, payload: any) => {
+      const index = Number(payload?.index);
+      if (!Number.isInteger(index) || index < 0) return;
+      const song = playlistStore.playList[index];
+      if (!song || song.id === undefined || song.id === null) return;
+      playlistStore.removeSongs([song.id]);
+      sendQueueSnapshot();
+    }
+  );
+
+  // 远程页清空队列（保留当前播放）
+  window.electron.ipcRenderer.on('remote:clear-queue', () => {
+    playlistStore.clearQueue(true);
+    sendQueueSnapshot();
+  });
+
   // ==================== 均衡器同步 ====================
   const sendEqualizerState = () => {
     window.electron?.ipcRenderer.send('update-equalizer', {
@@ -232,34 +251,41 @@ export function initRemoteRequest() {
 
     const message = createDiscreteApi(['message']).message;
 
-    // 与当前队列 + 本批点歌内部去重（id 优先，其次歌名 + 歌手）
-    const { songs: uniqueSongs, skippedCount } = dedupeSongs(songs, playlistStore.playList);
+    // 先去重（本批保留最后一个），再对队列里同 key 的旧歌「删旧插新」
+    const plan = planSongReplacement(songs, playlistStore.playList);
+    const incomingSongs = plan.songs;
+    if (!incomingSongs.length) return;
 
-    if (!uniqueSongs.length) {
-      message.warning('歌曲已在队列中');
-      return;
+    if (plan.removeIds.length) {
+      playlistStore.removeSongs(plan.removeIds);
     }
 
     if (!playlistStore.playList.length) {
       const fallback = dedupeSongs(
         (await fetchFallbackSongs()) as SongResult[],
-        uniqueSongs
+        incomingSongs
       ).songs;
-      playlistStore.setPlayList([...uniqueSongs, ...fallback]);
-      void playerCore.setPlayMusic(uniqueSongs[0]);
+      playlistStore.setPlayList([...incomingSongs, ...fallback]);
+      void playerCore.setPlayMusic(incomingSongs[0]);
     } else if (payload.priority === 'end') {
-      playlistStore.setPlayList([...playlistStore.playList, ...uniqueSongs], true);
+      playlistStore.setPlayList([...playlistStore.playList, ...incomingSongs], true);
     } else {
       // 倒序逐首插入当前歌曲之后，保证整张歌单顺序正确
-      for (let index = uniqueSongs.length - 1; index >= 0; index -= 1) {
-        playlistStore.addToNextPlay(uniqueSongs[index]);
+      for (let index = incomingSongs.length - 1; index >= 0; index -= 1) {
+        playlistStore.addToNextPlay(incomingSongs[index]);
       }
     }
 
-    const requester = uniqueSongs[0]?.requestedBy || fallbackRequester;
-    message.success(
-      `已收到点歌：${uniqueSongs.length} 首${requester ? `（${requester}）` : ''}` +
-        (skippedCount > 0 ? `，${skippedCount} 首已在队列中` : '')
-    );
+    const requester = incomingSongs[0]?.requestedBy || fallbackRequester;
+    if (plan.replacedCount > 0 && plan.replacedCount === incomingSongs.length) {
+      message.success(
+        `已替换 ${plan.replacedCount} 首重复歌曲${requester ? `（${requester}）` : ''}`
+      );
+    } else {
+      message.success(
+        `已收到点歌：${incomingSongs.length} 首${requester ? `（${requester}）` : ''}` +
+          (plan.replacedCount > 0 ? `，替换 ${plan.replacedCount} 首重复歌曲` : '')
+      );
+    }
   });
 }

@@ -6,15 +6,37 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f2f2f7" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23007aff'/%3E%3Ctext x='16' y='24' font-size='20' text-anchor='middle' fill='white'%3E%E2%99%AA%3C/text%3E%3C/svg%3E"
     />
     <title>沄音 点歌台</title>
+    <script>
+      // 尽早应用已保存的主题/主色，避免刷新时闪一下默认样式
+      (function () {
+        try {
+          var saved = JSON.parse(localStorage.getItem('yunyin.remote.appearance') || 'null');
+          var theme = saved && saved.theme;
+          var dark =
+            theme === 'dark' ||
+            ((!theme || theme === 'system') &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+          if (saved && typeof saved.primary === 'string') {
+            document.documentElement.style.setProperty('--primary-color', saved.primary);
+          }
+        } catch (error) {
+          document.documentElement.setAttribute(
+            'data-theme',
+            window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+          );
+        }
+      })();
+    </script>
     <style>
       :root {
+        color-scheme: light;
         --primary-color: #007aff;
         --primary-soft: rgba(0, 122, 255, 0.1);
         --secondary-color: #5ac8fa;
@@ -31,8 +53,27 @@
         --shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 10px 30px rgba(0, 0, 0, 0.04);
       }
 
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --primary-color: #0a84ff;
+        --primary-soft: rgba(10, 132, 255, 0.18);
+        --secondary-color: #64d2ff;
+        --success-color: #30d158;
+        --danger-color: #ff453a;
+        --warning-color: #ff9f0a;
+        --light-gray: #000000;
+        --medium-gray: #2c2c2e;
+        --dark-gray: #8e8e93;
+        --text-color: #ffffff;
+        --text-secondary: #aeaeb2;
+        --background-color: #1c1c1e;
+        --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.25);
+      }
+
+      /* 未执行脚本前的系统主题兜底（脚本会给 html 写入 data-theme） */
       @media (prefers-color-scheme: dark) {
-        :root {
+        :root:not([data-theme='light']) {
+          color-scheme: dark;
           --primary-color: #0a84ff;
           --primary-soft: rgba(10, 132, 255, 0.18);
           --secondary-color: #64d2ff;
@@ -56,16 +97,47 @@
         -webkit-tap-highlight-color: transparent;
       }
 
+      html {
+        background-color: var(--light-gray);
+      }
+
+      /* 自定义背景层（纯色 / 渐变 / 图片，支持模糊与透明度） */
+      .custom-bg {
+        position: fixed;
+        inset: -48px;
+        z-index: -1;
+        pointer-events: none;
+        background-color: var(--light-gray);
+        background-position: center;
+        background-repeat: no-repeat;
+        background-size: cover;
+        transition:
+          opacity 0.3s ease,
+          filter 0.3s ease,
+          background-color 0.3s ease;
+      }
+
+      /* 使用渐变/图片背景时让卡片半透明，露出背景且保持可读性 */
+      body.has-custom-bg .card {
+        background-color: color-mix(in srgb, var(--background-color) 86%, transparent);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+      }
+
       body {
         font-family:
           -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'PingFang SC',
           'Microsoft YaHei', Arial, sans-serif;
         line-height: 1.55;
         color: var(--text-color);
-        background-color: var(--light-gray);
+        background-color: transparent;
         display: flex;
         flex-direction: column;
         min-height: 100vh;
+      }
+
+      body.modal-open {
+        overflow: hidden;
       }
 
       button {
@@ -1374,6 +1446,372 @@
         }
       }
 
+      /* ============ 队列操作 ============ */
+      .queue-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .link-btn.danger {
+        color: var(--danger-color);
+      }
+
+      .q-remove {
+        flex: none;
+        width: 26px;
+        height: 26px;
+        display: grid;
+        place-items: center;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--dark-gray);
+        font-size: 13px;
+        transition:
+          color 0.15s ease,
+          background 0.15s ease;
+      }
+
+      .q-remove:active {
+        color: var(--danger-color);
+        background: rgba(255, 59, 48, 0.12);
+      }
+
+      /* ============ 赞助 ============ */
+      .sponsor-entry-card {
+        padding: 0;
+        overflow: hidden;
+      }
+
+      .sponsor-entry {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 15px;
+        border: none;
+        background: transparent;
+        color: var(--text-color);
+        text-align: left;
+      }
+
+      .sponsor-heart {
+        flex: none;
+        font-size: 20px;
+        color: #ff3b30;
+        line-height: 1;
+      }
+
+      .sponsor-entry-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .sponsor-entry-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--primary-color);
+      }
+
+      .sponsor-entry-desc {
+        font-size: 12px;
+        color: var(--text-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .sponsor-entry-arrow {
+        flex: none;
+        color: var(--dark-gray);
+        font-size: 16px;
+      }
+
+      /* ============ 弹窗（赞助 / 外观） ============ */
+      .modal-mask {
+        position: fixed;
+        inset: 0;
+        z-index: 320;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(3px);
+        -webkit-backdrop-filter: blur(3px);
+      }
+
+      .modal-mask[hidden] {
+        display: none;
+      }
+
+      .modal-card {
+        width: 100%;
+        max-width: 520px;
+        max-height: calc(100vh - 32px);
+        overflow-y: auto;
+        padding: 16px;
+        border-radius: 16px;
+        background: var(--background-color);
+        color: var(--text-color);
+        border: 1px solid var(--medium-gray);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+      }
+
+      .modal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+
+      .modal-head h3 {
+        font-size: 17px;
+        font-weight: 700;
+      }
+
+      .modal-close {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        border: 1px solid var(--medium-gray);
+        background: var(--light-gray);
+        color: var(--text-secondary);
+        font-size: 13px;
+      }
+
+      .modal-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid var(--medium-gray);
+      }
+
+      .sponsor-card {
+        max-width: 400px;
+      }
+
+      .sponsor-body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        text-align: center;
+      }
+
+      .sponsor-desc {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--text-secondary);
+        white-space: pre-wrap;
+      }
+
+      .sponsor-qr-wrap {
+        width: 220px;
+        height: 220px;
+        display: grid;
+        place-items: center;
+        padding: 8px;
+        border-radius: 12px;
+        background: #fff;
+        border: 1px solid var(--medium-gray);
+      }
+
+      .sponsor-qr-wrap img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .sponsor-tip {
+        margin: 0;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      /* ============ 外观设置 ============ */
+      .ap-section {
+        padding: 12px 0;
+        border-top: 1px solid var(--medium-gray);
+      }
+
+      .ap-section:first-child {
+        padding-top: 0;
+        border-top: none;
+      }
+
+      .ap-label {
+        margin-bottom: 8px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .ap-segment {
+        display: flex;
+        gap: 4px;
+        padding: 3px;
+        border-radius: 10px;
+        background: var(--light-gray);
+      }
+
+      .ap-seg {
+        flex: 1;
+        height: 32px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 13px;
+        transition:
+          background 0.2s ease,
+          color 0.2s ease;
+      }
+
+      .ap-seg.active {
+        background: var(--background-color);
+        color: var(--primary-color);
+        font-weight: 600;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+      }
+
+      .ap-swatches {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .ap-swatch {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        cursor: pointer;
+        padding: 0;
+      }
+
+      .ap-swatch.active {
+        border-color: var(--text-color);
+        box-shadow: 0 0 0 2px var(--background-color);
+      }
+
+      .ap-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 8px;
+      }
+
+      .ap-row[hidden] {
+        display: none;
+      }
+
+      .ap-col {
+        margin-top: 8px;
+      }
+
+      .ap-col[hidden] {
+        display: none;
+      }
+
+      .ap-hint {
+        flex: none;
+        width: 44px;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .ap-value {
+        flex: none;
+        min-width: 42px;
+        text-align: right;
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .ap-color {
+        width: 44px;
+        height: 32px;
+        padding: 2px;
+        border-radius: 8px;
+        border: 1px solid var(--medium-gray);
+        background: var(--background-color);
+      }
+
+      .ap-input {
+        flex: 1;
+        min-width: 0;
+        height: 36px;
+        padding: 0 10px;
+        border-radius: 9px;
+        border: 1px solid var(--medium-gray);
+        background: var(--light-gray);
+        color: var(--text-color);
+        font-size: 13px;
+        outline: none;
+      }
+
+      .ap-input:focus {
+        border-color: var(--primary-color);
+      }
+
+      .ap-row input[type='range'] {
+        flex: 1;
+        min-width: 0;
+        accent-color: var(--primary-color);
+      }
+
+      .ap-reset {
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 9px;
+        border: 1px solid var(--medium-gray);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 13px;
+      }
+
+      .ap-done {
+        height: 34px;
+        padding: 0 18px;
+        border-radius: 9px;
+        border: none;
+        background: var(--primary-color);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .toast-wrap {
+        z-index: 500;
+      }
+
+      @media (max-width: 480px) {
+        .modal-mask {
+          padding: 10px;
+        }
+
+        .modal-card {
+          max-height: calc(100vh - 20px);
+          padding: 14px;
+          border-radius: 14px;
+        }
+
+        .sponsor-qr-wrap {
+          width: 200px;
+          height: 200px;
+        }
+      }
+
       @media (max-width: 350px) {
         .cover {
           width: 64px;
@@ -1396,6 +1834,7 @@
     </style>
   </head>
   <body>
+    <div id="customBg" class="custom-bg" aria-hidden="true"></div>
     <header class="app-header">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">♪</div>
@@ -1409,6 +1848,19 @@
           <span class="conn-dot"></span>
           <span id="connText">连接中</span>
         </span>
+        <button
+          id="appearanceBtn"
+          class="icon-btn"
+          type="button"
+          title="外观设置"
+          aria-label="外观设置"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <path
+              d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1.1.9-2 2-2h1.5A5.5 5.5 0 0 0 22 9c0-3.3-4.5-6-10-6zm-4.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"
+            />
+          </svg>
+        </button>
         <button id="refreshBtn" class="icon-btn" type="button" title="刷新全部" aria-label="刷新全部">
           ⟳
         </button>
@@ -1584,10 +2036,25 @@
         <div class="card queue-card">
           <div class="card-head">
             <h3>已点队列</h3>
-            <span id="queueCount" class="hint">0 首</span>
+            <div class="queue-head-actions">
+              <span id="queueCount" class="hint">0 首</span>
+              <button id="clearQueueBtn" class="link-btn danger" type="button">清空队列</button>
+            </div>
           </div>
-          <p class="hint" style="margin: -4px 0 10px">按住左侧 ☰ 拖动，可调整播放顺序</p>
+          <p class="hint" style="margin: -4px 0 10px">按住左侧 ☰ 拖动排序，点 ✕ 删除单曲</p>
           <div id="queueList" class="queue-list"></div>
+        </div>
+
+        <!-- 赞助支持（enabled 时显示） -->
+        <div id="sponsorCard" class="card sponsor-entry-card" hidden>
+          <button id="sponsorOpen" class="sponsor-entry" type="button">
+            <span class="sponsor-heart" aria-hidden="true">♥</span>
+            <span class="sponsor-entry-main">
+              <span id="sponsorEntryTitle" class="sponsor-entry-title">赞助支持</span>
+              <span class="sponsor-entry-desc">喜欢沄音？请作者喝杯咖啡</span>
+            </span>
+            <span class="sponsor-entry-arrow" aria-hidden="true">›</span>
+          </button>
         </div>
       </aside>
     </main>
@@ -1632,6 +2099,104 @@
       </div>
     </div>
 
+    <!-- 赞助弹窗 -->
+    <div id="sponsorModal" class="modal-mask" hidden>
+      <div class="modal-card sponsor-card" role="dialog" aria-modal="true" aria-labelledby="sponsorTitle">
+        <div class="modal-head">
+          <h3 id="sponsorTitle">赞助支持</h3>
+          <button id="sponsorClose" class="modal-close" type="button" aria-label="关闭">✕</button>
+        </div>
+        <div class="sponsor-body">
+          <p id="sponsorDesc" class="sponsor-desc"></p>
+          <div class="sponsor-qr-wrap">
+            <img id="sponsorQr" alt="赞助二维码" hidden />
+            <div id="sponsorQrEmpty" class="empty">二维码暂不可用</div>
+          </div>
+          <p class="sponsor-tip">扫码支持本项目，感谢你的支持</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 外观设置 -->
+    <div id="appearanceModal" class="modal-mask" hidden>
+      <div
+        class="modal-card appearance-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="appearanceTitle"
+      >
+        <div class="modal-head">
+          <h3 id="appearanceTitle">外观设置</h3>
+          <button id="appearanceClose" class="modal-close" type="button" aria-label="关闭">✕</button>
+        </div>
+
+        <section class="ap-section">
+          <div class="ap-label">主题</div>
+          <div id="themeSegment" class="ap-segment">
+            <button class="ap-seg" type="button" data-theme="light">浅色</button>
+            <button class="ap-seg" type="button" data-theme="dark">深色</button>
+            <button class="ap-seg" type="button" data-theme="system">跟随系统</button>
+          </div>
+        </section>
+
+        <section class="ap-section">
+          <div class="ap-label">主色</div>
+          <div id="primarySwatches" class="ap-swatches"></div>
+          <div class="ap-row">
+            <span class="ap-hint">自定义</span>
+            <input id="primaryColor" class="ap-color" type="color" value="#007aff" />
+          </div>
+        </section>
+
+        <section class="ap-section">
+          <div class="ap-label">背景</div>
+          <div id="bgModeSegment" class="ap-segment">
+            <button class="ap-seg" type="button" data-mode="solid">纯色</button>
+            <button class="ap-seg" type="button" data-mode="gradient">渐变</button>
+            <button class="ap-seg" type="button" data-mode="image">图片</button>
+          </div>
+
+          <div id="bgSolidRow" class="ap-row">
+            <span class="ap-hint">颜色</span>
+            <input id="bgColor" class="ap-color" type="color" value="#f2f2f7" />
+          </div>
+
+          <div id="bgGradientRow" class="ap-row">
+            <span class="ap-hint">渐变</span>
+            <input id="bgColor1" class="ap-color" type="color" value="#007aff" />
+            <input id="bgColor2" class="ap-color" type="color" value="#5ac8fa" />
+          </div>
+
+          <div id="bgImageRow" class="ap-col">
+            <input
+              id="bgImageUrl"
+              class="ap-input"
+              type="url"
+              inputmode="url"
+              placeholder="粘贴图片 URL，如 https://example.com/bg.jpg"
+            />
+          </div>
+
+          <div class="ap-row">
+            <span class="ap-hint">模糊</span>
+            <input id="bgBlur" type="range" min="0" max="30" step="1" value="0" />
+            <span id="bgBlurValue" class="ap-value">0</span>
+          </div>
+
+          <div class="ap-row">
+            <span class="ap-hint">透明度</span>
+            <input id="bgOpacity" type="range" min="10" max="100" step="1" value="100" />
+            <span id="bgOpacityValue" class="ap-value">100%</span>
+          </div>
+        </section>
+
+        <div class="modal-foot">
+          <button id="appearanceReset" class="ap-reset" type="button">恢复默认</button>
+          <button id="appearanceDone" class="ap-done" type="button">完成</button>
+        </div>
+      </div>
+    </div>
+
     <div id="toastWrap" class="toast-wrap" role="status" aria-live="polite"></div>
 
     <script>
@@ -1643,6 +2208,32 @@
         var REQUESTER_KEY = 'yunyin.remote.requester';
         var DEFAULT_REQUESTER = '网页';
         var MAX_REQUEST_SONGS = 500;
+
+        // ==================== 外观设置常量 ====================
+        var APPEARANCE_KEY = 'yunyin.remote.appearance';
+        var PRIMARY_PRESETS = [
+          '#007aff',
+          '#34c759',
+          '#ff9500',
+          '#ff3b30',
+          '#af52de',
+          '#ff2d55',
+          '#00c7be',
+          '#5856d6'
+        ];
+        var DEFAULT_APPEARANCE = {
+          theme: 'system',
+          primary: '#007aff',
+          background: {
+            mode: 'solid',
+            color: '',
+            color2: '#5ac8fa',
+            image: '',
+            blur: 0,
+            opacity: 100
+          }
+        };
+        var systemThemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
         var $ = function (id) {
           return document.getElementById(id);
@@ -1695,6 +2286,37 @@
           libraryBody: $('libraryBody'),
           queueList: $('queueList'),
           queueCount: $('queueCount'),
+          clearQueueBtn: $('clearQueueBtn'),
+          customBg: $('customBg'),
+          appearanceBtn: $('appearanceBtn'),
+          appearanceModal: $('appearanceModal'),
+          appearanceClose: $('appearanceClose'),
+          appearanceDone: $('appearanceDone'),
+          appearanceReset: $('appearanceReset'),
+          themeSegment: $('themeSegment'),
+          primarySwatches: $('primarySwatches'),
+          primaryColor: $('primaryColor'),
+          bgModeSegment: $('bgModeSegment'),
+          bgSolidRow: $('bgSolidRow'),
+          bgGradientRow: $('bgGradientRow'),
+          bgImageRow: $('bgImageRow'),
+          bgColor: $('bgColor'),
+          bgColor1: $('bgColor1'),
+          bgColor2: $('bgColor2'),
+          bgImageUrl: $('bgImageUrl'),
+          bgBlur: $('bgBlur'),
+          bgBlurValue: $('bgBlurValue'),
+          bgOpacity: $('bgOpacity'),
+          bgOpacityValue: $('bgOpacityValue'),
+          sponsorCard: $('sponsorCard'),
+          sponsorOpen: $('sponsorOpen'),
+          sponsorEntryTitle: $('sponsorEntryTitle'),
+          sponsorModal: $('sponsorModal'),
+          sponsorClose: $('sponsorClose'),
+          sponsorTitle: $('sponsorTitle'),
+          sponsorDesc: $('sponsorDesc'),
+          sponsorQr: $('sponsorQr'),
+          sponsorQrEmpty: $('sponsorQrEmpty'),
           toastWrap: $('toastWrap'),
           fsView: $('fullscreenView'),
           fsClose: $('fsClose'),
@@ -1749,7 +2371,14 @@
             preset: 'flat',
             presets: [],
             saving: false
-          }
+          },
+          sponsor: {
+            enabled: false,
+            title: '赞助支持',
+            description: '',
+            qrUrl: ''
+          },
+          appearance: loadAppearance()
         };
 
         // ==================== 工具 ====================
@@ -2916,13 +3545,50 @@
             requester.className = 'q-requester';
             requester.textContent = song.requester || '匿名';
 
+            var removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'q-remove';
+            removeBtn.textContent = '✕';
+            removeBtn.title = '从队列移除';
+            removeBtn.setAttribute('aria-label', '从队列移除');
+            removeBtn.addEventListener('click', function (event) {
+              event.stopPropagation();
+              void removeQueueItem(index);
+            });
+
             item.appendChild(handle);
             item.appendChild(num);
             item.appendChild(cover);
             item.appendChild(meta);
             item.appendChild(requester);
+            item.appendChild(removeBtn);
             el.queueList.appendChild(item);
           });
+        }
+
+        async function removeQueueItem(index) {
+          try {
+            await api('/api/queue/' + encodeURIComponent(String(index)), { method: 'DELETE' });
+            toast('已从队列移除');
+            setTimeout(function () {
+              loadQueue(true);
+            }, 350);
+          } catch (error) {
+            toast(error.message || '删除失败', 'error');
+          }
+        }
+
+        async function clearQueue() {
+          if (!window.confirm('确定清空队列吗？当前播放的歌曲会保留')) return;
+          try {
+            await api('/api/queue', { method: 'DELETE' });
+            toast('已清空队列');
+            setTimeout(function () {
+              loadQueue(true);
+            }, 350);
+          } catch (error) {
+            toast(error.message || '清空失败', 'error');
+          }
         }
 
         // ---- 队列拖拽（pointer 事件，鼠标 / 触屏通用） ----
@@ -3047,6 +3713,342 @@
           setTimeout(function () {
             loadQueue(true);
           }, 400);
+        }
+
+        // ==================== 外观设置 ====================
+        function cloneAppearance() {
+          return JSON.parse(JSON.stringify(DEFAULT_APPEARANCE));
+        }
+
+        function normalizeHex(value, fallback) {
+          var text = String(value || '').trim();
+          if (/^#[0-9a-f]{6}$/i.test(text)) return text.toLowerCase();
+          if (/^#[0-9a-f]{3}$/i.test(text)) {
+            return (
+              '#' +
+              text
+                .slice(1)
+                .split('')
+                .map(function (char) {
+                  return char + char;
+                })
+                .join('')
+            ).toLowerCase();
+          }
+          return fallback;
+        }
+
+        function hexToRgba(hex, alpha) {
+          var value = String(hex || '').replace('#', '');
+          if (value.length === 3) {
+            value = value
+              .split('')
+              .map(function (char) {
+                return char + char;
+              })
+              .join('');
+          }
+          if (!/^[0-9a-f]{6}$/i.test(value)) return 'rgba(0,122,255,' + alpha + ')';
+          var r = parseInt(value.slice(0, 2), 16);
+          var g = parseInt(value.slice(2, 4), 16);
+          var b = parseInt(value.slice(4, 6), 16);
+          return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+        }
+
+        function resolveTheme(theme) {
+          if (theme === 'dark') return 'dark';
+          if (theme === 'light') return 'light';
+          return systemThemeMedia.matches ? 'dark' : 'light';
+        }
+
+        function themeSolidColor(theme) {
+          return theme === 'dark' ? '#000000' : '#f2f2f7';
+        }
+
+        function loadAppearance() {
+          var appearance = cloneAppearance();
+          var saved = null;
+          try {
+            saved = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || 'null');
+          } catch (error) {
+            saved = null;
+          }
+          if (!saved || typeof saved !== 'object') return appearance;
+
+          if (saved.theme === 'light' || saved.theme === 'dark' || saved.theme === 'system') {
+            appearance.theme = saved.theme;
+          }
+          if (typeof saved.primary === 'string') {
+            appearance.primary = normalizeHex(saved.primary, appearance.primary);
+          }
+
+          var bg = saved.background && typeof saved.background === 'object' ? saved.background : {};
+          if (bg.mode === 'solid' || bg.mode === 'gradient' || bg.mode === 'image') {
+            appearance.background.mode = bg.mode;
+          }
+          if (typeof bg.color === 'string') {
+            appearance.background.color = bg.color ? normalizeHex(bg.color, '') : '';
+          }
+          if (typeof bg.color2 === 'string' && bg.color2) {
+            appearance.background.color2 = normalizeHex(bg.color2, appearance.background.color2);
+          }
+          if (typeof bg.image === 'string') {
+            appearance.background.image = bg.image.slice(0, 2000);
+          }
+          var blur = Number(bg.blur);
+          if (Number.isFinite(blur)) {
+            appearance.background.blur = Math.max(0, Math.min(30, Math.round(blur)));
+          }
+          var opacity = Number(bg.opacity);
+          if (Number.isFinite(opacity)) {
+            appearance.background.opacity = Math.max(10, Math.min(100, Math.round(opacity)));
+          }
+          return appearance;
+        }
+
+        var appearanceSaveTimer = null;
+        function saveAppearance(immediate) {
+          if (appearanceSaveTimer) {
+            clearTimeout(appearanceSaveTimer);
+            appearanceSaveTimer = null;
+          }
+          var persist = function () {
+            try {
+              localStorage.setItem(APPEARANCE_KEY, JSON.stringify(state.appearance));
+            } catch (error) {
+              /* 隐私模式忽略 */
+            }
+          };
+          if (immediate) persist();
+          else appearanceSaveTimer = setTimeout(persist, 200);
+        }
+
+        function updateAppearanceControls() {
+          var appearance = state.appearance;
+          var bg = appearance.background;
+          var theme = resolveTheme(appearance.theme);
+
+          Array.prototype.forEach.call(el.themeSegment.children, function (button) {
+            button.classList.toggle('active', button.dataset.theme === appearance.theme);
+          });
+          Array.prototype.forEach.call(el.primarySwatches.children, function (button) {
+            button.classList.toggle(
+              'active',
+              String(button.dataset.color).toLowerCase() === appearance.primary.toLowerCase()
+            );
+          });
+          el.primaryColor.value = appearance.primary;
+
+          Array.prototype.forEach.call(el.bgModeSegment.children, function (button) {
+            button.classList.toggle('active', button.dataset.mode === bg.mode);
+          });
+          el.bgSolidRow.hidden = bg.mode !== 'solid';
+          el.bgGradientRow.hidden = bg.mode !== 'gradient';
+          el.bgImageRow.hidden = bg.mode !== 'image';
+          el.bgColor.value = bg.color || themeSolidColor(theme);
+          el.bgColor1.value = bg.color || appearance.primary;
+          el.bgColor2.value = bg.color2;
+          if (document.activeElement !== el.bgImageUrl) {
+            el.bgImageUrl.value = bg.image;
+          }
+          el.bgBlur.value = String(bg.blur);
+          el.bgBlurValue.textContent = String(bg.blur);
+          el.bgOpacity.value = String(bg.opacity);
+          el.bgOpacityValue.textContent = bg.opacity + '%';
+        }
+
+        function applyAppearance() {
+          var appearance = state.appearance;
+          var bg = appearance.background;
+          var theme = resolveTheme(appearance.theme);
+          var root = document.documentElement;
+
+          root.setAttribute('data-theme', theme);
+          root.style.setProperty('--primary-color', appearance.primary);
+          root.style.setProperty(
+            '--primary-soft',
+            hexToRgba(appearance.primary, theme === 'dark' ? 0.24 : 0.12)
+          );
+
+          var solidColor = bg.color || themeSolidColor(theme);
+          var hasImage = bg.mode === 'image' && !!bg.image;
+          var hasGradient = bg.mode === 'gradient';
+
+          if (hasImage) {
+            el.customBg.style.backgroundImage = 'url("' + bg.image.replace(/"/g, '%22') + '")';
+            el.customBg.style.backgroundColor = 'transparent';
+          } else if (hasGradient) {
+            el.customBg.style.backgroundImage =
+              'linear-gradient(135deg, ' +
+              (bg.color || appearance.primary) +
+              ', ' +
+              (bg.color2 || '#5ac8fa') +
+              ')';
+            el.customBg.style.backgroundColor = 'transparent';
+          } else {
+            el.customBg.style.backgroundImage = 'none';
+            el.customBg.style.backgroundColor = solidColor;
+          }
+          el.customBg.style.filter = bg.blur > 0 ? 'blur(' + bg.blur + 'px)' : 'none';
+          el.customBg.style.opacity = String(bg.opacity / 100);
+          document.body.classList.toggle(
+            'has-custom-bg',
+            hasImage || hasGradient || bg.blur > 0 || bg.opacity < 100
+          );
+
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : solidColor);
+
+          updateAppearanceControls();
+        }
+
+        function openAppearance() {
+          updateAppearanceControls();
+          el.appearanceModal.hidden = false;
+          document.body.classList.add('modal-open');
+        }
+
+        function closeAppearance() {
+          el.appearanceModal.hidden = true;
+          if (el.sponsorModal.hidden) document.body.classList.remove('modal-open');
+        }
+
+        function resetAppearance() {
+          state.appearance = cloneAppearance();
+          applyAppearance();
+          saveAppearance(true);
+          toast('已恢复默认外观');
+        }
+
+        function buildAppearanceControls() {
+          el.primarySwatches.innerHTML = '';
+          PRIMARY_PRESETS.forEach(function (color) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'ap-swatch';
+            button.dataset.color = color;
+            button.style.background = color;
+            button.title = color;
+            button.setAttribute('aria-label', '主色 ' + color);
+            button.addEventListener('click', function () {
+              state.appearance.primary = color;
+              applyAppearance();
+              saveAppearance();
+            });
+            el.primarySwatches.appendChild(button);
+          });
+
+          Array.prototype.forEach.call(el.themeSegment.children, function (button) {
+            button.addEventListener('click', function () {
+              state.appearance.theme = button.dataset.theme;
+              applyAppearance();
+              saveAppearance();
+            });
+          });
+
+          Array.prototype.forEach.call(el.bgModeSegment.children, function (button) {
+            button.addEventListener('click', function () {
+              state.appearance.background.mode = button.dataset.mode;
+              applyAppearance();
+              saveAppearance();
+            });
+          });
+
+          el.primaryColor.addEventListener('input', function () {
+            state.appearance.primary = normalizeHex(this.value, state.appearance.primary);
+            applyAppearance();
+            saveAppearance();
+          });
+
+          el.bgColor.addEventListener('input', function () {
+            state.appearance.background.color = normalizeHex(this.value, '');
+            applyAppearance();
+            saveAppearance();
+          });
+          el.bgColor1.addEventListener('input', function () {
+            state.appearance.background.color = normalizeHex(this.value, '');
+            applyAppearance();
+            saveAppearance();
+          });
+          el.bgColor2.addEventListener('input', function () {
+            state.appearance.background.color2 = this.value;
+            applyAppearance();
+            saveAppearance();
+          });
+
+          var imageTimer = null;
+          el.bgImageUrl.addEventListener('input', function () {
+            var value = el.bgImageUrl.value.trim();
+            if (imageTimer) clearTimeout(imageTimer);
+            imageTimer = setTimeout(function () {
+              state.appearance.background.image = value;
+              applyAppearance();
+              saveAppearance();
+            }, 400);
+          });
+
+          el.bgBlur.addEventListener('input', function () {
+            state.appearance.background.blur = Math.max(0, Number(this.value) || 0);
+            applyAppearance();
+            saveAppearance();
+          });
+          el.bgOpacity.addEventListener('input', function () {
+            state.appearance.background.opacity = Math.max(10, Number(this.value) || 100);
+            applyAppearance();
+            saveAppearance();
+          });
+
+          el.appearanceBtn.addEventListener('click', openAppearance);
+          el.appearanceClose.addEventListener('click', closeAppearance);
+          el.appearanceDone.addEventListener('click', closeAppearance);
+          el.appearanceReset.addEventListener('click', resetAppearance);
+          el.appearanceModal.addEventListener('click', function (event) {
+            if (event.target === el.appearanceModal) closeAppearance();
+          });
+        }
+
+        // ==================== 赞助 ====================
+        async function loadSponsor() {
+          try {
+            var data = await api('/api/sponsor');
+            if (!data || data.enabled !== true || !data.qr_url) {
+              state.sponsor.enabled = false;
+              el.sponsorCard.hidden = true;
+              return;
+            }
+            state.sponsor = {
+              enabled: true,
+              title: data.title || '赞助支持',
+              description: data.description || '',
+              qrUrl: data.qr_url
+            };
+            el.sponsorEntryTitle.textContent = state.sponsor.title;
+            el.sponsorCard.hidden = false;
+          } catch (error) {
+            state.sponsor.enabled = false;
+            el.sponsorCard.hidden = true;
+          }
+        }
+
+        function openSponsor() {
+          if (!state.sponsor.enabled || !state.sponsor.qrUrl) return;
+          el.sponsorTitle.textContent = state.sponsor.title || '赞助支持';
+          el.sponsorDesc.textContent = state.sponsor.description || '';
+          el.sponsorDesc.hidden = !state.sponsor.description;
+          el.sponsorQr.hidden = false;
+          el.sponsorQrEmpty.hidden = true;
+          el.sponsorQr.onerror = function () {
+            el.sponsorQr.hidden = true;
+            el.sponsorQrEmpty.hidden = false;
+          };
+          el.sponsorQr.src = state.sponsor.qrUrl;
+          el.sponsorModal.hidden = false;
+          document.body.classList.add('modal-open');
+        }
+
+        function closeSponsor() {
+          el.sponsorModal.hidden = true;
+          if (el.appearanceModal.hidden) document.body.classList.remove('modal-open');
         }
 
         // ==================== 均衡器 ====================
@@ -3220,9 +4222,26 @@
             sendCommand('volume-up');
           });
           document.addEventListener('keydown', function (event) {
-            if (event.key === 'Escape' && !el.fsView.hidden) {
-              closeFullscreen();
+            if (event.key !== 'Escape') return;
+            if (!el.sponsorModal.hidden) {
+              closeSponsor();
+              return;
             }
+            if (!el.appearanceModal.hidden) {
+              closeAppearance();
+              return;
+            }
+            if (!el.fsView.hidden) closeFullscreen();
+          });
+
+          // 队列清空 / 删除
+          el.clearQueueBtn.addEventListener('click', clearQueue);
+
+          // 赞助弹窗
+          el.sponsorOpen.addEventListener('click', openSponsor);
+          el.sponsorClose.addEventListener('click', closeSponsor);
+          el.sponsorModal.addEventListener('click', function (event) {
+            if (event.target === el.sponsorModal) closeSponsor();
           });
 
           // 均衡器
@@ -3266,6 +4285,7 @@
             void loadQueue(true);
             void loadRecommend();
             void loadEqualizer();
+            void loadSponsor();
             refreshLibrary();
           });
 
@@ -3279,14 +4299,17 @@
             }
           });
 
-          // 深色模式切换时重绘封面兜底
+          // 深色模式切换时重绘封面兜底；跟随系统时同步主题
           window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
             void loadStatus(true);
+            if (state.appearance.theme === 'system') applyAppearance();
           });
         }
 
         function start() {
           initRequester();
+          buildAppearanceControls();
+          applyAppearance();
           bindEvents();
 
           // 首屏占位
@@ -3299,6 +4322,7 @@
           void loadRecommend();
           void loadLibraryPlaylists(false);
           void loadEqualizer();
+          void loadSponsor();
 
           // 歌词高亮依赖播放进度，1 秒轮询一次
           setInterval(function () {

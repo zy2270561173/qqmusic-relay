@@ -19,6 +19,7 @@ import { initializeRemoteControl } from './modules/remoteControl';
 import { initializeShortcuts } from './modules/shortcuts';
 import { initializeTray, updateCurrentSong, updatePlayState, updateTrayMenu } from './modules/tray';
 import { setupUpdateHandlers } from './modules/update';
+import { initializeUpdater } from './modules/updater';
 import { createMainWindow, initializeWindowManager, setAppQuitting } from './modules/window';
 import { initWindowSizeManager } from './modules/window-size';
 import { startMusicApi } from './server';
@@ -129,8 +130,11 @@ function initialize(configStore: any) {
   // 初始化远程控制服务
   initializeRemoteControl(mainWindow);
 
-  // 初始化更新处理程序
+  // 初始化更新处理程序（旧版 electron-updater 通道，当前未启用）
   setupUpdateHandlers(mainWindow);
+
+  // 初始化在线更新（GitHub Releases 检查 + 下载，启动后静默检查一次）
+  initializeUpdater(mainWindow);
 }
 
 // 检查是否为第一个实例

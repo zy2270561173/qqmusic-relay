@@ -1,6 +1,13 @@
 import { ElectronAPI } from '@electron-toolkit/preload';
 
 import type { AppUpdateState } from '../shared/appUpdate';
+import type {
+  UpdateCheckResponse,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateDownloadRequest,
+  UpdateDownloadResult
+} from '../shared/updater';
 
 interface QqBridgeStatus {
   state: 'stopped' | 'starting' | 'running' | 'error';
@@ -33,6 +40,20 @@ interface API {
   openAppUpdatePage: () => Promise<boolean>;
   onAppUpdateState: (callback: (state: AppUpdateState) => void) => void;
   removeAppUpdateListeners: () => void;
+  /** 检查 GitHub 最新 Release（网络失败时返回 { error }） */
+  checkUpdate: () => Promise<UpdateCheckResponse>;
+  /** 下载 Windows x64 更新包到系统下载目录 */
+  downloadUpdate: (request: UpdateDownloadRequest) => Promise<UpdateDownloadResult>;
+  /** 打开 GitHub 仓库主页 */
+  openGithub: () => Promise<boolean>;
+  /** 打开最新 Release 页面 */
+  openRelease: () => Promise<boolean>;
+  /** 监听更新包下载进度 */
+  onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => void;
+  removeUpdateDownloadListeners: () => void;
+  /** 监听启动静默检查发现的新版本通知 */
+  onUpdateAvailable: (callback: (result: UpdateCheckResult) => void) => void;
+  removeUpdateAvailableListeners: () => void;
   onLanguageChanged: (callback: (locale: string) => void) => void;
   importCustomApiPlugin: () => Promise<{ name: string; content: string } | null>;
   importLxMusicScript: () => Promise<{ name: string; content: string } | null>;

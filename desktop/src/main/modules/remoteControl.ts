@@ -504,6 +504,45 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     res.json({ success: true });
   });
 
+  // 删除队列中的某一首（按当前队列下标）
+  app.delete('/api/queue/:index', (req, res) => {
+    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || index < 0) {
+      return res.status(400).json({ error: '参数不合法' });
+    }
+    mainWindowRef.webContents.send('remote:remove-from-queue', { index });
+    res.json({ success: true });
+  });
+
+  // 清空队列（桌面端默认保留当前播放）
+  app.delete('/api/queue', (_, res) => {
+    if (!mainWindowRef) return res.status(500).json({ error: '主窗口未初始化' });
+    mainWindowRef.webContents.send('remote:clear-queue');
+    res.json({ success: true });
+  });
+
+  // 赞助信息：转发本机中转适配层 /sponsor（qr_url 已在适配层拼成绝对地址）
+  app.get('/api/sponsor', async (_, res) => {
+    try {
+      const response = await fetch(`${getAdapterBaseUrl()}/sponsor`);
+      const data: any = await response.json();
+      if (!data || data.enabled !== true || !data.qr_url) {
+        res.json({ enabled: false });
+        return;
+      }
+      res.json({
+        enabled: true,
+        title: String(data.title || ''),
+        description: String(data.description || ''),
+        qr_url: String(data.qr_url || '')
+      });
+    } catch (error) {
+      console.error('获取赞助信息失败:', error);
+      res.json({ enabled: false });
+    }
+  });
+
   // 推荐歌曲（远程页面推荐区）
   app.get('/api/recommend', async (req, res) => {
     try {

@@ -424,6 +424,69 @@ export const usePlaylistStore = defineStore(
     };
 
     /**
+     * 按 id 批量移除队列中的歌曲（远程队列删除）
+     * 移除后让 playListIndex 继续跟随当前播放的歌曲
+     */
+    const removeSongs = (ids: Array<string | number>) => {
+      const keySet = new Set((ids || []).map((id) => String(id)));
+      if (!keySet.size || !playList.value.length) return 0;
+
+      const playerCore = usePlayerCoreStore();
+      const currentId =
+        playerCore.playMusic?.id !== undefined && playerCore.playMusic?.id !== null
+          ? String(playerCore.playMusic.id)
+          : '';
+      const oldIndex = playListIndex.value;
+      const list = playList.value.filter((song) => !keySet.has(String(song.id)));
+      const removed = playList.value.length - list.length;
+      if (!removed) return 0;
+
+      playList.value = list;
+
+      // 优先按 id 重新定位当前歌曲；当前歌曲被删除时保留原位置附近
+      let nextIndex = -1;
+      if (currentId) {
+        nextIndex = list.findIndex((song) => String(song.id) === currentId);
+      }
+      if (nextIndex === -1) {
+        nextIndex = Math.min(oldIndex, Math.max(list.length - 1, 0));
+      }
+      playListIndex.value = Math.max(0, Math.min(nextIndex, Math.max(list.length - 1, 0)));
+
+      // 随机模式下的原始列表同步移除
+      if (originalPlayList.value.length) {
+        originalPlayList.value = originalPlayList.value.filter(
+          (song) => !keySet.has(String(song.id))
+        );
+      }
+
+      return removed;
+    };
+
+    /**
+     * 清空队列（远程清空）
+     * @param keepCurrent 默认保留当前播放的歌曲，只清空其余；没有当前歌曲时全清
+     */
+    const clearQueue = (keepCurrent: boolean = true) => {
+      const playerCore = usePlayerCoreStore();
+      const current = playerCore.playMusic;
+      const currentId =
+        current?.id !== undefined && current?.id !== null ? String(current.id) : '';
+
+      let list: SongResult[] = [];
+      if (keepCurrent && currentId) {
+        const found = playList.value.find((song) => String(song.id) === currentId);
+        if (found) list = [found];
+      }
+
+      const removed = playList.value.length - list.length;
+      playList.value = list;
+      playListIndex.value = 0;
+      originalPlayList.value = [];
+      return removed;
+    };
+
+    /**
      * 清空播放列表
      */
     const clearPlayAll = async () => {
@@ -798,6 +861,8 @@ export const usePlaylistStore = defineStore(
       setPlayList,
       addToNextPlay,
       moveSong,
+      removeSongs,
+      clearQueue,
       removeFromPlayList,
       clearPlayAll,
       togglePlayMode,

@@ -3,6 +3,13 @@ import type { IpcRendererEvent } from 'electron';
 import { contextBridge, ipcRenderer } from 'electron';
 
 import type { AppUpdateState } from '../shared/appUpdate';
+import type {
+  UpdateCheckResponse,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateDownloadRequest,
+  UpdateDownloadResult
+} from '../shared/updater';
 
 // Custom APIs for renderer
 const api = {
@@ -43,6 +50,28 @@ const api = {
   },
   removeAppUpdateListeners: () => {
     ipcRenderer.removeAllListeners('app-update:state');
+  },
+  // 在线更新（GitHub Releases）：检查 / 下载 / 打开仓库
+  checkUpdate: () => ipcRenderer.invoke('check-update') as Promise<UpdateCheckResponse>,
+  downloadUpdate: (request: UpdateDownloadRequest) =>
+    ipcRenderer.invoke('download-update', request) as Promise<UpdateDownloadResult>,
+  openGithub: () => ipcRenderer.invoke('open-github') as Promise<boolean>,
+  openRelease: () => ipcRenderer.invoke('open-release') as Promise<boolean>,
+  onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => {
+    ipcRenderer.on('update-download-progress', (_event, progress: UpdateDownloadProgress) => {
+      callback(progress);
+    });
+  },
+  removeUpdateDownloadListeners: () => {
+    ipcRenderer.removeAllListeners('update-download-progress');
+  },
+  onUpdateAvailable: (callback: (result: UpdateCheckResult) => void) => {
+    ipcRenderer.on('update-available', (_event, result: UpdateCheckResult) => {
+      callback(result);
+    });
+  },
+  removeUpdateAvailableListeners: () => {
+    ipcRenderer.removeAllListeners('update-available');
   },
   // 语言相关
   onLanguageChanged: (callback: (locale: string) => void) => {
@@ -95,8 +124,7 @@ const api = {
     ipcRenderer.removeAllListeners('qq-bridge:state');
   },
   qqGetCredential: () => ipcRenderer.invoke('qq-bridge:get-credential'),
-  qqSaveCredential: (cookie: string) =>
-    ipcRenderer.invoke('qq-bridge:save-credential', cookie)
+  qqSaveCredential: (cookie: string) => ipcRenderer.invoke('qq-bridge:save-credential', cookie)
 };
 
 // 创建带类型的ipcRenderer对象，暴露给渲染进程

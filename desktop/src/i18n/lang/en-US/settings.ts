@@ -279,6 +279,16 @@ export default {
     gotoUpdate: 'Go to Update',
     manualUpdate: 'Manual Update',
     gotoGithub: 'Go to Github',
+    latestVersion: 'Latest Version',
+    releaseNotes: 'Release Notes',
+    noNotes: 'No release notes',
+    downloadUpdate: 'Download Update',
+    downloading: 'Downloading...',
+    downloaded: 'Downloaded. Check your Downloads folder.',
+    downloadFailed: 'Failed to download update',
+    viewRelease: 'View Release',
+    assetMissing:
+      'No Windows x64 package found. Please download it manually from the release page.',
     author: 'Author',
     authorDesc: '沄音 · 个人自用构建',
     messages: {

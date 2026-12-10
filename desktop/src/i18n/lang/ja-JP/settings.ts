@@ -278,6 +278,16 @@ export default {
     gotoUpdate: '更新へ',
     manualUpdate: '手動更新',
     gotoGithub: 'Githubへ',
+    latestVersion: '最新バージョン',
+    releaseNotes: '更新内容',
+    noNotes: '更新内容はありません',
+    downloadUpdate: 'アップデートをダウンロード',
+    downloading: 'ダウンロード中...',
+    downloaded: 'ダウンロード完了。ダウンロードフォルダをご確認ください。',
+    downloadFailed: 'アップデートのダウンロードに失敗しました',
+    viewRelease: 'リリースページを見る',
+    assetMissing:
+      'Windows x64 用パッケージが見つかりません。リリースページから手動でダウンロードしてください。',
     author: '作者',
     authorDesc: '沄音 · 個人用ビルド',
     messages: {

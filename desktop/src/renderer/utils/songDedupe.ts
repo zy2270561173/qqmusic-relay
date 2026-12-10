@@ -48,3 +48,56 @@ export function dedupeSongs(
   }
   return { songs: unique, skippedCount: incoming.length - unique.length };
 }
+
+export interface SongReplacementPlan {
+  /** 本批去重后的新歌（同 key 保留最后一个） */
+  songs: SongResult[];
+  /** 需要从现有队列移除的旧歌 id（按 id 去重） */
+  removeIds: Array<string | number>;
+  /** 命中了旧歌、需要替换的新歌数量（同一首多首算 1） */
+  replacedCount: number;
+  /** 本批内部被后一条同 key 覆盖的重复数量 */
+  batchDuplicateCount: number;
+}
+
+/**
+ * 点歌「删旧插新」计划：
+ * - 同一批内按 id / 歌名+歌手去重，保留最后一个
+ * - 新歌与现有队列同 key 时，把旧歌 id 放进 removeIds，再由调用方删除并插入新歌
+ */
+export function planSongReplacement(
+  incoming: SongResult[],
+  existing: SongResult[] = []
+): SongReplacementPlan {
+  const songs: SongResult[] = [];
+  let batchDuplicateCount = 0;
+
+  // 保留最后一个：遇到同 key 先把旧的那条移除，再把新歌追加到末尾
+  for (const song of incoming) {
+    const duplicateIndex = songs.findIndex((item) => isSameSong(item, song));
+    if (duplicateIndex !== -1) {
+      songs.splice(duplicateIndex, 1);
+      batchDuplicateCount += 1;
+    }
+    songs.push(song);
+  }
+
+  const removeIds: Array<string | number> = [];
+  const removedIdSet = new Set<string>();
+  let replacedCount = 0;
+
+  songs.forEach((song) => {
+    const matches = existing.filter((item) => isSameSong(item, song));
+    if (!matches.length) return;
+    replacedCount += 1;
+    matches.forEach((item) => {
+      if (!hasSongId(item)) return;
+      const key = String(item.id);
+      if (removedIdSet.has(key)) return;
+      removedIdSet.add(key);
+      removeIds.push(item.id);
+    });
+  });
+
+  return { songs, removeIds, replacedCount, batchDuplicateCount };
+}
