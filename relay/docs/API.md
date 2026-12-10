@@ -28,6 +28,7 @@ Token 类型：
 |---|---|---|
 | 全局 Token | 管理台 → Token 管理 | 首次启动写入 `data/initial_global_token.txt`，可轮换 |
 | 成员 Token | 管理员创建成员时生成 | 每个成员一条，可随时重置；调用会计入个人用量 |
+| 设备 Token | 电视扫码登录后下发 | 与成员 Token 等价；每台设备一条，可在手机端设备列表单独删除 |
 
 管理台可通过设置里的 `api_auth` 关闭鉴权（仅建议内网使用）。
 
@@ -91,6 +92,11 @@ Token 类型：
 | GET | `/v1/bili/image` | B 站图片代理（头像/封面，补 Referer 防 403） |
 | GET | `/v1/bili/me` | 全局 B 站账号资料 |
 | POST | `/v1/cgi` | 通用 CGI 透传（白名单） |
+| POST | `/api/auth/device/code` | 电视扫码登录：申请一次性登录码 |
+| POST | `/api/auth/device/confirm` | 电视扫码登录：手机确认登录码 |
+| GET | `/api/auth/device/poll` | 电视扫码登录：轮询状态并领取设备 Token |
+| GET | `/api/auth/device/tokens` | 我的设备 Token 列表 |
+| DELETE | `/api/auth/device/tokens/{id}` | 删除某个设备 Token |
 
 ---
 
@@ -426,3 +432,88 @@ QQ 音乐抖动或风控，稍后重试；持续出现请查看管理台请求�
 - `PUT /api/admin/sponsor`：`{enabled,title,description}`
 - `POST /api/admin/sponsor/qr`：请求体为二维码图片字节（≤4MB）。后端先用 zxing-cpp 解码出地址，再用 qrcode 重新生成标准二维码保存（不是原图直接存）
 - `DELETE /api/admin/sponsor/qr`：恢复内置默认二维码
+
+---
+
+## 13. 电视扫码登录 / 每设备 Token
+
+TV 端不想让用户输入账号密码：TV 申请一次性登录码 → 手机 App（已登录）确认 → TV 领取设备 Token。
+设备 Token 与成员 Token 等价，但按设备独立存放，互不影响、可单独吊销。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/api/auth/device/code` | 公开（按 IP 限流 10 次/分钟） | 申请登录码 |
+| POST | `/api/auth/device/confirm` | 登录会话或成员 / 设备 Token | 手机确认登录码 |
+| GET | `/api/auth/device/poll?code=` | 公开 | TV 轮询状态 / 领取 Token |
+| GET | `/api/auth/device/tokens` | 登录会话或成员 / 设备 Token | 我的设备列表 |
+| DELETE | `/api/auth/device/tokens/{id}` | 同上 | 删除设备 Token |
+
+### POST /api/auth/device/code
+
+无需鉴权。
+
+```json
+{ "code": 0, "data": { "code": "K7M2QX9P", "expires_in": 300, "interval": 2 } }
+```
+
+- `code`：8 位大写字母数字，已排除易混淆的 `0/O/1/I`，5 分钟内有效，一次性
+- `expires_in`：有效期（秒）
+- `interval`：建议轮询间隔（秒）
+- TV 端二维码内容：`yunyin://tv-login?code=<code>`
+
+### POST /api/auth/device/confirm
+
+手机端已登录后调用，使用 `qr_session` Cookie 或 `X-API-Token`（成员 / 设备 Token 均可；全局 Token 不可用于账号级操作）。
+
+```json
+{ "code": "K7M2QX9P", "name": "客厅电视" }
+```
+
+```json
+{ "code": 0, "data": { "success": true } }
+```
+
+- `name` 可选，默认「电视设备」，用于设备列表展示
+- 登录码不存在 / 已过期 / 已被使用：分别返回 404 / 400 / 400
+
+### GET /api/auth/device/poll?code=K7M2QX9P
+
+公开，TV 按 `interval` 轮询。
+
+| status | 含义 |
+|---|---|
+| `pending` | 等待手机确认 |
+| `confirmed` | 已确认；`data.token` 为设备 Token（仅返回这一次） |
+| `expired` | 登录码已过期 |
+
+```json
+{
+  "code": 0,
+  "data": {
+    "status": "confirmed",
+    "token": "<device token>",
+    "user": { "id": 1, "username": "member", "nickname": "" }
+  }
+}
+```
+
+- 设备 Token 明文只在此时返回一次，取走后登录码立即作废；再次 poll 返回 404
+- 数据库只保存 `sha256(token)` 与 `token_prefix`，不存明文
+
+### GET /api/auth/device/tokens
+
+```json
+{ "code": 0, "data": [
+  { "id": 3, "name": "客厅电视", "token_prefix": "AbCdEfGhIj", "created_at": 1730000000 }
+] }
+```
+
+### DELETE /api/auth/device/tokens/{id}
+
+删除自己的设备；删除后该设备 Token 立即失效，需要重新扫码。只能删除自己的设备（不存在或不属于自己返回 404）。
+
+### Token 关系
+
+- 设备 Token 可直接作为 `X-API-Token` / `Authorization: Bearer` 调用 `/v1/*`，使用量计入所属成员
+- 设备 Token 独立存放在 `device_tokens` 表；成员在手机 / 桌面端「重置 Token」只轮换 `users.api_token_hash`，不影响已登录的电视
+- 想踢掉某台电视，用设备列表接口逐个删除即可

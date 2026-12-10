@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
 from . import __version__, db
-from .api import admin, front, public, sponsor
+from .api import admin, device, front, public, sponsor
 from .config import get_settings
 from .errors import RelayError, ServiceUnavailable
 from .relay.bili import bili
@@ -159,6 +159,7 @@ def create_app() -> FastAPI:
 
     app.include_router(public.router)
     app.include_router(front.router)
+    app.include_router(device.router)
     app.include_router(sponsor.router)
     app.include_router(admin.router)
 

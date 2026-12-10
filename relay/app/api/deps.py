@@ -9,7 +9,7 @@ from fastapi import Request
 from ..errors import Forbidden, RateLimited, Unauthorized
 from ..security import get_session, rate_limiter
 from ..services import settings as settings_service
-from ..services import tokens
+from ..services import tokens, users
 
 SESSION_COOKIE = "qr_session"
 ADMIN_COOKIE = "qr_admin_session"
@@ -22,18 +22,23 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def request_token(request: Request) -> str:
+    """从 Header / 查询参数取 API Token。"""
+    token = (request.headers.get("x-api-token") or request.query_params.get("token") or "").strip()
+    if not token:
+        header = request.headers.get("authorization", "")
+        if header.lower().startswith("bearer "):
+            token = header[7:].strip()
+    return token
+
+
 async def api_auth(request: Request) -> dict[str, Any]:
     """公共 API 鉴权：全局 Token 或成员 Token。"""
     config = await settings_service.get_all()
     if not config.get("api_auth", True):
         return {"kind": "anonymous", "user": None, "ip": client_ip(request)}
 
-    token = (request.headers.get("x-api-token") or request.query_params.get("token") or "").strip()
-    if not token:
-        header = request.headers.get("authorization", "")
-        if header.lower().startswith("bearer "):
-            token = header[7:].strip()
-
+    token = request_token(request)
     kind, user = await tokens.verify_any(token)
     if kind == "none":
         # 没有 Token 时允许用前台登录会话（桌面端/手机端账号密码登录后免填 Token）
@@ -55,6 +60,24 @@ async def session_user(request: Request) -> dict[str, Any]:
     if row is None:
         raise Unauthorized("请先登录")
     return row
+
+
+async def member_auth(request: Request) -> dict[str, Any]:
+    """账号级鉴权：前台登录会话，或成员 / 设备 Token（等价于成员身份）。
+
+    与 api_auth 的区别：全局 Token 不适用，必须落到具体账号。
+    """
+    session = await get_session(request.cookies.get(SESSION_COOKIE, ""))
+    if session is not None:
+        user = await users.get_by_id(int(session["user_id"]))
+        if user is not None and user.get("status") == "active":
+            return user
+    kind, user = await tokens.verify_any(request_token(request))
+    if kind == "member" and user is not None:
+        return user
+    if kind == "global":
+        raise Forbidden("该操作需要账号登录，全局 Token 不可用")
+    raise Unauthorized("请先登录")
 
 
 async def admin_user(request: Request) -> dict[str, Any]:

@@ -28,6 +28,11 @@ class LoginBody(BaseModel):
     password: str
 
 
+class DeviceConfirmBody(BaseModel):
+    code: str
+    name: str = ""
+
+
 class PasswordBody(BaseModel):
     new_password: str
     old_password: str = ""

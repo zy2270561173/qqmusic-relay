@@ -121,6 +121,34 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 """
 
+# 电视扫码登录相关表：登录码与设备 Token 分离，设备 Token 只存 sha256。
+DEVICE_TABLES = """
+CREATE TABLE IF NOT EXISTS device_codes (
+    code TEXT PRIMARY KEY,
+    user_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'pending',
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    token_hash TEXT,
+    token_prefix TEXT,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    confirmed_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_device_codes_expires ON device_codes(expires_at);
+CREATE INDEX IF NOT EXISTS idx_device_codes_user ON device_codes(user_id);
+
+CREATE TABLE IF NOT EXISTS device_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_prefix TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
+"""
+
+SCHEMA = SCHEMA + DEVICE_TABLES
+
 _path: Path | None = None
 
 
@@ -170,12 +198,16 @@ def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) 
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """按版本增量迁移；只加不删，便于老库直接升级。"""
+    version = int(conn.execute("PRAGMA user_version").fetchone()[0] or 0)
     # v2: 成员昵称 / 头像 / VIP
     _ensure_column(conn, "users", "nickname", "nickname TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "users", "avatar_path", "avatar_path TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "users", "avatar_updated_at", "avatar_updated_at INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "users", "vip_expires_at", "vip_expires_at INTEGER NOT NULL DEFAULT 0")
-    conn.execute("PRAGMA user_version = 3")
+    # v4: 电视扫码登录（一次性登录码 + 每设备 Token），老库补建表
+    if version < 4:
+        conn.executescript(DEVICE_TABLES)
+    conn.execute("PRAGMA user_version = 4")
 
 
 def _run_execute(sql: str, params: Sequence[Any]) -> int:
@@ -184,6 +216,16 @@ def _run_execute(sql: str, params: Sequence[Any]) -> int:
         cursor = conn.execute(sql, params)
         conn.commit()
         return int(cursor.lastrowid or 0)
+    finally:
+        conn.close()
+
+
+def _run_execute_rowcount(sql: str, params: Sequence[Any]) -> int:
+    conn = _connect()
+    try:
+        cursor = conn.execute(sql, params)
+        conn.commit()
+        return int(cursor.rowcount)
     finally:
         conn.close()
 
@@ -209,6 +251,11 @@ def _run_fetchone(sql: str, params: Sequence[Any]) -> dict[str, Any] | None:
 async def execute(sql: str, params: Sequence[Any] = ()) -> int:
     """执行写语句并返回 lastrowid。"""
     return await asyncio.to_thread(_run_execute, sql, tuple(params))
+
+
+async def execute_rowcount(sql: str, params: Sequence[Any] = ()) -> int:
+    """执行写语句并返回受影响行数（条件更新 / 删除的原子性判定）。"""
+    return await asyncio.to_thread(_run_execute_rowcount, sql, tuple(params))
 
 
 async def fetchall(sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:

@@ -65,16 +65,22 @@ async def rotate_global_token() -> str:
 
 
 async def verify_any(token: str) -> tuple[str, dict | None]:
-    """校验 Token，返回 (kind, user)：kind 为 global / member / none。"""
+    """校验 Token，返回 (kind, user)：kind 为 global / member / none。
+
+    成员 Token 与电视设备 Token 等价，均为 member。
+    """
     if not token:
         return "none", None
     if await verify_global_token(token):
         return "global", None
-    from . import users
+    from . import device_auth, users
 
     user = await users.user_by_token(token)
     if user is not None:
         return "member", user
+    device_user = await device_auth.user_by_device_token(token)
+    if device_user is not None:
+        return "member", device_user
     return "none", None
 
 
