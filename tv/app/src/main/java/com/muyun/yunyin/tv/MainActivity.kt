@@ -23,6 +23,7 @@ import com.muyun.yunyin.tv.ui.screen.BrowseScreen
 import com.muyun.yunyin.tv.ui.screen.DetailScreen
 import com.muyun.yunyin.tv.ui.screen.LoginScreen
 import com.muyun.yunyin.tv.ui.screen.MvScreen
+import com.muyun.yunyin.tv.ui.screen.MvStreamScreen
 import com.muyun.yunyin.tv.ui.screen.NowPlayingScreen
 import com.muyun.yunyin.tv.ui.screen.TvScreen
 import com.muyun.yunyin.tv.ui.tvText
@@ -182,6 +183,13 @@ class MainActivity : AppCompatActivity(), Navigator {
 
     override fun openMv(vid: String, name: String, artist: String) {
         setScreen(MvScreen(this, controller, vid, name, artist) { onBackPressed() }, pushCurrent = true)
+    }
+
+    override fun openMvStream(stream: com.muyun.yunyin.tv.api.MusicRepository.MvStream, announcement: String) {
+        setScreen(
+            MvStreamScreen(this, controller, stream, announcement) { onBackPressed() },
+            pushCurrent = true
+        )
     }
 
     override fun openTab(tab: BrowseTab) {

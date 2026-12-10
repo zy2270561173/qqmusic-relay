@@ -497,6 +497,59 @@ fun JsonElement.extractMvUrl(vid: String): String? {
     return null
 }
 
+/** B 站 DASH 音视频分流地址。 */
+data class BiliStreams(val videoUrl: String, val audioUrl: String?)
+
+/** 从 `/v1/song/{mid}` 的详情里找 QQ MV vid。 */
+fun JsonElement.findMvVid(): String? {
+    for (node in walk()) {
+        if (node !is JsonObject) continue
+        val mv = node["mv"] as? JsonObject
+        val vid = mv?.str("vid", "Vid", "mvid")
+        if (!vid.isNullOrBlank()) return vid
+        node.str("mvVid", "mv_vid")?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return null
+}
+
+/**
+ * `/v1/mv/{vid}?source=bilibili` → `data.play.data.dash`。
+ * 选 AVC(H.264) 编码、≤1080P 的最高画质，另取一条音频流；两者用 MergingMediaSource 合并播放。
+ */
+fun JsonElement.extractBiliStreams(): BiliStreams? {
+    val play = pathObject("data")?.pathObject("play")?.pathObject("data")
+        ?: pathObject("play")?.pathObject("data")
+        ?: return null
+    val dash = play.pathObject("dash") ?: return null
+
+    val videos = (dash["video"] as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }
+        .orEmpty()
+    if (videos.isEmpty()) return null
+
+    val avc = videos.filter { entry ->
+        val codec = entry.str("codecs", "codec")?.lowercase().orEmpty()
+        codec.startsWith("avc") || entry.int("codecid") == 7
+    }
+    // 4.4 机顶盒解码器通常只支持到 720P/High 3.1；优先 720P AVC，避免 1080P High@5.0 黑屏
+    val pool = if (avc.isNotEmpty()) avc else videos
+    val hd = pool.filter { (it.int("height") ?: 0) in 1..720 }
+    val chosen = hd.maxByOrNull { it.int("height") ?: 0 }
+        ?: pool.minByOrNull { it.int("height") ?: Int.MAX_VALUE }
+        ?: return null
+
+    val videoUrl = chosen.str("baseUrl", "base_url", "backupUrl", "backup_url")
+        ?.takeIf { it.startsWith("http") } ?: return null
+
+    val audios = (dash["audio"] as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }
+        .orEmpty()
+    val audioUrl = audios.firstOrNull()?.str("baseUrl", "base_url", "backupUrl", "backup_url")
+        ?.takeIf { it.startsWith("http") }
+
+    return BiliStreams(videoUrl = videoUrl, audioUrl = audioUrl)
+}
+
 // ---------------------------------------------------------------------------
 // 歌词
 // ---------------------------------------------------------------------------

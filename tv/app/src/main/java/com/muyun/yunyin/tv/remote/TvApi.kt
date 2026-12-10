@@ -46,4 +46,13 @@ interface TvApi {
 
     /** 手机浏览器点歌页的 HTML。 */
     fun pageHtml(): String
+
+    fun removeQueue(index: Int): Boolean = false
+    fun clearQueue(): Boolean = false
+    fun recommend(limit: Int): List<LanSong> = emptyList()
+    fun playlists(limit: Int): List<LanPlaylist> = emptyList()
+    fun lyricLrc(id: String): String? = null
+    fun qrPng(text: String): ByteArray? = null
+    fun positionMs(): Long = 0L
+    fun durationMs(): Long = 0L
 }

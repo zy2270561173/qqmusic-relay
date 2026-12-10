@@ -3,19 +3,31 @@ package com.muyun.yunyin.tv.ui.screen
 import android.content.Context
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.os.Handler
+import android.util.Log
+import android.os.Looper
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.muyun.yunyin.tv.R
+import com.google.android.exoplayer2.ExoPlayer
+import com.google.android.exoplayer2.Player
+import com.google.android.exoplayer2.video.VideoSize
 import com.muyun.yunyin.tv.api.HomeFeed
+import com.muyun.yunyin.tv.api.MusicRepository
+import com.muyun.yunyin.tv.player.MvMedia
 import com.muyun.yunyin.tv.player.PlaybackState
+import com.muyun.yunyin.tv.model.Lyric
 import com.muyun.yunyin.tv.model.SearchType
 import com.muyun.yunyin.tv.model.Song
 import com.muyun.yunyin.tv.remote.RemoteState
@@ -25,6 +37,8 @@ import com.muyun.yunyin.tv.ui.RemoteAware
 import com.muyun.yunyin.tv.ui.TvContent
 import com.muyun.yunyin.tv.ui.TvFocus
 import com.muyun.yunyin.tv.ui.TvFrame
+import com.muyun.yunyin.tv.ui.components.AnnouncementMarquee
+import com.muyun.yunyin.tv.ui.components.RoundedFrameLayout
 import com.muyun.yunyin.tv.ui.dp
 import com.muyun.yunyin.tv.ui.hParams
 import com.muyun.yunyin.tv.ui.horizontal
@@ -37,6 +51,7 @@ import com.muyun.yunyin.tv.ui.vParams
 import com.muyun.yunyin.tv.ui.weightParams
 import com.muyun.yunyin.tv.ui.vertical
 import android.media.AudioManager
+import kotlinx.coroutines.launch
 
 /** KTV 首页向外暴露的动作。 */
 interface KtvHost {
@@ -46,6 +61,7 @@ interface KtvHost {
     fun ktvOpenQueue()
     fun ktvOpenRecommend()
     fun ktvOpenPlayer()
+    fun ktvOpenMvStream(stream: MusicRepository.MvStream, announcement: String)
     fun ktvToast(text: String)
 }
 
@@ -75,6 +91,33 @@ class KtvHomeView(
     private lateinit var pauseLabel: TextView
     private lateinit var queueLabel: TextView
     private lateinit var keyboard: LetterKeyboardView
+    private lateinit var heroVideo: TextureView
+    private lateinit var heroLyricBox: LinearLayout
+    private lateinit var heroLyricPrev: TextView
+    private lateinit var heroLyricCur: TextView
+    private lateinit var heroLyricNext: TextView
+    private lateinit var mvChip: TextView
+    private lateinit var lyricChip: TextView
+    private lateinit var marquee: AnnouncementMarquee
+
+    private var heroPlayer: ExoPlayer? = null
+    private var heroStream: MusicRepository.MvStream? = null
+    private var heroModeMv = true
+    private var heroMediaKey = ""
+    private var recommendedSong: Song? = null
+    private val heroTried = mutableSetOf<String>()
+    private var heroVideoWidth = 0
+    private var heroVideoHeight = 0
+    private var lyric: Lyric = Lyric()
+    private var lyricMid = ""
+    private var lyricLine = -1
+    private val heroHandler = Handler(Looper.getMainLooper())
+    private val lyricTicker = object : Runnable {
+        override fun run() {
+            updateHeroLyric()
+            if (isAttachedToWindow) heroHandler.postDelayed(this, 500L)
+        }
+    }
 
     private var feed: HomeFeed? = null
     private var homeRequested = false
@@ -97,6 +140,7 @@ class KtvHomeView(
         buildHeroAndRight()
         buildCategories()
         buildBottomBar()
+        buildMarquee()
         buildKeyboard()
         ensureHome()
         onPlaybackState(controller.playback.state.value)
@@ -108,17 +152,17 @@ class KtvHomeView(
     // ------------------------------------------------------------------
 
     private fun buildTopBar() {
-        val top = horizontal().apply { setPadding(dp(26), dp(12), dp(26), dp(6)) }
+        val top = horizontal().apply { setPadding(dp(26), dp(8), dp(26), dp(4)) }
         root.addView(top, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
-        val title = tvText("智能点歌系统", 26f, Color.WHITE, true).apply {
+        val title = tvText("沄音点歌系统", 22f, Color.WHITE, true).apply {
             setSingleLine()
             paint.shader = LinearGradient(
                 0f, 0f,
-                dp(270).toFloat(), dp(34).toFloat(),
+                dp(230).toFloat(), dp(30).toFloat(),
                 intArrayOf(
                     Color.parseColor("#7FDBFF"),
                     Color.WHITE,
@@ -130,9 +174,9 @@ class KtvHomeView(
         }
         top.addView(title, hParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        searchPill = tvText("继续点歌！", 15f, color(R.color.tv_text_secondary), true).apply {
+        searchPill = tvText("继续点歌！", 14f, color(R.color.tv_text_secondary), true).apply {
             setBackgroundResource(R.drawable.bg_search_pill)
-            setPadding(dp(20), 0, dp(20), 0)
+            setPadding(dp(16), 0, dp(16), 0)
             gravity = Gravity.CENTER_VERTICAL
             setSingleLineEllipsis()
             isFocusable = true
@@ -144,20 +188,20 @@ class KtvHomeView(
         }
         top.addView(
             searchPill,
-            weightParams(1f, dp(46)).margins(dp(20), 0, dp(20), 0)
+            weightParams(1f, dp(38)).margins(dp(16), 0, dp(16), 0)
         )
 
         val wifi = vertical().apply { gravity = Gravity.CENTER_VERTICAL }
-        wifi.addView(tvText("Wi-Fi", 10f, color(R.color.tv_text_faint)))
-        wifiValue = tvText("连接中…", 11f, color(R.color.tv_primary_soft), true)
+        wifi.addView(tvText("Wi-Fi", 9f, color(R.color.tv_text_faint)))
+        wifiValue = tvText("连接中…", 10f, color(R.color.tv_primary_soft), true)
         wifiValue.setSingleLineEllipsis()
         wifi.addView(wifiValue)
-        top.addView(wifi, hParams(dp(130), LinearLayout.LayoutParams.WRAP_CONTENT))
+        top.addView(wifi, hParams(dp(120), LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        val settings = tvText("设置", 13f, Color.WHITE, true).apply {
+        val settings = tvText("设置", 12f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             setBackgroundResource(R.drawable.bg_chip)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             isFocusable = true
             isClickable = true
             setOnClickListener { host.ktvOpenSettings() }
@@ -196,6 +240,24 @@ class KtvHomeView(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
+
+        // Hero 视频层：TextureView + 圆角裁剪（API 19 不能用 clipToOutline）
+        val videoClip = RoundedFrameLayout(context, 20)
+        heroCard.addView(videoClip, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        heroVideo = TextureView(context).apply {
+            visibility = View.INVISIBLE
+        }
+        heroVideo.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyHeroTransform()
+        }
+        videoClip.addView(heroVideo, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
         heroCard.addView(
             View(context).apply { setBackgroundResource(R.drawable.bg_hero_scrim) },
             FrameLayout.LayoutParams(
@@ -203,6 +265,41 @@ class KtvHomeView(
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+
+        // 歌词模式：封面 + 三行逐字歌词
+        heroLyricBox = vertical().apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(dp(34), 0, dp(34), dp(72))
+        }
+        heroLyricPrev = tvText("", 15f, Color.parseColor("#B3FFFFFF")).apply { gravity = Gravity.CENTER }
+        heroLyricCur = tvText("", 23f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+        }
+        heroLyricNext = tvText("", 15f, Color.parseColor("#B3FFFFFF")).apply { gravity = Gravity.CENTER }
+        heroLyricBox.addView(heroLyricPrev)
+        heroLyricBox.addView(heroLyricCur, vParams().margins(0, dp(6), 0, dp(6)))
+        heroLyricBox.addView(heroLyricNext)
+        heroCard.addView(heroLyricBox, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        // MV / 歌词 切换
+        val modes = horizontal()
+        mvChip = chip("MV", true) { setHeroMode(true) }
+        lyricChip = chip("歌词", false) { setHeroMode(false) }
+        modes.addView(mvChip, hParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)))
+        modes.addView(lyricChip, hParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).margins(dp(8), 0, 0, 0))
+        heroCard.addView(modes, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            bottomMargin = dp(74)
+            rightMargin = dp(16)
+        })
 
         heroBadge = tvText("等待点歌", 11f, Color.WHITE, true).apply {
             setBackgroundResource(R.drawable.bg_ktv_badge)
@@ -519,11 +616,34 @@ class KtvHomeView(
             onTextChanged = { text ->
                 searchPill.text = if (text.isBlank()) "继续点歌！" else text
             }
+            onVisibilityChanged = { shown ->
+                root.descendantFocusability = if (shown) {
+                    ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                } else {
+                    ViewGroup.FOCUS_AFTER_DESCENDANTS
+                }
+            }
         }
         addView(keyboard, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
+    }
+
+    private fun buildMarquee() {
+        marquee = AnnouncementMarquee(context)
+        addView(
+            marquee,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(34)
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                topMargin = dp(58)
+                leftMargin = dp(26)
+                rightMargin = dp(26)
+            }
+        )
     }
 
     private fun openKeyboard(anchor: View?, initial: String, hint: String, type: SearchType) {
@@ -610,8 +730,17 @@ class KtvHomeView(
             newArtist.text = "按 OK 搜索歌曲"
         }
 
+        if (recommendedSong == null || recommendedSong?.mid in heroTried) {
+            heroTried.clear()
+            recommendedSong = feed.newSongs.randomOrNull()
+        }
         if (controller.playback.state.value.currentSong == null) {
-            updateHero(newSong, isCurrent = false)
+            updateHero(recommendedSong ?: newSong, isCurrent = false)
+        }
+        refreshHeroMedia()
+        updateAnnouncement()
+        if (!heroModeMv && controller.playback.state.value.currentSong == null) {
+            loadHeroLyric(newSong)
         }
     }
 
@@ -644,10 +773,8 @@ class KtvHomeView(
         if (isCurrent) {
             val requester = controller.playback.state.value.current?.requester.orEmpty()
             heroSub.text = if (requester.isNotBlank()) "点歌人：$requester" else "正在播放"
-            heroBadge.text = "正在播放"
         } else {
             heroSub.text = "新歌推荐 · 按 OK 点唱"
-            heroBadge.text = "新歌推荐"
         }
     }
 
@@ -658,9 +785,12 @@ class KtvHomeView(
         pauseLabel.text = if (state.isPlaying) "暂停" else "继续"
 
         val current = state.currentSong
-        updateHero(current, isCurrent = current != null)
-        if (current == null) {
-            updateHero(feed?.newSongs?.firstOrNull(), isCurrent = false)
+        updateHero(current ?: recommendedSong, isCurrent = current != null)
+        refreshHeroMedia()
+        updateAnnouncement()
+        if (!heroModeMv) {
+            loadHeroLyric(current ?: heroSong)
+            updateHeroLyric()
         }
     }
 
@@ -686,6 +816,268 @@ class KtvHomeView(
         if (!keyboard.isShowing) {
             searchPill.text = "继续点歌！"
         }
+        refreshHeroMedia()
+        updateAnnouncement()
+    }
+
+    // ------------------------------------------------------------------
+    // Hero MV / 歌词 / 公告
+    // ------------------------------------------------------------------
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        marquee.start()
+        heroHandler.removeCallbacks(lyricTicker)
+        heroHandler.post(lyricTicker)
+        refreshHeroMedia(force = true)
+        updateAnnouncement()
+    }
+
+    override fun onDetachedFromWindow() {
+        heroHandler.removeCallbacksAndMessages(null)
+        marquee.stop()
+        releaseHeroPlayer()
+        super.onDetachedFromWindow()
+    }
+
+    private fun createHeroPlayer(): ExoPlayer {
+        val exo = ExoPlayer.Builder(context).build()
+        exo.volume = 0f // 首页 Hero 只做氛围视频，避免与正在播放的歌曲抢音频
+        exo.setVideoTextureView(heroVideo)
+        exo.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                if (heroModeMv) {
+                    heroVideo.visibility = View.VISIBLE
+                    heroCover.visibility = View.INVISIBLE
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                heroVideoWidth = videoSize.width
+                heroVideoHeight = videoSize.height
+                applyHeroTransform()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) onHeroMvEnded()
+            }
+
+            override fun onPlayerError(error: com.google.android.exoplayer2.PlaybackException) {
+                val source = heroStream?.source
+                if (source == "QQ") {
+                    retryHeroWithBili()
+                } else {
+                    heroBadge.text = "MV 播放失败"
+                    heroVideo.visibility = View.INVISIBLE
+                    heroCover.visibility = View.VISIBLE
+                }
+            }
+        })
+        heroPlayer = exo
+        return exo
+    }
+
+    private fun releaseHeroPlayer() {
+        heroPlayer?.release()
+        heroPlayer = null
+        heroStream = null
+        heroMediaKey = ""
+        heroVideo.visibility = View.INVISIBLE
+    }
+
+    private fun refreshHeroMedia(force: Boolean = false) {
+        if (!isAttachedToWindow) return
+        val state = controller.playback.state.value
+        val current = state.currentSong
+        if (current == null && (recommendedSong == null || recommendedSong?.mid in heroTried)) {
+            recommendedSong = pickHeroSong()
+        }
+        val song = current ?: recommendedSong ?: return
+        if (current == null) {
+            updateHero(song, isCurrent = false)
+        }
+        val key = "${if (current != null) "q" else "r"}:${song.mid}"
+        if (!force && key == heroMediaKey) return
+
+        heroMediaKey = key
+        heroStream = null
+        heroVideo.visibility = View.INVISIBLE
+        heroCover.visibility = View.VISIBLE
+        if (!heroModeMv) {
+            loadHeroLyric(song)
+            return
+        }
+
+        heroBadge.text = "MV 解析中…"
+        controller.scope.launch {
+            val result = controller.repository.mvStream(song)
+            if (heroMediaKey != key || !isAttachedToWindow) return@launch
+            result.onSuccess { stream ->
+                startHeroStream(stream)
+            }.onFailure {
+                heroBadge.text = "暂无 MV"
+                heroVideo.visibility = View.INVISIBLE
+                heroCover.visibility = View.VISIBLE
+                Log.w("KtvHome", "MV resolve failed for ${song.name}/${song.mid}: ${it.message}", it)
+                if (current == null) {
+                    heroTried.add(song.mid)
+                    val next = pickHeroSong()
+                    if (next != null) {
+                        recommendedSong = next
+                        heroMediaKey = ""
+                        refreshHeroMedia(force = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onHeroMvEnded() {
+        val current = controller.playback.state.value.currentSong
+        if (current != null) {
+            // 队列正在播这首歌：氛围 MV 循环
+            heroPlayer?.seekTo(0)
+            heroPlayer?.play()
+            return
+        }
+        recommendedSong = feed?.newSongs
+            ?.filter { it.mid != recommendedSong?.mid }
+            ?.randomOrNull()
+        heroMediaKey = ""
+        refreshHeroMedia(force = true)
+    }
+
+    private fun retryHeroWithBili() {
+        val song = heroSong ?: return
+        heroBadge.text = "QQ 播放失败，切换 B站…"
+        heroVideo.visibility = View.INVISIBLE
+        heroCover.visibility = View.VISIBLE
+        controller.scope.launch {
+            var result = controller.repository.mvStream(song, skipQq = true)
+            if (result.isFailure) {
+                result = controller.repository.mvStreamByBiliSearch(song)
+            }
+            result.onSuccess { stream ->
+                startHeroStream(stream)
+            }.onFailure {
+                heroBadge.text = "暂无 MV"
+                Log.w("KtvHome", "B站 MV failed for ${song.name}: ${it.message}", it)
+                if (controller.playback.state.value.currentSong == null) {
+                    heroTried.add(song.mid)
+                    recommendedSong = pickHeroSong()
+                    heroMediaKey = ""
+                    refreshHeroMedia(force = true)
+                }
+            }
+        }
+    }
+
+    private fun startHeroStream(stream: MusicRepository.MvStream) {
+        heroStream = stream
+        heroBadge.text = "MV · ${stream.source}"
+        val player = heroPlayer ?: createHeroPlayer()
+        player.setMediaSource(MvMedia.buildSource(context, stream, includeAudio = false))
+        player.prepare()
+        player.playWhenReady = true
+        Log.i("KtvHome", "MV ready: ${stream.title} source=${stream.source} audio=${stream.audioUrl != null}")
+    }
+
+    private fun applyHeroTransform() {
+        if (heroVideoWidth <= 0 || heroVideoHeight <= 0) return
+        val viewWidth = heroVideo.width
+        val viewHeight = heroVideo.height
+        if (viewWidth <= 0 || viewHeight <= 0) return
+        val scale = maxOf(
+            viewWidth.toFloat() / heroVideoWidth,
+            viewHeight.toFloat() / heroVideoHeight
+        )
+        val matrix = Matrix()
+        matrix.setScale(scale, scale)
+        matrix.postTranslate(
+            (viewWidth - heroVideoWidth * scale) / 2f,
+            (viewHeight - heroVideoHeight * scale) / 2f
+        )
+        heroVideo.setTransform(matrix)
+    }
+
+    private fun setHeroMode(mv: Boolean) {
+        heroModeMv = mv
+        mvChip.isSelected = mv
+        lyricChip.isSelected = !mv
+        heroLyricBox.visibility = if (mv) View.GONE else View.VISIBLE
+        if (mv) {
+            heroPlayer?.play()
+            if (heroStream != null && heroPlayer?.isPlaying == true) {
+                heroVideo.visibility = View.VISIBLE
+                heroCover.visibility = View.INVISIBLE
+            }
+        } else {
+            heroPlayer?.pause()
+            heroVideo.visibility = View.INVISIBLE
+            heroCover.visibility = View.VISIBLE
+            loadHeroLyric(heroSong)
+            updateHeroLyric()
+        }
+    }
+
+    private fun loadHeroLyric(song: Song?) {
+        val mid = song?.mid ?: return
+        if (mid == lyricMid) return
+        lyricMid = mid
+        lyric = Lyric()
+        lyricLine = -1
+        heroLyricPrev.text = ""
+        heroLyricCur.text = "歌词加载中…"
+        heroLyricNext.text = ""
+        controller.scope.launch {
+            val result = controller.repository.lyric(mid)
+            if (lyricMid != mid) return@launch
+            lyric = result.getOrDefault(Lyric())
+            lyricLine = -1
+            updateHeroLyric()
+            if (lyric.lines.isEmpty()) {
+                heroLyricCur.text = "暂无歌词"
+                heroLyricPrev.text = ""
+                heroLyricNext.text = ""
+            }
+        }
+    }
+
+    private fun updateHeroLyric() {
+        if (heroModeMv) return
+        if (lyric.lines.isEmpty()) return
+        val state = controller.playback.state.value
+        val position = if (state.currentSong?.mid == heroSong?.mid) {
+            state.positionMs
+        } else {
+            heroPlayer?.currentPosition ?: 0L
+        }
+        val index = lyric.indexAt(position)
+        if (index == lyricLine) return
+        lyricLine = index
+        val current = index.coerceAtLeast(0)
+        heroLyricPrev.text = lyric.lines.getOrNull(current - 1)?.text.orEmpty()
+        heroLyricCur.text = lyric.lines.getOrNull(current)?.text ?: "♪ 前奏"
+        heroLyricNext.text = lyric.lines.getOrNull(current + 1)?.text.orEmpty()
+    }
+
+    private fun pickHeroSong(): Song? {
+        val songs = feed?.newSongs.orEmpty()
+        if (songs.isEmpty()) return null
+        return songs.filter { it.mid !in heroTried }.randomOrNull()
+    }
+
+    private fun announcementText(): String {
+        val state = controller.playback.state.value
+        val current = state.currentSong ?: heroSong
+        val next = state.queue.getOrNull(state.currentIndex + 1)?.song
+            ?: recommendedSong?.takeIf { it.mid != current?.mid }
+            ?: feed?.newSongs?.firstOrNull { it.mid != current?.mid }
+        return "欢迎使用沄音点歌系统 · 当前正在播放《${current?.name ?: "暂无"}》 · 下一首《${next?.name ?: "暂无"}》"
+    }
+
+    private fun updateAnnouncement() {
+        marquee.setMessage(announcementText())
     }
 
     // ------------------------------------------------------------------
@@ -693,6 +1085,11 @@ class KtvHomeView(
     // ------------------------------------------------------------------
 
     private fun onHeroClick() {
+        val stream = heroStream
+        if (stream != null) {
+            host.ktvOpenMvStream(stream, announcementText())
+            return
+        }
         if (heroIsCurrent) {
             host.ktvOpenPlayer()
             return

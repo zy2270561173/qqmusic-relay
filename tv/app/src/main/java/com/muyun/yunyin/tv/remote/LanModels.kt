@@ -29,6 +29,14 @@ object LanProtocol {
  * 手机 ↔ 电视之间传递的歌曲结构（与桌面端 `LanSong` / 手机端 `LanSong` 对齐）。
  * 字段刻意保持宽松：`id` 可能是数字字符串，`mid` 是 QQ 音乐 songmid。
  */
+data class LanPlaylist(
+    val id: Long,
+    val name: String,
+    val picUrl: String,
+    val trackCount: Int,
+    val playCount: Long
+)
+
 data class LanSong(
     val id: String = "",
     val mid: String = "",
@@ -170,8 +178,15 @@ object TvProtocol {
         put("version", LanProtocol.VERSION)
     }.toString()
 
-    fun statusJson(current: Song?, isPlaying: Boolean): String = buildJsonObject {
+    fun statusJson(
+        current: Song?,
+        isPlaying: Boolean,
+        positionMs: Long = 0L,
+        durationMs: Long = 0L
+    ): String = buildJsonObject {
         put("isPlaying", isPlaying)
+        put("position", positionMs)
+        put("duration", durationMs)
         put("currentSong", current?.let { songJson(it) } ?: JsonNull)
         // 兼容手机端 LanClient.status 的解析：优先读 data/song，再回退根节点
         if (current != null) put("song", songJson(current))
@@ -225,6 +240,38 @@ object TvProtocol {
         put("priority", priority)
         put("count", count)
         put("message", "已加入电视已点队列（$count 首）")
+    }.toString()
+
+    fun recommendJson(songs: List<LanSong>): String = buildJsonObject {
+        put("code", 200)
+        put("songs", buildJsonArray { songs.forEach { add(it.toJson()) } })
+    }.toString()
+
+    fun playlistsJson(playlists: List<LanPlaylist>): String = buildJsonObject {
+        put("code", 200)
+        put(
+            "playlists",
+            buildJsonArray {
+                playlists.forEach { item ->
+                    add(
+                        buildJsonObject {
+                            put("id", item.id)
+                            put("name", item.name)
+                            put("picUrl", item.picUrl)
+                            put("coverUrl", item.picUrl)
+                            put("trackCount", item.trackCount)
+                            put("playCount", item.playCount)
+                        }
+                    )
+                }
+            }
+        )
+    }.toString()
+
+    fun lyricJson(lrc: String): String = buildJsonObject {
+        put("code", 200)
+        put("lrc", buildJsonObject { put("lyric", lrc) })
+        put("tlyric", buildJsonObject { put("lyric", "") })
     }.toString()
 
     fun errorJson(status: Int, message: String): String = buildJsonObject {

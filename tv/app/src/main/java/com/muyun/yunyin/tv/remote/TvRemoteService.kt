@@ -1,6 +1,8 @@
 package com.muyun.yunyin.tv.remote
 
 import android.content.Context
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import com.muyun.yunyin.tv.BuildConfig
 import com.muyun.yunyin.tv.api.MusicRepository
 import com.muyun.yunyin.tv.data.SettingsRepository
@@ -228,5 +230,94 @@ class TvRemoteService(
         }
     }
 
-    override fun pageHtml(): String = RemoteWebPage.html(settings.current.effectiveTvName())
+    override fun pageHtml(): String = RemotePageAssets.load(appContext)
+        ?: RemoteWebPage.html(settings.current.effectiveTvName())
+
+    override fun removeQueue(index: Int): Boolean {
+        val size = playback.state.value.queue.size
+        if (index !in 0 until size) return false
+        runBlocking { withContext(Dispatchers.Main) { playback.removeAt(index) } }
+        return true
+    }
+
+    override fun clearQueue(): Boolean {
+        runBlocking { withContext(Dispatchers.Main) { playback.clearQueue() } }
+        return true
+    }
+
+    override fun recommend(limit: Int): List<LanSong> {
+        val result = runBlocking {
+            withTimeoutOrNull(12_000) { repository.homeFeed() }
+        } ?: return emptyList()
+        val feed = result.getOrNull() ?: return emptyList()
+        return feed.newSongs.take(limit.coerceIn(1, 30)).map { LanSong.fromSong(it) }
+    }
+
+    override fun playlists(limit: Int): List<LanPlaylist> {
+        val result = runBlocking {
+            withTimeoutOrNull(12_000) { repository.homeFeed() }
+        } ?: return emptyList()
+        val feed = result.getOrNull() ?: return emptyList()
+        return feed.playlists.take(limit.coerceIn(1, 30)).map {
+            LanPlaylist(
+                id = it.id,
+                name = it.name,
+                picUrl = it.coverUrl,
+                trackCount = it.songCount,
+                playCount = it.playCount
+            )
+        }
+    }
+
+    override fun lyricLrc(id: String): String? {
+        val snapshot = playback.state.value
+        val song = snapshot.currentSong?.takeIf {
+            it.mid == id || it.id.toString() == id || id == it.name
+        } ?: snapshot.queue.firstOrNull {
+            it.song.mid == id || it.song.id.toString() == id
+        }?.song ?: return null
+        if (song.mid.isBlank()) return null
+        val result = runBlocking {
+            withTimeoutOrNull(12_000) { repository.lyric(song.mid) }
+        } ?: return null
+        val lyric = result.getOrNull() ?: return null
+        if (lyric.lines.isEmpty()) return ""
+        return lyric.lines.joinToString("\n") { line ->
+            "[${lrcTimestamp(line.startMs)}]${line.text}"
+        }
+    }
+
+    override fun qrPng(text: String): ByteArray? {
+        if (text.isBlank()) return null
+        val bitmap = QrCode.generate(text, 512) ?: return null
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+    }
+
+    override fun positionMs(): Long = playback.state.value.positionMs
+
+    override fun durationMs(): Long = playback.state.value.durationMs
+
+    private fun lrcTimestamp(ms: Long): String {
+        val totalSeconds = (ms.coerceAtLeast(0L)) / 1000
+        val minutes = totalSeconds / 60
+        val seconds = totalSeconds % 60
+        val centis = (ms % 1000) / 10
+        return "%02d:%02d.%02d".format(minutes, seconds, centis)
+    }
+}
+
+/** 从 assets/remote/remote-control.html 读取手机点歌页（只读一次）。 */
+internal object RemotePageAssets {
+    @Volatile
+    private var cached: String? = null
+
+    fun load(context: Context): String? = runCatching {
+        cached ?: context.assets.open("remote/remote-control.html")
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+            .also { cached = it }
+    }.getOrNull()
 }

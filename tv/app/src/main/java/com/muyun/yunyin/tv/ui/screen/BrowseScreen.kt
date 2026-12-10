@@ -317,6 +317,10 @@ class BrowseScreen(
 
     override fun ktvOpenPlayer() = navigator.openPlayer()
 
+    override fun ktvOpenMvStream(stream: com.muyun.yunyin.tv.api.MusicRepository.MvStream, announcement: String) {
+        navigator.openMvStream(stream, announcement)
+    }
+
     override fun ktvToast(text: String) = controller.postMessage(text)
 
     private fun updateMiniPlayer(state: PlaybackState) {

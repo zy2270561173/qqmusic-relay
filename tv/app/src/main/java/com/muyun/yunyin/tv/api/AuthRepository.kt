@@ -19,6 +19,18 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
+data class DeviceCodeInfo(
+    val code: String,
+    val expiresIn: Int,
+    val interval: Int
+)
+
+data class DevicePollInfo(
+    val status: String,
+    val token: String? = null,
+    val user: AuthUser? = null
+)
+
 data class AuthUser(
     val username: String,
     val nickname: String = ""
@@ -173,6 +185,52 @@ class AuthRepository(
             result.onSuccess { user -> _state.value = AuthState.LoggedIn(user) }
             result
         }
+
+    // ------------------------------------------------------------------
+    // 扫码登录（relay 0.3.0 device code）
+    // ------------------------------------------------------------------
+
+    suspend fun requestDeviceCode(): Result<DeviceCodeInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val data = service.deviceCode().unwrapData()
+            val obj = data as? JsonObject ?: throw ApiException("二维码接口返回异常")
+            val code = obj.str("code", "device_code", "deviceCode")
+                ?: throw ApiException("二维码接口未返回 code")
+            val expires = obj.str("expires_in", "expiresIn")?.toIntOrNull()
+                ?: obj.int("expires_in", "expiresIn")
+                ?: 300
+            val interval = obj.str("interval")?.toIntOrNull()
+                ?: obj.int("interval")
+                ?: 2
+            DeviceCodeInfo(code = code, expiresIn = expires, interval = interval.coerceAtLeast(2))
+        }
+    }
+
+    suspend fun pollDevice(code: String): Result<DevicePollInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val data = service.devicePoll(code).unwrapData()
+            val obj = data as? JsonObject ?: throw ApiException("扫码状态返回异常")
+            val status = obj.str("status", "state")?.lowercase() ?: "pending"
+            val token = obj.str("token", "api_token", "apiToken")
+                ?: (obj["data"] as? JsonObject)?.str("token")
+            val userObj = obj["user"] as? JsonObject
+            val user = userObj?.let {
+                val name = it.str("username", "nickname", "name", "account")
+                if (name.isNullOrBlank()) null else AuthUser(
+                    username = name,
+                    nickname = it.str("nickname", "display_name", "displayName") ?: ""
+                )
+            }
+
+            if (status == "confirmed" && !token.isNullOrBlank()) {
+                settings.saveToken(token)
+                val logged = user ?: bestEffortUser()
+                persistProfile(logged)
+                _state.value = AuthState.LoggedIn(logged)
+            }
+            DevicePollInfo(status = status, token = token, user = user)
+        }
+    }
 
     // ------------------------------------------------------------------
     // Token

@@ -3,6 +3,7 @@ package com.muyun.yunyin.tv.ui
 import android.content.Context
 import android.view.View
 import android.widget.ImageView
+import com.muyun.yunyin.tv.api.MusicRepository
 import com.muyun.yunyin.tv.model.Playlist
 import com.muyun.yunyin.tv.model.Song
 import com.muyun.yunyin.tv.model.TopList
@@ -25,6 +26,7 @@ interface Navigator {
     fun openDetail(target: DetailTarget)
     fun openPlayer()
     fun openMv(vid: String, name: String, artist: String)
+    fun openMvStream(stream: MusicRepository.MvStream, announcement: String)
     fun logout()
     fun openTab(tab: BrowseTab)
 }

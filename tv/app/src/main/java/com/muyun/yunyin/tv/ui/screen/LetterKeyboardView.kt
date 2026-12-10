@@ -32,6 +32,7 @@ class LetterKeyboardView(context: Context) : TvFrame(context) {
     var onSubmit: ((String, SearchType) -> Unit)? = null
     var onCancel: (() -> Unit)? = null
     var onTextChanged: ((String) -> Unit)? = null
+    var onVisibilityChanged: ((Boolean) -> Unit)? = null
 
     private val text = StringBuilder()
     private var type: SearchType = SearchType.SONG
@@ -198,6 +199,7 @@ class LetterKeyboardView(context: Context) : TvFrame(context) {
         refreshInput()
         visibility = View.VISIBLE
         isShowing = true
+        onVisibilityChanged?.invoke(true)
         post {
             firstKey?.requestFocus()
         }
@@ -207,6 +209,7 @@ class LetterKeyboardView(context: Context) : TvFrame(context) {
     fun hide() {
         visibility = View.GONE
         isShowing = false
+        onVisibilityChanged?.invoke(false)
     }
 
     fun dismiss() {

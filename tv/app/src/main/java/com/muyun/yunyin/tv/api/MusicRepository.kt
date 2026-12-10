@@ -196,7 +196,108 @@ class MusicRepository(
 
     data class MvPlayInfo(val name: String, val artist: String, val url: String)
 
-    /** MV 播放地址：`/v1/mv/{vid}?source=qq`。 */
+    /**
+     * MV 播放流：QQ 直链（单文件）或 B 站 DASH（video + audio 分离）。
+     * @param headers 播放时需要附加的请求头（B 站必须带 Referer）
+     */
+    data class MvStream(
+        val title: String,
+        val artist: String,
+        val videoUrl: String,
+        val audioUrl: String?,
+        val source: String,
+        val headers: Map<String, String> = emptyMap()
+    )
+
+    /** 歌曲对应的 QQ MV vid：mvVid → 歌曲详情 → MV 搜索（歌名+歌手）。 */
+    suspend fun songMvVid(song: Song): String {
+        if (song.mvVid.isNotBlank()) return song.mvVid
+        val detailVid = call {
+            service.songDetail(song.mid).unwrap().findMvVid().orEmpty()
+        }.getOrDefault("")
+        if (detailVid.isNotBlank()) return detailVid
+        val keyword = listOf(song.name, song.artistText)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        return searchMvs(keyword, page = 1, num = 6)
+            .getOrNull()
+            ?.firstOrNull { it.vid.isNotBlank() }
+            ?.vid
+            .orEmpty()
+    }
+
+    /**
+     * 解析可播放的 MV：先 QQ，空地址再回退 B 站（B 站按歌名+歌手搜索并返回 DASH）。
+     */
+    suspend fun mvStream(song: Song, skipQq: Boolean = false): Result<MvStream> = call {
+        var vid = songMvVid(song)
+        if (vid.isBlank()) {
+            val keyword = listOf(song.name, song.artistText).filter { it.isNotBlank() }.joinToString(" ")
+            vid = searchMvs(keyword, page = 1, num = 8).getOrNull()
+                ?.firstOrNull { it.vid.isNotBlank() }?.vid.orEmpty()
+        }
+        if (vid.isBlank()) throw ApiException("没有找到这首歌的 MV")
+
+        val qqUrl = if (skipQq) null else runCatching {
+            service.mvDetail(vid, "qq").unwrap().extractMvUrl(vid)
+        }.getOrNull()
+        if (!qqUrl.isNullOrBlank()) {
+            return@call MvStream(
+                title = song.name,
+                artist = song.artistText,
+                videoUrl = qqUrl,
+                audioUrl = null,
+                source = "QQ",
+                headers = mapOf(
+                    "Referer" to "https://y.qq.com/",
+                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                )
+            )
+        }
+
+        val bili = runCatching { service.mvDetail(vid, "bilibili").unwrap() }.getOrNull()
+            ?: throw ApiException("QQ 无 MV 地址，B 站也没有找到")
+        val streams = bili.extractBiliStreams()
+            ?: throw ApiException("QQ/B 站均无可用 MV 地址")
+        MvStream(
+            title = song.name,
+            artist = song.artistText,
+            videoUrl = streams.videoUrl,
+            audioUrl = streams.audioUrl,
+            source = "B站",
+            headers = mapOf(
+                "Referer" to "https://www.bilibili.com/",
+                "Origin" to "https://www.bilibili.com",
+                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            )
+        )
+    }
+
+    /** 兜底：用歌名+歌手搜 MV，再用 B 站源取 DASH 播放流。 */
+    suspend fun mvStreamByBiliSearch(song: Song): Result<MvStream> = call {
+        val keyword = listOf(song.name, song.artistText).filter { it.isNotBlank() }.joinToString(" ")
+        if (keyword.isBlank()) throw ApiException("没有找到这首歌的 MV")
+        val mv = searchMvs(keyword, page = 1, num = 10)
+            .getOrNull()
+            ?.firstOrNull { it.vid.isNotBlank() }
+            ?: throw ApiException("B站没有搜到 MV")
+        val bili = service.mvDetail(mv.vid, "bilibili").unwrap()
+        val streams = bili.extractBiliStreams() ?: throw ApiException("B站没有可用播放地址")
+        MvStream(
+            title = song.name,
+            artist = song.artistText,
+            videoUrl = streams.videoUrl,
+            audioUrl = streams.audioUrl,
+            source = "B站",
+            headers = mapOf(
+                "Referer" to "https://www.bilibili.com/",
+                "Origin" to "https://www.bilibili.com",
+                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            )
+        )
+    }
+
+    /** 兼容旧调用：仅 QQ。 */
     suspend fun mvPlay(vid: String, name: String, artist: String): Result<MvPlayInfo> = call {
         val data = service.mvDetail(vid, "qq").unwrap()
         val url = data.extractMvUrl(vid)

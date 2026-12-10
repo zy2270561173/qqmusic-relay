@@ -47,7 +47,15 @@ class TvApiRouter(private val api: TvApi) {
 
                 path == "/api/status" && upperMethod == "GET" -> {
                     val q = api.queue()
-                    json(200, TvProtocol.statusJson(q.currentSong, q.isPlaying))
+                    json(
+                        200,
+                        TvProtocol.statusJson(
+                            q.currentSong,
+                            q.isPlaying,
+                            api.positionMs(),
+                            api.durationMs()
+                        )
+                    )
                 }
 
                 path == "/api/search" && upperMethod == "GET" -> {
@@ -112,6 +120,93 @@ class TvApiRouter(private val api: TvApi) {
                     }
                 }
 
+                path == "/api/recommend" && upperMethod == "GET" -> {
+                    val limit = (query["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 30)
+                    json(200, TvProtocol.recommendJson(api.recommend(limit)))
+                }
+
+                path == "/api/playlists" && upperMethod == "GET" -> {
+                    val limit = (query["limit"]?.toIntOrNull() ?: 12).coerceIn(1, 30)
+                    json(200, TvProtocol.playlistsJson(api.playlists(limit)))
+                }
+
+                path == "/api/queue" && upperMethod == "DELETE" -> {
+                    if (api.clearQueue()) json(200, """{"success":true}""")
+                    else json(500, TvProtocol.errorJson(500, "清空队列失败"))
+                }
+
+                path.startsWith("/api/queue/") && upperMethod == "DELETE" -> {
+                    val index = path.removePrefix("/api/queue/").toIntOrNull()
+                    if (index == null) {
+                        json(400, TvProtocol.errorJson(400, "队列下标不合法"))
+                    } else if (api.removeQueue(index)) {
+                        json(200, """{"success":true}""")
+                    } else {
+                        json(400, TvProtocol.errorJson(400, "队列位置越界"))
+                    }
+                }
+
+                path == "/api/lyric" && upperMethod == "GET" -> {
+                    val lrc = api.lyricLrc(query["id"].orEmpty()).orEmpty()
+                    json(200, TvProtocol.lyricJson(lrc))
+                }
+
+                path == "/api/equalizer" && upperMethod == "GET" ->
+                    json(200, """{"code":200,"enabled":false,"preset":"flat","presets":[]}""")
+
+                path == "/api/equalizer" && upperMethod == "POST" ->
+                    json(200, """{"success":true}""")
+
+                path == "/api/sponsor" && upperMethod == "GET" ->
+                    json(200, """{"code":200,"sponsors":[]}""")
+
+                path == "/api/qr" && upperMethod == "GET" -> {
+                    val text = query["text"].orEmpty()
+                    val png = api.qrPng(text)
+                    if (png == null) {
+                        json(400, TvProtocol.errorJson(400, "二维码内容为空"))
+                    } else {
+                        HttpResponse(
+                            status = 200,
+                            contentType = "image/png",
+                            body = png,
+                            headers = corsHeaders
+                        )
+                    }
+                }
+
+                path == "/api/library/playlists" && upperMethod == "GET" ->
+                    json(200, """{"code":200,"data":[]}""")
+
+                path.startsWith("/api/library/playlists/") && upperMethod == "GET" ->
+                    json(200, """{"code":200,"data":[],"detail":null}""")
+
+                path == "/api/library/favorites" && upperMethod == "GET" ->
+                    json(200, """{"code":200,"data":[]}""")
+
+                path == "/api/background" -> {
+                    if (upperMethod == "GET") {
+                        json(200, """{"code":200,"url":"","type":"none"}""")
+                    } else {
+                        json(200, """{"success":true}""")
+                    }
+                }
+
+                path == "/api/toggle-favorite" && upperMethod == "POST" ->
+                    json(200, """{"success":true,"favorite":false}""")
+
+                path == "/api/builtin-volume" && upperMethod == "POST" ->
+                    json(200, """{"success":true}""")
+
+                path == "/api/system-volume" && upperMethod == "POST" ->
+                    json(200, """{"success":true}""")
+
+                path == "/api/volume-up" && upperMethod == "POST" ->
+                    json(200, """{"success":true}""")
+
+                path == "/api/volume-down" && upperMethod == "POST" ->
+                    json(200, """{"success":true}""")
+
                 path == "/api/toggle-play" && upperMethod == "POST" ->
                     controlJson(api.control("toggle-play"))
 
@@ -153,7 +248,7 @@ class TvApiRouter(private val api: TvApi) {
     companion object {
         val corsHeaders: Map<String, String> = mapOf(
             "Access-Control-Allow-Origin" to "*",
-            "Access-Control-Allow-Methods" to "GET, POST, OPTIONS",
+            "Access-Control-Allow-Methods" to "GET, POST, DELETE, OPTIONS",
             "Access-Control-Allow-Headers" to "Content-Type, X-API-Token"
         )
     }

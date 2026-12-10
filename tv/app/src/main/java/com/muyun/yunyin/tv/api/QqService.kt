@@ -15,6 +15,12 @@ import retrofit2.http.Query
  */
 interface QqService {
 
+    @POST("api/auth/device/code")
+    suspend fun deviceCode(): JsonElement
+
+    @GET("api/auth/device/poll")
+    suspend fun devicePoll(@Query("code") code: String): JsonElement
+
     @GET("v1/health")
     suspend fun health(): JsonElement
 
@@ -28,6 +34,9 @@ interface QqService {
 
     @GET("v1/search/hotkey")
     suspend fun hotKey(): JsonElement
+
+    @GET("v1/song/{mid}")
+    suspend fun songDetail(@Path("mid") mid: String): JsonElement
 
     @GET("v1/song/{mid}/url")
     suspend fun songUrl(
