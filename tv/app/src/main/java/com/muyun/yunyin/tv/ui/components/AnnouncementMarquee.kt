@@ -1,99 +1,142 @@
 package com.muyun.yunyin.tv.ui.components
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.TextView
+import android.view.animation.LinearInterpolator
 
 /**
- * 顶部公告跑马灯：每 60 秒滚动一次，滚完隐藏。
- * 文本由页面在切歌时更新（欢迎语 + 当前/下一首）。
+ * 顶部公告细条：自绘文字，每 60 秒出现一次。
+ * 停留 2 秒 → 18 秒完整滚过 → 隐藏 → 60 秒后重来。
  */
-class AnnouncementMarquee(context: Context) : FrameLayout(context) {
+class AnnouncementMarquee(context: Context) : View(context) {
 
-    private val textView = TextView(context).apply {
-        setTextColor(Color.WHITE)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-        includeFontPadding = false
-        gravity = Gravity.CENTER_VERTICAL
-        isSingleLine = true
-        setShadowLayer(6f, 0f, 2f, Color.parseColor("#CC000000"))
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            20f,
+            resources.displayMetrics
+        )
+        isFakeBoldText = true
     }
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#B3000000")
+        style = Paint.Style.FILL
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#66FF3D7F")
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * resources.displayMetrics.density
+    }
+    private val rect = RectF()
+
     private val handler = Handler(Looper.getMainLooper())
+    private var animator: ValueAnimator? = null
     private var message = ""
+    private var offsetX = 0f
     private var running = false
 
-    private val scrollRunnable = Runnable { scrollOnce() }
+    private val startRunnable = Runnable { scrollOnce() }
 
     init {
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#99000000"))
-            cornerRadius = 16 * resources.displayMetrics.density
-            setStroke((1 * resources.displayMetrics.density).toInt(), Color.parseColor("#55FF3D7F"))
-        }
-        clipChildren = true
         visibility = View.GONE
-        addView(
-            textView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
-        )
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        start()
+    }
+
+    override fun onDetachedFromWindow() {
+        stop()
+        super.onDetachedFromWindow()
     }
 
     fun setMessage(text: String) {
         if (text == message) return
         message = text
         if (visibility == View.VISIBLE) {
-            handler.removeCallbacks(scrollRunnable)
-            textView.animate().cancel()
+            animator?.cancel()
             visibility = View.GONE
-            handler.postDelayed(scrollRunnable, 300L)
+            handler.removeCallbacks(startRunnable)
+            handler.postDelayed(startRunnable, 300L)
+        } else if (running) {
+            // 消息晚于 2 秒计时到达时，重新排一次，避免首次空文本直接跳过
+            handler.removeCallbacks(startRunnable)
+            handler.postDelayed(startRunnable, 500L)
         }
     }
 
     fun start() {
         if (running) return
         running = true
-        handler.removeCallbacks(scrollRunnable)
-        handler.postDelayed(scrollRunnable, 2000L)
+        handler.removeCallbacks(startRunnable)
+        handler.postDelayed(startRunnable, 2_000L)
     }
 
     fun stop() {
         running = false
         handler.removeCallbacksAndMessages(null)
-        textView.animate().cancel()
+        animator?.cancel()
+        animator = null
         visibility = View.GONE
     }
 
     private fun scrollOnce() {
-        if (!running || message.isBlank()) return
+        if (!running) return
+        if (message.isBlank()) {
+            handler.postDelayed(startRunnable, 2_000L)
+            return
+        }
+        if (width <= 0) {
+            // GONE 状态不会被测量；先显示再等下一帧拿到宽度
+            visibility = View.VISIBLE
+            handler.postDelayed(startRunnable, 100L)
+            return
+        }
         visibility = View.VISIBLE
-        textView.text = message
-        textView.measure(
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
-            MeasureSpec.makeMeasureSpec(height.coerceAtLeast(1), MeasureSpec.AT_MOST)
-        )
-        val textWidth = textView.measuredWidth.coerceAtLeast(1)
-        textView.layoutParams = LayoutParams(textWidth, LayoutParams.MATCH_PARENT)
-        post {
-            if (!running) return@post
-            textView.translationX = width.toFloat()
-            textView.animate()
-                .translationX(-textWidth.toFloat())
-                .setDuration(SCROLL_MS)
-                .withEndAction {
+        bringToFront()
+        Log.i("Marquee", "scroll width=$width msg=${message.take(12)} height=$height")
+        animator?.cancel()
+        val textWidth = textPaint.measureText(message)
+        val startX = width.toFloat()
+        animator = ValueAnimator.ofFloat(startX, -textWidth).apply {
+            duration = SCROLL_MS
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                offsetX = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
                     visibility = View.GONE
                     if (running) {
-                        handler.postDelayed(scrollRunnable, INTERVAL_MS)
+                        handler.postDelayed(startRunnable, INTERVAL_MS)
                     }
                 }
-                .start()
+            })
+            start()
         }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val radius = 16f * resources.displayMetrics.density
+        rect.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawRoundRect(rect, radius, radius, bgPaint)
+        canvas.drawRoundRect(rect, radius, radius, strokePaint)
+        if (message.isBlank()) return
+        val baseline = height / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(message, offsetX, baseline, textPaint)
     }
 
     private companion object {

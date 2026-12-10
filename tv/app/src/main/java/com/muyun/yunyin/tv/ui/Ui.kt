@@ -142,12 +142,21 @@ fun ImageView.loadCover(url: String, placeholderColor: Int = Color.parseColor("#
     } else {
         url
     }
-    Glide.with(this)
-        .load(finalUrl)
-        .centerCrop()
-        .diskCacheStrategy(DiskCacheStrategy.ALL)
-        .transition(DrawableTransitionOptions.withCrossFade(180))
-        .into(this)
+    if (!isAttachedToWindow) {
+        setImageDrawable(null)
+        return
+    }
+    // 用 Application Context，避免首页被 detach（进全屏 MV）后 Glide 抛 "destroyed activity"
+    runCatching {
+        Glide.with(context.applicationContext)
+            .load(finalUrl)
+            .centerCrop()
+            .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .transition(DrawableTransitionOptions.withCrossFade(180))
+            .into(this)
+    }.onFailure {
+        setImageDrawable(null)
+    }
 }
 
 fun Context.qrCodeView(content: String, sizeDp: Int): ImageView = ImageView(this).apply {

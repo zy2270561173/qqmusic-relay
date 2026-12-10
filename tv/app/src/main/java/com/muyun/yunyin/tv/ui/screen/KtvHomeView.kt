@@ -644,6 +644,7 @@ class KtvHomeView(
                 rightMargin = dp(26)
             }
         )
+        marquee.bringToFront()
     }
 
     private fun openKeyboard(anchor: View?, initial: String, hint: String, type: SearchType) {
@@ -705,7 +706,7 @@ class KtvHomeView(
         controller.loadHome(false) { result ->
             result.onSuccess {
                 feed = it
-                applyFeed(it)
+                if (isAttachedToWindow) applyFeed(it)
             }.onFailure {
                 homeRequested = false
             }
@@ -827,6 +828,7 @@ class KtvHomeView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         marquee.start()
+        feed?.let { applyFeed(it) }
         heroHandler.removeCallbacks(lyricTicker)
         heroHandler.post(lyricTicker)
         refreshHeroMedia(force = true)
