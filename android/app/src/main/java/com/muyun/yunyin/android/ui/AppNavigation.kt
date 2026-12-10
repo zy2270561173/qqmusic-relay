@@ -76,6 +76,7 @@ import com.muyun.yunyin.android.ui.queue.QueueSheet
 import com.muyun.yunyin.android.ui.update.UpdateAvailableDialog
 import com.muyun.yunyin.android.ui.search.SearchScreen
 import com.muyun.yunyin.android.ui.settings.SettingsScreen
+import com.muyun.yunyin.android.ui.tvlogin.TvLoginScreen
 import com.muyun.yunyin.android.ui.theme.YunYinTheme
 
 private object Routes {
@@ -88,6 +89,7 @@ private object Routes {
     const val LAN = "lan"
     const val LAN_QUEUE = "lan/queue"
     const val REMOTE = "lan/remote"
+    const val TV_LOGIN = "tvlogin"
     const val FAVORITES = "favorites"
     const val HISTORY = "history"
     const val PLAYER = "player"
@@ -310,7 +312,8 @@ private fun MainShell() {
                         onOpenHistory = { navController.navigate(Routes.HISTORY) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenLan = { navController.navigate(Routes.LAN) },
-                        onOpenRemote = { navController.navigate(Routes.REMOTE) }
+                        onOpenRemote = { navController.navigate(Routes.REMOTE) },
+                        onOpenTvLogin = { navController.navigate(Routes.TV_LOGIN) }
                     )
                 }
 
@@ -395,6 +398,10 @@ private fun MainShell() {
                         onOpenQueue = { navController.navigate(Routes.LAN_QUEUE) },
                         onOpenRemote = { navController.navigate(Routes.REMOTE) }
                     )
+                }
+
+                composable(Routes.TV_LOGIN) {
+                    TvLoginScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable(Routes.REMOTE) {

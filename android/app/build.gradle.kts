@@ -15,8 +15,8 @@ android {
         applicationId = "com.muyun.yunyin.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 560
-        versionName = "5.6.0"
+        versionCode = 570
+        versionName = "5.7.0"
 
         vectorDrawables { useSupportLibrary = true }
     }
@@ -111,6 +111,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // 扫码（电视登录二维码），ZXing embedded + core
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("io.coil-kt:coil-gif:2.7.0")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")

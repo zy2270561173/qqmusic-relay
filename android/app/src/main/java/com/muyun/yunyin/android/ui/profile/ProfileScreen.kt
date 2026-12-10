@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,7 +71,8 @@ fun ProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenLan: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenRemote: () -> Unit = {}
+    onOpenRemote: () -> Unit = {},
+    onOpenTvLogin: () -> Unit = {}
 ) {
     val favorites by ServiceLocator.musicStore.favorites.collectAsState()
     val history by ServiceLocator.musicStore.history.collectAsState()
@@ -280,6 +282,19 @@ fun ProfileScreen(
                 // 注意要调用：if 表达式只返回函数引用的话，点击会“没反应”
                 if (lanState is LanState.Connected) onOpenRemote() else onOpenLan()
             }
+        )
+        Spacer(Modifier.height(8.dp))
+        ProfileEntry(
+            icon = {
+                Icon(
+                    Icons.Rounded.QrCodeScanner,
+                    null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            title = "扫电视码",
+            subtitle = "扫描电视二维码，让电视登录当前账号",
+            onClick = onOpenTvLogin
         )
         Spacer(Modifier.height(8.dp))
         ProfileEntry(

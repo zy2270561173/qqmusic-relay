@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -144,6 +145,17 @@ interface QqService {
     /** 用会话 Cookie 换取/轮换 API Token（旧 Token 会立即失效）。 */
     @POST("api/auth/token")
     suspend fun authToken(): JsonElement
+
+    /** 电视扫码确认登录（需要账号 Cookie/Token，不要用电视设备 Token） */
+    @POST("api/auth/device/confirm")
+    suspend fun confirmDeviceLogin(@Body body: RequestBody): JsonElement
+
+    /** 当前账号已登录的电视设备列表 */
+    @GET("api/auth/device/tokens")
+    suspend fun deviceTokens(): JsonElement
+
+    @DELETE("api/auth/device/tokens/{id}")
+    suspend fun deleteDeviceToken(@Path("id") id: String): JsonElement
 
     @POST("api/auth/logout")
     suspend fun logout(): JsonElement

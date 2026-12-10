@@ -34,11 +34,12 @@
 | **已点队列** | ✅ | `/api/queue` 列表（序号/歌名/歌手/点歌人/播放中高亮）+ 上移/下移 + 长按拖拽排序 + 删除单曲 / 清空队列（旧桌面端 404 提示升级）+ 顶部迷你传输控制 |
 | **遥控器** | ✅ | 当前播放/进度（WebSocket 实时，失败回退 1.5s 轮询）、播放暂停/切歌/收藏、内置/系统音量滑条、均衡器开关与 9 个预设；断线可重连 |
 | **赞助支持** | ✅ | 设置页「支持开发」入口（`enabled=false` 隐藏）+ 二维码对话框；接口 `/api/sponsor`、`/api/sponsor/qr` |
+| **扫电视码登录** | ✅ | 「我的」入口；ZXing 相机扫码 + 8 位手动输入；`POST /api/auth/device/confirm`；可选电视设备列表与删除 |
 | **设备推荐** | ✅ | 搜索空态展示当前连接设备的 `/api/recommend`，可一键点歌 |
 | **应用更新** | ✅ | 设置页检查 GitHub Releases（ghfast 镜像兜底）、下载 APK 并拉起安装；启动静默检查可关 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
 | **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
-| 单元测试 | ✅ | 55 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status、equalizer、赞助、WS state 解析（`scripts/run_unit_tests.bat`） |
+| 单元测试 | ✅ | 58 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status、equalizer、赞助、WS state、电视码解析（`scripts/run_unit_tests.bat`） |
 | 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
 
 ---
@@ -216,7 +217,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
 3. 桌面端「局域网远程控制」未开启。
 
-### 6.5 已点队列与排序（v5.6.0）
+### 6.5 已点队列与排序（v5.7.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -237,7 +238,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 设备类型取自 `/api/info.type`：`tv` → 电视图标/文案，其它 → 电脑。
 
-### 6.6 遥控器与队列入口（v5.6.0）
+### 6.6 遥控器与队列入口（v5.7.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -251,7 +252,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 队列页顶部同样有迷你传输条（播放/暂停、上一首、下一首、进度），队列页本身就能当遥控器。
 
-### 6.7 WebSocket 实时通道（v5.6.0）
+### 6.7 WebSocket 实时通道（v5.7.0）
 
 - 连接设备时同时建立 `ws://<host>:31888/ws`：
   - 服务端推送 `{type:'state', data:{currentSong,isPlaying,position,duration,builtinVolume,systemVolume,eq,queue}}`；
@@ -404,7 +405,7 @@ JUnit version 4.13.2
 ...................
 Time: 0.124
 
-OK (55 tests)
+OK (58 tests)
 ```
 
 覆盖点：
@@ -518,9 +519,9 @@ OK (55 tests)
 
 ![我的页头像](docs/screenshots/profile_avatar.png)
 
-## 14. 应用更新（v5.6.0）
+## 14. 应用更新（v5.7.0）
 
-- 版本号：`versionName = "5.6.0"` / `versionCode = 560`，与 GitHub Release `v5.6.0` 对齐。
+- 版本号：`versionName = "5.7.0"` / `versionCode = 570`，与 GitHub Release `v5.7.0` 对齐。
 - 检查更新：`GET https://api.github.com/repos/zy2270561173/qqmusic-relay/releases/latest`
   - 比较 `tag_name` 去掉 `v` 与当前版本（逐段数字比较）；
   - 取 `assets` 中 `YunYin-Android-*.apk` 的 `browser_download_url`；
@@ -531,7 +532,7 @@ OK (55 tests)
 
 ![检查更新](docs/screenshots/settings_update.png)
 
-## 15. 赞助支持（v5.6.0）
+## 15. 赞助支持（v5.7.0）
 
 | 项 | 实现 |
 |---|---|
@@ -544,7 +545,23 @@ OK (55 tests)
 |---|---|
 | ![入口](docs/screenshots/sponsor_entry.png) | ![赞助](docs/screenshots/sponsor.png) |
 
-## 16. 声明
+## 16. 扫电视码登录（v5.7.0）
+
+| 项 | 实现 |
+|---|---|
+| 入口 | 「我的 → 扫电视码」（二维码图标） |
+| 扫码 | ZXing embedded（`ScanContract`）扫 `yunyin://tv-login?code=XXXXXXXX` 或纯 8 位 code；自动提取/大写/校验 |
+| 手动兜底 | 8 位输入框（仅字母数字、自动大写），不足 8 位时确认按钮禁用 |
+| 确认 | `POST /api/auth/device/confirm {code, name:"手机"}`（沿用账号 Cookie / 成员 Token，不使用电视设备 Token）→ 成功显示「电视已登录」 |
+| 权限 | 首次点击申请相机权限；拒绝后提示并可「去设置授权」；无相机时只保留手动输入 |
+| 设备管理 | `GET /api/auth/device/tokens` 列出已登录电视，`DELETE /api/auth/device/tokens/{id}` 支持删除（接口不存在时隐藏/提示） |
+| 错误 | 401/403 → 「登录状态已失效」；404 → 「中转后端版本过旧，暂不支持电视扫码登录」 |
+
+| 我的入口 | 扫电视码 | 中转未部署时的提示 |
+|---|---|---|
+| ![入口](docs/screenshots/tv_login_entry.png) | ![扫码页](docs/screenshots/tv_login.png) | ![错误](docs/screenshots/tv_login_error.png) |
+
+## 17. 声明
 
 - 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
 - 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。

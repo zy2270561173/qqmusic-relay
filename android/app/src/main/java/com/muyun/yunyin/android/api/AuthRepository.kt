@@ -8,9 +8,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -286,6 +288,79 @@ class AuthRepository(
         extractAuthToken(data)
 
     // ------------------------------------------------------------------
+    // 电视扫码登录
+    // ------------------------------------------------------------------
+
+    /**
+     * 确认电视扫码登录。使用当前账号的 Cookie / 成员 Token，
+     * 与电视设备 Token 无关（不要用电视自己的 Token 调这个接口）。
+     */
+    suspend fun confirmTvLogin(code: String, deviceName: String = "手机"): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val normalized = extractTvLoginCode(code)
+                    ?: error("请输入 8 位电视验证码")
+                val payload = buildJsonObject {
+                    put("code", normalized)
+                    put("name", deviceName)
+                }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val root = service.confirmDeviceLogin(payload) as? JsonObject
+                    ?: error("返回格式错误")
+                val data = root["data"] as? JsonObject
+                val success = data?.str("success")?.toBoolean()
+                    ?: root.str("success")?.toBoolean()
+                    ?: false
+                if (!success) {
+                    error(root.str("message", "msg") ?: "确认失败，请检查电视上的验证码")
+                }
+                Unit
+            }.recoverCatching { throw it.toFriendlyTvError() }
+        }
+
+    /** 当前账号已登录的电视设备（接口不存在时返回空列表）。 */
+    suspend fun tvDevices(): Result<List<TvDevice>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = service.deviceTokens() as? JsonObject ?: return@runCatching emptyList()
+            val data = root["data"]
+            val array = (data as? JsonArray)
+                ?: ((data as? JsonObject)?.get("tokens") as? JsonArray)
+                ?: ((data as? JsonObject)?.get("list") as? JsonArray)
+                ?: JsonArray(emptyList())
+            array.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val id = obj.str("id") ?: return@mapNotNull null
+                TvDevice(
+                    id = id,
+                    name = obj.str("name", "device_name", "deviceName") ?: "电视",
+                    createdAt = obj.long("created_at", "createdAt") ?: 0L,
+                    lastUsedAt = obj.long("last_used_at", "lastUsedAt") ?: 0L
+                )
+            }
+        }
+    }
+
+    suspend fun deleteTvDevice(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { service.deleteDeviceToken(id); Unit }
+            .recoverCatching {
+                val message = it.message.orEmpty()
+                throw IOException(
+                    if (message.contains("404")) "桌面端/中转版本过旧，暂不支持删除设备" else message
+                )
+            }
+    }
+
+    private fun Throwable.toFriendlyTvError(): Throwable = when (this) {
+        is HttpException -> when (code()) {
+            401, 403 -> IOException("登录状态已失效，请重新登录后再试")
+            404 -> IOException("中转后端版本过旧，暂不支持电视扫码登录")
+            else -> IOException("确认失败（HTTP ${code()}）")
+        }
+
+        is SocketTimeoutException -> IOException("网络超时，请稍后重试")
+        else -> this
+    }
+
+    // ------------------------------------------------------------------
     // 登出
     // ------------------------------------------------------------------
 
@@ -356,4 +431,28 @@ fun extractAuthToken(data: kotlinx.serialization.json.JsonElement): String? {
     val nested = (obj["data"] as? JsonObject)
         ?.str("token", "api_token", "apiToken", "access_token", "accessToken")
     return nested?.takeIf { it.isNotBlank() }
+}
+
+/** 已登录的电视设备。 */
+data class TvDevice(
+    val id: String,
+    val name: String,
+    val createdAt: Long = 0L,
+    val lastUsedAt: Long = 0L
+)
+
+/**
+ * 从扫码结果里提取电视验证码：
+ * - `yunyin://tv-login?code=XXXXXXXX`
+ * - 纯 8 位字母数字
+ */
+fun extractTvLoginCode(raw: String): String? {
+    val text = raw.trim()
+    if (text.isEmpty()) return null
+    val candidate = if (text.contains("code=")) {
+        text.substringAfter("code=").substringBefore("&").substringBefore("#").trim()
+    } else {
+        text
+    }.uppercase()
+    return candidate.takeIf { it.matches(Regex("[A-Z0-9]{8}")) }
 }
