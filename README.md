@@ -479,6 +479,13 @@ scripts\run_unit_tests.bat
 
 ## 更新日志
 
+### 2026-12-10 · 5.7.0
+
+- TV：Hero 播 MV（静音预览/全屏出声）、紧凑顶栏、60 秒公告、键盘焦点锁、扫码登录、Web 点歌页、B 站回退
+- relay 0.3.0：电视扫码登录（device code + 每设备 Token）
+- Android：扫电视码/输入 code 登录电视
+- 桌面：版本对齐 5.7.0，远程控制保持无 Token
+
 ### 2026-12-10 · 5.6.0
 
 - 远程控制改 WebSocket：状态/队列/进度/EQ/音量实时推送，断线回退 HTTP
