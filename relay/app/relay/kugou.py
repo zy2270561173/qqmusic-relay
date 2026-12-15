@@ -59,6 +59,12 @@ LITE_APPID = 3116
 LITE_CLIENTVER = 11440
 LITE_SALT = "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA"
 LITE_SIGNKEY_SALT = "185672dd44712f60bb1736df5a377e82"
+LITE_TOKEN_AES_KEY = "c24f74ca2820225badc01946dba4fdf7"
+LITE_TOKEN_AES_IV = "adc01946dba4fdf7"
+LITE_T2_KEY = "fd14b35e3f81af3817a20ae7adae7020"
+LITE_T2_IV = "17a20ae7adae7020"
+LITE_T1_KEY = "5e4ef500e9597fe004bd09a46d8add98"
+LITE_T1_IV = "04bd09a46d8add98"
 WEB_SALT = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt"
 STANDARD_APPID = 1005
 SRCAPPID = 2919
@@ -492,6 +498,28 @@ class KugouClient:
             error_code is not None and _to_int(error_code, 0) != 0
         ):
             message = body.get("msg") or body.get("message") or body.get("error") or error_code or status
+            code = _to_int(error_code if error_code is not None else status, 0)
+            if with_auth and code in (20017, 20018) and not getattr(self, "_refreshing", False):
+                self._refreshing = True
+                refreshed = False
+                try:
+                    refreshed = await self.refresh_token()
+                finally:
+                    self._refreshing = False
+                if refreshed:
+                    return await self._request(
+                        method,
+                        url,
+                        params=params,
+                        data=data,
+                        base_url=base_url,
+                        encrypt_type=encrypt_type,
+                        headers=headers,
+                        with_auth=with_auth,
+                        encrypt_key=encrypt_key,
+                        raw_response=raw_response,
+                        content_type=content_type,
+                    )
             raise UpstreamError(f"酷狗接口错误：{message}")
         return body
 
@@ -822,6 +850,73 @@ class KugouClient:
             encrypt_type="android",
         )
         return _normalize_songs_body(body)
+
+    async def refresh_token(self) -> bool:
+        """用 /v5/login_by_token 静默续期（lite 协议）。"""
+        if not self._token or not self._userid:
+            return False
+        now_ms = int(time.time() * 1000)
+        now_s = now_ms // 1000
+        try:
+            p3 = _aes_cbc_encrypt(
+                _json_dumps({"clienttime": now_s, "token": self._token}).encode("utf-8"),
+                LITE_TOKEN_AES_KEY.encode("utf-8"),
+                LITE_TOKEN_AES_IV.encode("utf-8"),
+            ).hex()
+            temp_key = "".join(secrets.choice("0123456789abcdef") for _ in range(16))
+            params_key = _md5(temp_key)
+            params_iv = params_key[-16:]
+            enc_params = _aes_cbc_encrypt(
+                b"{}", params_key.encode("utf-8"), params_iv.encode("utf-8")
+            ).hex()
+            pk = _rsa_raw_hex(
+                _json_dumps({"clienttime_ms": now_ms, "key": temp_key}).encode("utf-8")
+            )
+            t2 = _aes_cbc_encrypt(
+                f"{self._guid}|0f607264fc6318a92b9e13c65db7cd3c|{self._mac}|{self._dev}|{now_ms}".encode("utf-8"),
+                LITE_T2_KEY.encode("utf-8"),
+                LITE_T2_IV.encode("utf-8"),
+            ).hex()
+            t1 = _aes_cbc_encrypt(
+                f"|{now_ms}".encode("utf-8"),
+                LITE_T1_KEY.encode("utf-8"),
+                LITE_T1_IV.encode("utf-8"),
+            ).hex()
+            data = {
+                "dfid": self._dfid or "-",
+                "p3": p3,
+                "plat": 1,
+                "t1": t1,
+                "t2": t2,
+                "t3": "MCwwLDAsMCwwLDAsMCwwLDA=",
+                "pk": pk,
+                "params": enc_params,
+                "userid": self._userid,
+                "clienttime_ms": now_ms,
+                "dev": self._dev,
+            }
+            body = await self._request(
+                "POST",
+                "/v5/login_by_token",
+                data=data,
+                base_url=LOGIN_BASE,
+                encrypt_type="android",
+                with_auth=True,
+            )
+            payload = body.get("data") or {}
+            token = str(payload.get("token") or "")
+            userid = str(payload.get("userid") or self._userid)
+            if not token:
+                return False
+            self._token = token
+            self._userid = userid
+            self._updated_at = int(time.time())
+            self._save_session()
+            logger.info("酷狗 token 已自动续期")
+            return True
+        except Exception as exc:
+            logger.warning("酷狗 token 续期失败：%s", exc)
+            return False
 
     async def song_url(self, params: dict[str, Any]) -> dict[str, Any]:
         file_hash = str(params.get("hash") or params.get("id") or "").lower()

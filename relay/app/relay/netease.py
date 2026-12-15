@@ -449,10 +449,58 @@ class NeteaseClient:
         limit = max(1, min(_to_int(params.get("limit"), 30) or 30, 100))
         offset = max(_to_int(params.get("offset"), 0), 0)
         search_type = _to_int(params.get("type"), 1) or 1
-        return await self._weapi(
+        payload = await self._weapi(
             "/weapi/search/get",
             {"s": keyword, "type": search_type, "limit": limit, "offset": offset, "total": True},
         )
+        songs = (payload.get("result") or {}).get("songs") or []
+        if isinstance(songs, list) and songs:
+            await self._enrich_song_covers(songs)
+        return payload
+
+    async def _enrich_song_covers(self, songs: list[dict[str, Any]]) -> None:
+        """搜索接口只返回 al.picId，补一次 v3/song/detail 拿 al.picUrl 封面。"""
+        missing = [
+            song
+            for song in songs
+            if isinstance(song, dict)
+            and not (
+                (song.get("al") or {}).get("picUrl")
+                or song.get("picUrl")
+            )
+        ]
+        if not missing:
+            return
+        ids = [song.get("id") for song in missing if song.get("id")]
+        if not ids:
+            return
+        try:
+            detail = await self._weapi(
+                "/weapi/v3/song/detail",
+                {
+                    "ids": json.dumps(ids),
+                    "c": json.dumps([{"id": item} for item in ids]),
+                },
+                require_auth=False,
+            )
+        except Exception:
+            return
+        mapping = {
+            int(item.get("id")): (item.get("al") or {})
+            for item in (detail.get("songs") or [])
+            if isinstance(item, dict) and item.get("id")
+        }
+        for song in missing:
+            album = mapping.get(int(song.get("id") or 0))
+            if not album:
+                continue
+            pic_url = album.get("picUrl") or ""
+            if not pic_url:
+                continue
+            al = dict(song.get("al") or {})
+            al["picUrl"] = pic_url
+            song["al"] = al
+            song["picUrl"] = pic_url
 
     async def song_url(self, params: dict[str, Any]) -> dict[str, Any]:
         song_id = str(params.get("id") or params.get("ids") or "").strip()
