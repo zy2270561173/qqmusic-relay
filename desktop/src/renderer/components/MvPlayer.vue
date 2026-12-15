@@ -4,7 +4,7 @@
     height="100%"
     placement="bottom"
     :z-index="999999999"
-    :to="`#layout-main`"
+    :to="teleportTo"
     :trap-focus="false"
   >
     <div
@@ -20,16 +20,25 @@
         ref="videoRef"
         :src="mvUrl"
         class="h-full w-full object-contain"
-        crossorigin="anonymous"
         playsinline
         @ended="handleEnded"
+        @error="handleMediaError"
         @timeupdate="handleTimeUpdate"
         @loadedmetadata="handleLoadedMetadata"
-        @play="isPlaying = true"
-        @pause="isPlaying = false"
+        @play="handleVideoPlay"
+        @pause="handleVideoPause"
         @waiting="isBuffering = true"
         @playing="isBuffering = false"
       ></video>
+      <!-- B 站 DASH 视频/音频分离，音频轨用独立 audio 元素同步播放 -->
+      <audio
+        v-if="audioUrl"
+        ref="audioRef"
+        :src="audioUrl"
+        preload="auto"
+        class="hidden"
+        @error="handleMediaError"
+      ></audio>
 
       <!-- Loading / Buffering Indicator -->
       <div
@@ -158,7 +167,7 @@
                 circle
                 class="!text-white hover:!text-green-400"
                 @click="handlePrev"
-                :disabled="!props.currentMv"
+                :disabled="!props.currentMv || props.queueMode"
               >
                 <template #icon
                   ><n-icon size="24"><i class="ri-skip-back-line"></i></n-icon
@@ -199,7 +208,7 @@
           <!-- Right: Volume/Mode/Fullscreen -->
           <div class="flex items-center gap-2 md:gap-4">
             <!-- Play Mode -->
-            <n-tooltip trigger="hover" placement="top">
+            <n-tooltip v-if="!queueMode" trigger="hover" placement="top">
               <template #trigger>
                 <n-button
                   quaternary
@@ -318,8 +327,8 @@ import { NButton, NIcon, NSlider, NSpin, NTooltip } from 'naive-ui';
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import { getMvUrl } from '@/api/mv';
-import { IMvItem } from '@/types/mv';
+import { getMvPlayback } from '@/api/mv';
+import { IMvItem, MvPlayableItem } from '@/types/mv';
 
 const { t } = useI18n();
 const breakpoints = useBreakpoints(breakpointsTailwind);
@@ -334,13 +343,19 @@ const PLAY_MODE = {
 const props = withDefaults(
   defineProps<{
     show: boolean;
-    currentMv?: IMvItem;
+    currentMv?: IMvItem | MvPlayableItem;
     noList?: boolean;
+    /** 全局 MV 队列模式：结束后强制自动下一首、禁用上一首 */
+    queueMode?: boolean;
+    /** n-drawer 挂载目标；全局模式挂载到 body，MV 页面沿用 #layout-main */
+    teleportTo?: string;
   }>(),
   {
     show: false,
     currentMv: undefined,
-    noList: false
+    noList: false,
+    queueMode: false,
+    teleportTo: '#layout-main'
   }
 );
 
@@ -348,14 +363,19 @@ const emit = defineEmits<{
   (e: 'update:show', value: boolean): void;
   (e: 'next', loading: (value: boolean) => void): void;
   (e: 'prev', loading: (value: boolean) => void): void;
+  (e: 'error', error: Error, mv?: IMvItem | MvPlayableItem): void;
 }>();
 
 // Refs
 const containerRef = ref<HTMLElement | null>(null);
 const videoRef = ref<HTMLVideoElement | null>(null);
+const audioRef = ref<HTMLAudioElement | null>(null);
 
 // State
 const mvUrl = ref<string>();
+const audioUrl = ref<string>('');
+let loadGeneration = 0;
+let errorEmittedGeneration = -1;
 const playMode = ref<PlayMode>(PLAY_MODE.Auto);
 const isPlaying = ref(false);
 const isBuffering = ref(false);
@@ -391,14 +411,84 @@ const formatTime = (seconds: number) => {
   return `${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`;
 };
 
-const togglePlay = () => {
+const getAudioElement = (): HTMLAudioElement | null =>
+  audioUrl.value ? audioRef.value : null;
+
+const applyVolume = () => {
+  const normalized = Math.min(1, Math.max(0, volume.value / 100));
+  if (videoRef.value) {
+    // B 站 DASH 的视频轨本身不含音频；此时不要静音 video（只静音但不含音轨的视频
+    // 会被 Chromium 的省电策略当作 background media 暂停），声音由独立 audio 轨负责。
+    videoRef.value.muted = normalized <= 0.001;
+    videoRef.value.volume = normalized;
+  }
+  const audio = getAudioElement();
+  if (audio) {
+    audio.muted = normalized <= 0.001;
+    audio.volume = normalized;
+  }
+};
+
+const syncAudioTime = (force: boolean = false) => {
   if (!videoRef.value) return;
-  if (videoRef.value.paused) {
-    videoRef.value.play().catch(() => {
-      autoPlayBlocked.value = true;
-    });
+  const audio = getAudioElement();
+  if (!audio) return;
+  const drift = Math.abs(audio.currentTime - videoRef.value.currentTime);
+  if (force || drift > 0.3) {
+    try {
+      audio.currentTime = videoRef.value.currentTime;
+    } catch {
+      // 元数据未就绪时忽略本次同步
+    }
+  }
+};
+
+const pauseMedia = () => {
+  if (videoRef.value) videoRef.value.pause();
+  const audio = getAudioElement();
+  if (audio) audio.pause();
+};
+
+const emitMediaError = (error: unknown) => {
+  if (errorEmittedGeneration === loadGeneration) return;
+  errorEmittedGeneration = loadGeneration;
+  emit(
+    'error',
+    error instanceof Error ? error : new Error(String(error || 'MV 播放失败')),
+    props.currentMv
+  );
+};
+
+const playMedia = async () => {
+  const video = videoRef.value;
+  if (!video) return;
+  const audio = getAudioElement();
+  autoPlayBlocked.value = false;
+  try {
+    if (audio) {
+      syncAudioTime(true);
+      await audio.play();
+    }
+    await video.play();
+  } catch (error) {
+    console.warn('MV autoplay blocked:', error);
+    if (audio) audio.pause();
+    try {
+      video.pause();
+    } catch {
+      // 忽略
+    }
+    autoPlayBlocked.value = true;
+  }
+};
+
+const togglePlay = async () => {
+  const video = videoRef.value;
+  if (!video) return;
+  if (video.paused) {
+    await playMedia();
   } else {
-    videoRef.value.pause();
+    pauseMedia();
   }
 };
 
@@ -411,11 +501,20 @@ const handleProgressChange = (value: number) => {
   if (!videoRef.value || !duration.value) return;
   const newTime = (value / 100) * duration.value;
   videoRef.value.currentTime = newTime;
+  const audio = getAudioElement();
+  if (audio) {
+    try {
+      audio.currentTime = newTime;
+    } catch {
+      // 音频元数据未就绪时忽略
+    }
+  }
 };
 
 const handleTimeUpdate = () => {
   if (!videoRef.value) return;
   currentTime.value = videoRef.value.currentTime;
+  syncAudioTime();
   if (!isDragging.value) {
     progress.value = (currentTime.value / duration.value) * 100;
   }
@@ -424,14 +523,49 @@ const handleTimeUpdate = () => {
 const handleLoadedMetadata = () => {
   if (!videoRef.value) return;
   duration.value = videoRef.value.duration;
+  applyVolume();
+  const audio = getAudioElement();
+  if (audio) {
+    try {
+      audio.currentTime = videoRef.value.currentTime;
+    } catch {
+      // 忽略
+    }
+  }
+};
+
+const handleVideoPlay = () => {
+  isPlaying.value = true;
+  autoPlayBlocked.value = false;
+  const audio = getAudioElement();
+  if (audio) {
+    syncAudioTime();
+    if (audio.paused) audio.play().catch(() => undefined);
+  }
+};
+
+const handleVideoPause = () => {
+  isPlaying.value = false;
+  const audio = getAudioElement();
+  if (audio) audio.pause();
+};
+
+const handleMediaError = (event: Event) => {
+  const media = event.target as HTMLMediaElement | null;
+  if (!media) return;
+  if (media === videoRef.value && !mvUrl.value) return;
+  if (media === audioRef.value && !audioUrl.value) return;
+  emitMediaError(new Error('MV 媒体加载失败'));
 };
 
 const handleEnded = () => {
-  if (playMode.value === PLAY_MODE.Single) {
-    if (videoRef.value) {
-      videoRef.value.currentTime = 0;
-      videoRef.value.play();
-    }
+  if (!props.queueMode && playMode.value === PLAY_MODE.Single) {
+    void (async () => {
+      if (videoRef.value) videoRef.value.currentTime = 0;
+      const audio = getAudioElement();
+      if (audio) audio.currentTime = 0;
+      await playMedia();
+    })();
   } else {
     emit('next', (loading) => {
       playLoading.value = loading;
@@ -440,6 +574,7 @@ const handleEnded = () => {
 };
 
 const handlePrev = () => {
+  if (props.queueMode) return;
   emit('prev', (loading) => {
     playLoading.value = loading;
   });
@@ -452,6 +587,7 @@ const handleNext = () => {
 };
 
 const togglePlayMode = () => {
+  if (props.queueMode) return;
   playMode.value = playMode.value === PLAY_MODE.Auto ? PLAY_MODE.Single : PLAY_MODE.Auto;
   showModeHint.value = true;
   setTimeout(() => {
@@ -467,25 +603,30 @@ const handleClose = () => {
   emit('update:show', false);
 };
 
-const loadMvUrl = async (mv: IMvItem) => {
+const loadMvUrl = async (mv: IMvItem | MvPlayableItem) => {
+  const generation = ++loadGeneration;
+  errorEmittedGeneration = -1;
   playLoading.value = true;
   autoPlayBlocked.value = false;
+  pauseMedia();
   try {
-    const res = await getMvUrl(mv.id);
-    mvUrl.value = res.data.data.url;
+    const playback = await getMvPlayback(mv);
+    if (generation !== loadGeneration) return;
+    if (!playback?.videoUrl) throw new Error('MV 播放地址为空');
+    mvUrl.value = playback.videoUrl;
+    audioUrl.value = playback.audioUrl || '';
     await nextTick();
-    if (videoRef.value) {
-      try {
-        await videoRef.value.play();
-      } catch (error) {
-        console.warn('Auto-play blocked:', error);
-        autoPlayBlocked.value = true;
-      }
-    }
+    if (generation !== loadGeneration) return;
+    applyVolume();
+    await playMedia();
   } catch (error) {
+    if (generation !== loadGeneration) return;
+    mvUrl.value = undefined;
+    audioUrl.value = '';
     console.error('Failed to load MV:', error);
+    emitMediaError(error);
   } finally {
-    playLoading.value = false;
+    if (generation === loadGeneration) playLoading.value = false;
   }
 };
 
@@ -534,28 +675,41 @@ const handleDoubleClick = (e: MouseEvent) => {
 };
 
 // Watchers
-watch(volume, (newVolume) => {
-  if (videoRef.value) videoRef.value.volume = newVolume / 100;
+watch(volume, () => {
+  applyVolume();
+});
+
+watch(audioUrl, async () => {
+  await nextTick();
+  applyVolume();
 });
 
 watch(
   () => props.currentMv,
   async (newMv) => {
-    if (newMv) await loadMvUrl(newMv);
+    if (newMv) {
+      await loadMvUrl(newMv);
+    } else {
+      loadGeneration += 1;
+      pauseMedia();
+      mvUrl.value = undefined;
+      audioUrl.value = '';
+    }
   }
 );
 
 watch(
   () => props.show,
   (show) => {
-    if (!show && videoRef.value) {
-      videoRef.value.pause();
+    if (!show) {
+      pauseMedia();
     }
   }
 );
 
 onUnmounted(() => {
   if (cursorTimer) clearTimeout(cursorTimer);
+  pauseMedia();
 });
 </script>
 

@@ -58,6 +58,10 @@ let activeConfig: RemoteControlConfig | null = null;
 let mainWindowRef: Electron.BrowserWindow | null = null;
 let currentSong: any = null;
 let queueSnapshot: any[] = [];
+/** 独立 MV 队列快照（由渲染层上报，current 项带 current:true） */
+let mvQueueSnapshot: any[] = [];
+let currentMv: any = null;
+let mvActive = false;
 let isPlaying: boolean = false;
 /** 远程页歌词高亮用的播放进度（秒） */
 let playPosition = 0;
@@ -494,7 +498,10 @@ function getRemoteState() {
         label: preset.label
       }))
     },
-    queue: queueSnapshot
+    queue: queueSnapshot,
+    mvQueue: mvQueueSnapshot,
+    currentMv,
+    mvActive
   };
 }
 
@@ -572,12 +579,29 @@ function reorderQueueSongs(from: number, to: number) {
   requireMainWindow().webContents.send('remote:reorder-queue', { from, to });
 }
 
+function isMvRequestItem(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  return (
+    item.isMv === true ||
+    item.mv === true ||
+    String(item.type || '')
+      .trim()
+      .toLowerCase() === 'mv'
+  );
+}
+
 function normalizeRequestSongs(body: any) {
   const songs = Array.isArray(body?.songs)
     ? body.songs
     : body?.song
       ? [body.song]
       : [];
+  const bodyIsMv =
+    body?.isMv === true ||
+    body?.mv === true ||
+    String(body?.type || '')
+      .trim()
+      .toLowerCase() === 'mv';
   return songs
     .filter((item: any) => item && item.id && item.name)
     .slice(0, 500)
@@ -585,13 +609,15 @@ function normalizeRequestSongs(body: any) {
       id: item.id,
       name: item.name,
       artist: item.artist || '',
+      artistName: item.artistName || item.artist || '',
       album: item.album || '',
-      picUrl: item.picUrl || '',
+      picUrl: item.picUrl || item.cover || '',
+      cover: item.cover || item.picUrl || '',
       duration: item.duration || 0,
       source: item.source || 'qq',
-      type: item.type || '',
-      mv: item.mv === true || item.isMv === true,
-      isMv: item.isMv === true || item.mv === true || item.type === 'mv',
+      type: item.type || (bodyIsMv ? 'mv' : ''),
+      mv: bodyIsMv || item.mv === true || item.isMv === true,
+      isMv: bodyIsMv || item.isMv === true || item.mv === true || item.type === 'mv',
       mvid: item.mvid || item.vid || '',
       vid: item.vid || item.mvid || '',
       requester: String(item.requester || body?.requester || '')
@@ -609,15 +635,32 @@ function enqueueSongs(body: any, defaultPriority?: string) {
         : defaultPriority === 'end'
           ? 'end'
           : 'next';
-  requireMainWindow().webContents.send('remote:request-song', {
-    songs: valid,
-    priority,
-    requester: String(body?.requester || '')
-  });
+  // 投送的 MV 走独立 MV 队列，绝不进入单曲队列 / 歌单
+  const mvItems = valid.filter(isMvRequestItem);
+  const songItems = valid.filter((item) => !isMvRequestItem(item));
+  if (songItems.length) {
+    requireMainWindow().webContents.send('remote:request-song', {
+      songs: songItems,
+      priority,
+      requester: String(body?.requester || '')
+    });
+  }
+  if (mvItems.length) {
+    requireMainWindow().webContents.send('remote:request-mv', {
+      mvs: mvItems,
+      priority,
+      requester: String(body?.requester || '')
+    });
+  }
+  const parts: string[] = [];
+  if (songItems.length) parts.push(`${songItems.length} 首歌曲`);
+  if (mvItems.length) parts.push(`${mvItems.length} 个 MV`);
   return {
     priority,
     count: valid.length,
-    message: `已加入播放队列（${valid.length} 首）`
+    songCount: songItems.length,
+    mvCount: mvItems.length,
+    message: `已加入${parts.join('、') || '队列'}`
   };
 }
 
@@ -656,6 +699,15 @@ async function handleRemoteCommand(action: string, payload: any) {
       break;
     case 'queue-reorder':
       reorderQueueSongs(Number(data.from), Number(data.to));
+      break;
+    case 'mv-queue-delete': {
+      const index = Number(data.index);
+      if (!Number.isInteger(index) || index < 0) throw new Error('MV 队列下标不合法');
+      requireMainWindow().webContents.send('remote:remove-from-mv-queue', { index });
+      break;
+    }
+    case 'mv-queue-clear':
+      requireMainWindow().webContents.send('remote:clear-mv-queue');
       break;
     case 'eq':
       applyEqualizer(data);
@@ -703,6 +755,20 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
     queueSnapshot = Array.isArray(queue) ? queue.slice(0, 500) : [];
     broadcastState();
   });
+
+  // 渲染层上报独立 MV 队列状态（current MV 为队列第一项）
+  ipcMain.on(
+    'update-mv-queue',
+    (
+      _,
+      payload: { queue?: any[]; currentMv?: any; active?: boolean; visible?: boolean }
+    ) => {
+      mvQueueSnapshot = Array.isArray(payload?.queue) ? payload.queue.slice(0, 200) : [];
+      currentMv = payload?.currentMv || null;
+      mvActive = payload?.active === true;
+      broadcastState();
+    }
+  );
 
   // 播放进度（秒）：远程页用来高亮歌词 / 显示进度条
   ipcMain.on('update-play-progress', (_, progress: any) => {
@@ -978,7 +1044,10 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       position: playPosition,
       duration: playDuration,
       builtinVolume,
-      systemVolume: getSystemVolume()
+      systemVolume: getSystemVolume(),
+      mvQueue: mvQueueSnapshot,
+      currentMv,
+      mvActive
     });
   });
 
@@ -1520,8 +1589,42 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       builtinVolume,
       systemVolume: getSystemVolume(),
       priority: config.priority || 'next',
-      queue: queueSnapshot
+      queue: queueSnapshot,
+      mvQueue: mvQueueSnapshot,
+      currentMv,
+      mvActive
     });
+  });
+
+  // MV 队列查看 / 删除 / 清空
+  app.get('/api/mv-queue', (_, res) => {
+    res.json({
+      queue: mvQueueSnapshot,
+      currentMv,
+      active: mvActive
+    });
+  });
+
+  app.delete('/api/mv-queue/:index', (req, res) => {
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || index < 0) {
+      return res.status(400).json({ error: 'MV 队列下标不合法' });
+    }
+    try {
+      requireMainWindow().webContents.send('remote:remove-from-mv-queue', { index });
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
+    }
+  });
+
+  app.delete('/api/mv-queue', (_, res) => {
+    try {
+      requireMainWindow().webContents.send('remote:clear-mv-queue');
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
+    }
   });
 
   // 队列拖拽排序：把 from 移到 to

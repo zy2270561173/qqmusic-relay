@@ -110,3 +110,26 @@ export interface IMvUrlData {
   promotionVo: null | any;
   msg: string;
 }
+
+/** MV 播放器 / MV 队列共用的最小可用条目（兼容 QQ 与 B 站来源） */
+export interface MvPlayableItem {
+  id: number | string;
+  name: string;
+  cover?: string;
+  picUrl?: string;
+  artistName?: string;
+  artist?: string;
+  duration?: number;
+  source?: string;
+  vid?: string;
+  mvid?: string | number;
+  cid?: string | number;
+  requester?: string;
+}
+
+/** 解析后的 MV 播放信息：B 站 DASH 会有独立音轨 */
+export interface MvPlaybackInfo {
+  source: 'qq' | 'bilibili' | string;
+  videoUrl: string;
+  audioUrl?: string;
+}

@@ -233,6 +233,51 @@ if (!isSingleInstance) {
       return true;
     });
 
+    // B 站 MV 的 DASH 视频/音频 CDN 会校验 Referer；只对媒体 CDN 补上，
+    // 不影响 hdslb 图片（图片在 Web 端已用 no-referrer 处理）。
+    const BILI_MEDIA_HOST_PATTERN = /(^|\.)(bilivideo\.com|bilivideo\.cn|akamaized\.net)$/i;
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      try {
+        const hostname = new URL(details.url).hostname.toLowerCase();
+        if (BILI_MEDIA_HOST_PATTERN.test(hostname)) {
+          details.requestHeaders.Referer = 'https://www.bilibili.com/';
+        }
+      } catch {
+        // 非法 URL 不处理
+      }
+      callback({ requestHeaders: details.requestHeaders });
+    });
+    // B 站 DASH 分片有时返回 application/octet-stream 或把音频轨标成 video/mp4，
+    // Chromium 会因 MIME 不支持拒绝播放；按轨道类型修正为 video/mp4 或 audio/mp4。
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      try {
+        const hostname = new URL(details.url).hostname.toLowerCase();
+        if (BILI_MEDIA_HOST_PATTERN.test(hostname)) {
+          const headers: Record<string, string[]> = details.responseHeaders || {};
+          const contentTypeKey = Object.keys(headers).find(
+            (key) => key.toLowerCase() === 'content-type'
+          );
+          const current = contentTypeKey
+            ? String(headers[contentTypeKey]?.[0] || '').toLowerCase()
+            : '';
+          const isAudio = /-302\d{2}\.m4s(?:$|\?)/i.test(details.url);
+          const targetType = isAudio ? 'audio/mp4' : 'video/mp4';
+          if (
+            isAudio ||
+            !current ||
+            current.includes('application/octet-stream') ||
+            current.startsWith('video/mp4')
+          ) {
+            if (contentTypeKey) delete headers[contentTypeKey];
+            headers['Content-Type'] = [targetType];
+          }
+        }
+      } catch {
+        // 忽略
+      }
+      callback({ responseHeaders: details.responseHeaders });
+    });
+
     // 重新初始化配置管理以获取完整的配置存储
     const store = initializeConfig();
 

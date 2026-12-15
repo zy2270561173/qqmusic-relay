@@ -309,7 +309,7 @@ export const useDownload = () => {
    */
   const downloadLyric = async (song: SongResult) => {
     try {
-      const res = await getMusicLrc(song.id as number);
+      const res = await getMusicLrc(song.id as number, (song as any).source);
       const lyricData = res?.data;
 
       if (!lyricData?.lrc?.lyric) {

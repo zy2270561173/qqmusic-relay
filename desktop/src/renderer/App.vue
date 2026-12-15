@@ -7,6 +7,7 @@
           <traffic-warning-drawer v-if="!isElectron"></traffic-warning-drawer>
           <disclaimer-modal></disclaimer-modal>
           <announcement-modal v-if="isElectron && !isLyricWindow"></announcement-modal>
+          <mv-queue-overlay v-if="isElectron && !isLyricWindow"></mv-queue-overlay>
         </n-message-provider>
       </n-dialog-provider>
     </n-config-provider>
@@ -21,6 +22,7 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import DisclaimerModal from '@/components/common/DisclaimerModal.vue';
+import MvQueueOverlay from '@/components/mv/MvQueueOverlay.vue';
 import AnnouncementModal from '@/components/support/AnnouncementModal.vue';
 import TrafficWarningDrawer from '@/components/TrafficWarningDrawer.vue';
 import { usePlayerStore } from '@/store/modules/player';

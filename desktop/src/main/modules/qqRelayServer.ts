@@ -531,7 +531,8 @@ async function relayStreamToResponse(
   req: express.Request,
   res: express.Response,
   pathname: string,
-  params: Record<string, any> = {}
+  params: Record<string, any> = {},
+  options: { contentType?: string } = {}
 ): Promise<void> {
   if (!current) throw new Error('relay not configured');
   if (!current.token && current.username && current.password && !sessionCookie) {
@@ -558,9 +559,11 @@ async function relayStreamToResponse(
     }
     res.status(response.status);
     for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+      if (name === 'content-type' && options.contentType) continue;
       const value = response.headers.get(name);
       if (value) res.setHeader(name, value);
     }
+    if (options.contentType) res.setHeader('Content-Type', options.contentType);
     if (!response.headers.get('cache-control')) res.setHeader('cache-control', 'no-store');
     const body = response.body as any;
     if (!body) {
@@ -960,28 +963,69 @@ async function searchQqMvs(
   };
 }
 
+/** 用「歌名-歌手-MV-B站」构造 B 站搜索词，过滤掉非 MV 视频 */
+function buildBiliMvQuery(name: string, artist: string): string {
+  const n = stripEm(name);
+  const a = stripEm(artist);
+  return [n, a, 'MV', 'B站'].filter(Boolean).join('-');
+}
+
+async function biliMvQueriesForSongKeyword(keyword: string): Promise<string[]> {
+  try {
+    const aggregate = await aggregateSearchSongs(keyword, 3, 0, 1);
+    const songs = Array.isArray(aggregate.songs) ? aggregate.songs.slice(0, 3) : [];
+    const queries = songs
+      .map((song: any) => {
+        const name = String(song?.name || '').trim();
+        const artists = song?.ar || song?.artists || [];
+        const artist =
+          Array.isArray(artists) && artists.length
+            ? String(artists[0]?.name || artists[0] || '')
+            : String(song?.artist || '');
+        return buildBiliMvQuery(name, artist);
+      })
+      .filter((q: string) => q && q !== 'MV-B站');
+    if (queries.length) return [...new Set(queries)];
+  } catch (error) {
+    console.warn('B 站 MV 搜索：聚合歌曲解析失败，回退关键词', error);
+  }
+  return [buildBiliMvQuery(keyword, '')];
+}
+
 async function searchBiliMvs(keyword: string, page: number): Promise<UnifiedMvResult> {
   if (page <= 1) {
-    // 按 relay 设计：首屏使用 /v1/mv/search（内部按歌曲/歌手搜 B 站）；
-    // 需要翻页时再使用分页版 /v1/bili/search，并保持同样的 page_size。
-    const payload = await relay('/v1/mv/search', { mid: keyword, keyword, qn: 80 });
-    const root = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
-    const search = root?.search && typeof root.search === 'object' ? root.search : {};
-    let results: any[] = Array.isArray(search.results) ? search.results : [];
-    if (!results.length) {
-      const view = root?.view?.data;
-      if (view && typeof view === 'object') results = [view];
+    // 先用聚合搜索拿到「歌名 + 歌手」，再拼成「歌名-歌手-MV-B站」搜 B 站，
+    // 这样能过滤掉大量非 MV 视频，返回的 cover 直接显示视频封面。
+    const queries = await biliMvQueriesForSongKeyword(keyword);
+    const collected: WebMvItem[] = [];
+    for (const query of queries.slice(0, 3)) {
+      try {
+        const payload = await relay('/v1/mv/search', { mid: query, keyword: query, qn: 80 });
+        const root = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+        const search = root?.search && typeof root.search === 'object' ? root.search : {};
+        let results: any[] = Array.isArray(search.results) ? search.results : [];
+        if (!results.length) {
+          const view = root?.view?.data;
+          if (view && typeof view === 'object') results = [view];
+        }
+        for (const result of results) {
+          const mapped = mapBiliMvItem(result);
+          if (mapped.name) collected.push(mapped);
+        }
+      } catch (error) {
+        console.warn('B 站 MV 搜索失败:', query, error);
+      }
+      if (collected.length >= BILI_MV_PAGE_SIZE) break;
     }
-    const numPages = Number(search.numPages ?? root?.numPages ?? 0);
-    const data = results.map(mapBiliMvItem).filter((item: WebMvItem) => Boolean(item.name));
-    const hasMore = Number.isFinite(numPages) && numPages > 0
-      ? numPages > 1
-      : data.length >= BILI_MV_PAGE_SIZE;
-    return { data, hasMore };
+    const data = dedupeMvsByVid(collected).slice(0, BILI_MV_PAGE_SIZE);
+    return { data, hasMore: false };
   }
 
+  // 翻页沿用同样的过滤词
+  const queries = await biliMvQueriesForSongKeyword(keyword);
+  const query = queries[0] || keyword;
   const payload = await relay('/v1/bili/search', {
-    keyword,
+    keyword: query,
     page,
     page_size: BILI_MV_PAGE_SIZE
   });
@@ -1495,6 +1539,50 @@ function setupRoutes(appInstance: express.Application) {
   );
 
   appInstance.get(
+    ['/bili/play'],
+    handle(async (req, res) => {
+      const bvid = String(req.query.bvid || '').trim();
+      let cid = String(req.query.cid || '').trim();
+      const qn = Math.min(Math.max(Number(req.query.qn || 80) || 80, 1), 120);
+      if (!bvid) {
+        res.status(400).json({ code: 400, message: 'bvid 不能为空' });
+        return;
+      }
+      if (!cid) {
+        try {
+          const detailPayload = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
+          const detail = findDeep(detailPayload, 'data') || detailPayload?.data || {};
+          const pages = Array.isArray(detail.pages) ? detail.pages : [];
+          cid = String(pages[0]?.cid || detail.cid || '');
+        } catch (error) {
+          res.status(502).json({
+            code: 502,
+            message: `获取 B 站视频信息失败：${error instanceof Error ? error.message : String(error)}`
+          });
+          return;
+        }
+      }
+      if (!cid) {
+        res.json({ code: 404, message: 'B 站视频没有可用分P' });
+        return;
+      }
+      const payload = await relay('/v1/bili/play', { bvid, cid, qn });
+      const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+      const host = req.get('host') || `127.0.0.1:${current?.port || 30489}`;
+      res.json({
+        code: 200,
+        source: 'bilibili',
+        bvid,
+        cid,
+        data,
+        audioStreamUrl: `${req.protocol}://${host}/bili/audio/stream?bvid=${encodeURIComponent(
+          bvid
+        )}&cid=${encodeURIComponent(cid)}`
+      });
+    })
+  );
+
+  appInstance.get(
     ['/bili/audio', '/bili/audio/:bvid/:cid'],
     handle(async (req, res) => {
       const bvid = String(req.params.bvid || req.query.bvid || '').trim();
@@ -1529,7 +1617,13 @@ function setupRoutes(appInstance: express.Application) {
         res.status(400).json({ code: 400, message: 'bvid 和 cid 不能为空' });
         return;
       }
-      await relayStreamToResponse(req, res, '/v1/bili/audio/stream', { bvid, cid });
+      await relayStreamToResponse(
+        req,
+        res,
+        '/v1/bili/audio/stream',
+        { bvid, cid },
+        { contentType: 'audio/mp4' }
+      );
     })
   );
 
@@ -1861,10 +1955,25 @@ function setupRoutes(appInstance: express.Application) {
     ['/lyric/new', '/lyric'],
     handle(async (req, res) => {
       const id = String(req.query.id || '');
-      const [lrc, trans] = await Promise.all([
-        relay(`/v1/lyric/${encodeURIComponent(id)}`, { format: 'lrc' }, true).catch(() => ''),
-        relay(`/v1/lyric/${encodeURIComponent(id)}`, { format: 'trans' }, true).catch(() => '')
-      ]);
+      const source = String(req.query.source || '').toLowerCase();
+      let lrc = '';
+      let trans = '';
+      if (source === 'netease') {
+        const data = await relay('/v1/netease/lyric', { id });
+        const body = data?.data && typeof data.data === 'object' ? data.data : data;
+        lrc = String(body?.lrc?.lyric || '');
+        trans = String(body?.tlyric?.lyric || '');
+      } else if (source === 'kugou') {
+        const data = await relay('/v1/kugou/lyric', { id, decode: 1, fmt: 'lrc' });
+        lrc = String(findDeep(data, 'decodeContent') || findDeep(data, 'content') || '');
+      } else {
+        const [l, t] = await Promise.all([
+          relay(`/v1/lyric/${encodeURIComponent(id)}`, { format: 'lrc' }, true).catch(() => ''),
+          relay(`/v1/lyric/${encodeURIComponent(id)}`, { format: 'trans' }, true).catch(() => '')
+        ]);
+        lrc = l || '';
+        trans = t || '';
+      }
       res.json({
         code: 200,
         lrc: { lyric: lrc || '' },
@@ -2178,15 +2287,26 @@ function setupRoutes(appInstance: express.Application) {
       }
       const data = await relay(`/v1/mv/${encodeURIComponent(vid)}`, { source: 'qq' });
       const detail = findDeep(data, 'detail') || {};
-      const info = findDeep(detail, 'data') || {};
+      const infoMap = findDeep(detail, 'data') || {};
+      let info: any = infoMap;
+      if (infoMap && typeof infoMap === 'object' && !Array.isArray(infoMap)) {
+        if (infoMap[vid] && typeof infoMap[vid] === 'object') {
+          info = infoMap[vid];
+        } else if (!infoMap.name && !infoMap.title) {
+          const first = Object.values(infoMap).find(
+            (value) => value && typeof value === 'object'
+          );
+          if (first) info = first;
+        }
+      }
       res.json({
         code: 200,
         data: {
           id: Number(id) || 0,
-          name: stripEm(info.name || info.title),
-          cover: info.cover_pic || '',
-          duration: Number(info.duration || 0) * 1000,
-          artistName: stripEm((info.singers || [])[0]?.name || '')
+          name: stripEm(info?.name || info?.title),
+          cover: info?.cover_pic || '',
+          duration: Number(info?.duration || 0) * 1000,
+          artistName: stripEm((info?.singers || [])[0]?.name || '')
         }
       });
     })
@@ -2203,8 +2323,46 @@ function setupRoutes(appInstance: express.Application) {
       }
       const data = await relay(`/v1/mv/${encodeURIComponent(vid)}`, { source: 'qq' });
       const mp4 = findDeep(data, 'mp4') || [];
-      const first = (Array.isArray(mp4) ? mp4 : [])[0] || {};
-      const url = (first.url || [])[0] || (first.comm_url || [])[0] || null;
+      const list = (Array.isArray(mp4) ? mp4 : []).filter(
+        (item: any) => item && typeof item === 'object'
+      );
+      // QQ 的部分清晰度（如 264 高码率）会返回空 url 数组，必须挑出真正带地址的流；
+      // 优先 H.264（format 264），没有可用地址时再接受其它编码。
+      const ordered = [...list].sort(
+        (a: any, b: any) => (a.format === 264 ? 0 : 1) - (b.format === 264 ? 0 : 1)
+      );
+      const pickUrl = (entry: any): string => {
+        const candidates: string[] = [];
+        const collect = (value: any) => {
+          if (typeof value === 'string') {
+            if (value) candidates.push(value);
+          } else if (Array.isArray(value)) {
+            for (const item of value) {
+              if (typeof item === 'string' && item) candidates.push(item);
+            }
+          }
+        };
+        // url 字段经常只是 CDN 根地址，freeflow_url 才是带路径的完整地址
+        collect(entry?.freeflow_url);
+        collect(entry?.comm_url);
+        collect(entry?.url);
+        if (typeof entry?.m3u8 === 'string') collect(entry.m3u8);
+        const valid = candidates.filter((value) => {
+          try {
+            const parsed = new URL(value);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+            return (parsed.pathname && parsed.pathname !== '/') || Boolean(parsed.search);
+          } catch {
+            return false;
+          }
+        });
+        return valid.find((value) => value.startsWith('https://')) || valid[0] || '';
+      };
+      let url: string | null = null;
+      for (const entry of ordered) {
+        url = pickUrl(entry) || null;
+        if (url) break;
+      }
       res.json({ code: 200, data: { id: Number(id) || 0, url } });
     })
   );

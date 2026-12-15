@@ -629,6 +629,40 @@ export function registerWebAuthRoutes(appInstance: Application): void {
     void handleLogout(req, res);
   });
 
+  // 头像图片代理：relay 返回的 avatar_url 是 /api/avatar/<id>?v=...，
+  // 在局域网 Web 页面（同源 31888）直接请求会 404，因此代理到中转。
+  appInstance.get('/api/avatar/:id', async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^\d+$/.test(id)) {
+      res.status(404).end();
+      return;
+    }
+    const baseUrl = getRelayBaseUrl();
+    if (!baseUrl) {
+      res.status(503).end();
+      return;
+    }
+    try {
+      // 必须带上 ?v=...，否则会命中旧的无参数缓存/默认头像
+      const queryIndex = req.originalUrl.indexOf('?');
+      const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : `?v=${Date.now()}`;
+      const response = await fetch(`${baseUrl}/api/avatar/${id}${query}`, {
+        headers: { Accept: 'image/*' }
+      });
+      if (!response.ok) {
+        res.status(response.status).end();
+        return;
+      }
+      const contentType = response.headers.get('content-type') || 'image/svg+xml';
+      const buffer = Buffer.from(await response.arrayBuffer());
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(buffer);
+    } catch {
+      res.status(502).end();
+    }
+  });
+
   appInstance.post('/api/auth/avatar', (req, res) => {
     void handleAvatarUpdate(req, res, '/api/me/avatar', (body) => {
       const payload: Record<string, unknown> = {};

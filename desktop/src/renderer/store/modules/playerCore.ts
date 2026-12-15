@@ -297,7 +297,7 @@ export const usePlayerCoreStore = defineStore(
           if (music.lyric && music.lyric.lrcTimeArray.length > 0) {
             return music.lyric;
           }
-          return await loadLrc(music.id);
+          return await loadLrc(music.id, (music as any).source);
         })(),
         (async () => {
           if (music.backgroundColor && music.primaryColor) {

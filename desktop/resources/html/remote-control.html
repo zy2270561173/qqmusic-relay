@@ -7,6 +7,8 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#f3f5f7" />
+    <!-- B 站图片（尤其 MV 封面）带 127.0.0.1 Referer 会 403，统一不发送 Referer -->
+    <meta name="referrer" content="no-referrer" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2322c55e'/%3E%3Ctext x='16' y='24' font-size='20' text-anchor='middle' fill='white'%3E%E2%99%AA%3C/text%3E%3C/svg%3E"
@@ -6611,9 +6613,19 @@
             <div class="view-head">
               <div>
                 <h2>播放队列</h2>
-                <p>按住左侧 ☰ 拖动排序，点 ✕ 删除单曲；清空队列会保留当前播放的歌曲。</p>
+                <p>按住左侧 ☰ 拖动排序，点 ✕ 删除单曲；清空队列会保留当前播放的歌曲。MV 有独立队列，优先级高于单曲。</p>
               </div>
             </div>
+            <section class="card">
+              <div class="card-head">
+                <h3>MV 队列</h3>
+                <div class="queue-head-actions">
+                  <span id="mvQueueCount" class="hint">0 个</span>
+                  <button id="clearMvQueueBtn" class="link-btn danger" type="button">清空 MV</button>
+                </div>
+              </div>
+              <div id="mvQueueList" class="queue-list"><div class="empty">MV 队列为空</div></div>
+            </section>
             <section class="card">
               <div class="card-head">
                 <h3>已点队列</h3>
@@ -7442,6 +7454,9 @@
           queueList: $('queueList'),
           queueCount: $('queueCount'),
           clearQueueBtn: $('clearQueueBtn'),
+          mvQueueList: $('mvQueueList'),
+          mvQueueCount: $('mvQueueCount'),
+          clearMvQueueBtn: $('clearMvQueueBtn'),
           customBg: $('customBg'),
           appearanceBtn: $('appearanceBtn'),
           appearanceModal: $('appearanceModal'),
@@ -7612,6 +7627,9 @@
           builtinVolume: 1,
           systemVolume: 20,
           queue: [],
+          mvQueue: [],
+          currentMv: null,
+          mvActive: false,
           dragging: false,
           queueLockUntil: 0,
           online: null,
@@ -7728,6 +7746,7 @@
           var target = url || DEFAULT_COVER;
           if (img.dataset.target === target) return;
           img.dataset.target = target;
+          img.referrerPolicy = 'no-referrer';
           img.onerror = function () {
             img.onerror = null;
             img.src = DEFAULT_COVER;
@@ -8160,6 +8179,9 @@
           if (Array.isArray(data.queue) && Date.now() >= (state.queueLockUntil || 0)) {
             state.queue = data.queue;
           }
+          if (Array.isArray(data.mvQueue)) state.mvQueue = data.mvQueue;
+          if ('currentMv' in data) state.currentMv = data.currentMv || null;
+          if (typeof data.mvActive === 'boolean') state.mvActive = data.mvActive;
           renderNowPlaying();
           updateLyricHighlight(state.position);
           updateVolumeControls();
@@ -9959,6 +9981,7 @@
         // ==================== 队列 ====================
         var queueBusy = false;
         var lastQueueSignature = '';
+        var lastMvQueueSignature = '';
 
         async function loadQueue(force) {
           if (queueBusy || state.dragging) return;
@@ -9966,6 +9989,9 @@
           try {
             var data = await api('/api/queue');
             state.queue = Array.isArray(data.queue) ? data.queue : [];
+            state.mvQueue = Array.isArray(data.mvQueue) ? data.mvQueue : [];
+            state.currentMv = data.currentMv || null;
+            state.mvActive = data.mvActive === true;
             if (data.currentSong) {
               state.currentSong = data.currentSong;
             }
@@ -9987,6 +10013,7 @@
         }
 
         function renderQueue(force) {
+          renderMvQueue();
           var list = state.queue;
           el.queueCount.textContent = list.length + ' 首';
 
@@ -10077,6 +10104,131 @@
             item.appendChild(removeBtn);
             el.queueList.appendChild(item);
           });
+        }
+
+        function renderMvQueue() {
+          var list = Array.isArray(state.mvQueue) ? state.mvQueue : [];
+          el.mvQueueCount.textContent = list.length + ' 个';
+          var signature = JSON.stringify({
+            active: state.mvActive,
+            current: state.currentMv && state.currentMv.id,
+            list: list.map(function (mv) {
+              return [mv.id, mv.vid, mv.name, mv.artist, mv.requester, mv.current, mv.source];
+            })
+          });
+          if (signature === lastMvQueueSignature) return;
+          lastMvQueueSignature = signature;
+
+          el.mvQueueList.innerHTML = '';
+          if (!list.length) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = 'MV 队列为空，在点歌台搜索 MV 加入';
+            el.mvQueueList.appendChild(empty);
+            return;
+          }
+
+          list.forEach(function (mv, index) {
+            var isCurrent = mv.current === true || (index === 0 && state.mvActive);
+            var item = document.createElement('div');
+            item.className = 'queue-item' + (isCurrent ? ' is-current' : '');
+
+            var handle = document.createElement('span');
+            handle.className = 'drag-handle';
+            handle.style.visibility = 'hidden';
+            handle.setAttribute('aria-hidden', 'true');
+
+            var num = document.createElement('span');
+            num.className = 'q-index';
+            num.textContent = String(index + 1);
+
+            var cover = document.createElement('img');
+            cover.className = 'q-cover';
+            cover.loading = 'lazy';
+            cover.alt = '';
+            setImage(cover, songCoverOf(mv));
+
+            var meta = document.createElement('div');
+            meta.className = 'q-meta';
+            var titleLine = document.createElement('div');
+            titleLine.className = 'q-title-line';
+            var name = document.createElement('div');
+            name.className = 'q-name';
+            name.textContent = songNameOf(mv) || '未知 MV';
+            titleLine.appendChild(name);
+            var sourceTag = createSourceTag(songSource(mv));
+            if (sourceTag) titleLine.appendChild(sourceTag);
+            var sub = document.createElement('div');
+            sub.className = 'q-sub';
+            sub.textContent =
+              (songArtist(mv) || '未知歌手') + (isCurrent ? ' · 正在播放' : '');
+            meta.appendChild(titleLine);
+            meta.appendChild(sub);
+
+            var requester = document.createElement('span');
+            requester.className = 'q-requester';
+            requester.textContent = mv.requester || '匿名';
+
+            var removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'q-remove';
+            removeBtn.textContent = '✕';
+            removeBtn.title = '从 MV 队列移除';
+            removeBtn.setAttribute('aria-label', '从 MV 队列移除');
+            removeBtn.addEventListener('click', function (event) {
+              event.stopPropagation();
+              void removeMvQueueItem(index);
+            });
+
+            item.appendChild(handle);
+            item.appendChild(num);
+            item.appendChild(cover);
+            item.appendChild(meta);
+            item.appendChild(requester);
+            item.appendChild(removeBtn);
+            el.mvQueueList.appendChild(item);
+          });
+        }
+
+        async function removeMvQueueItem(index) {
+          try {
+            await runWithFallback('mv-queue-delete', { index: index }, function () {
+              return api('/api/mv-queue/' + encodeURIComponent(String(index)), {
+                method: 'DELETE'
+              });
+            });
+            toast('已从 MV 队列移除');
+            if (!wsConnected) {
+              setTimeout(function () {
+                loadQueue(true);
+              }, 350);
+            }
+          } catch (error) {
+            toast(error.message || '删除 MV 失败', 'error');
+          }
+        }
+
+        async function clearMvQueue() {
+          var confirmed = await askConfirm({
+            title: '清空 MV 队列？',
+            description: 'MV 队列里的视频会被移除，当前正在播放的 MV 会结束并恢复单曲播放。',
+            okText: '确认清空',
+            cancelText: '取消'
+          });
+          if (!confirmed) return;
+          try {
+            await runWithFallback('mv-queue-clear', {}, function () {
+              return api('/api/mv-queue', { method: 'DELETE' });
+            });
+            toast('已清空 MV 队列');
+            if (!wsConnected) {
+              setTimeout(function () {
+                loadQueue(true);
+              }, 350);
+            }
+          } catch (error) {
+            toast(error.message || '清空 MV 失败', 'error');
+          }
         }
 
         function renderHomeQueue(list) {
@@ -13944,6 +14096,7 @@
 
           // 队列清空 / 删除
           el.clearQueueBtn.addEventListener('click', clearQueue);
+          el.clearMvQueueBtn.addEventListener('click', clearMvQueue);
 
           // 赞助弹窗
           el.sponsorOpen.addEventListener('click', openSponsor);
@@ -14082,6 +14235,23 @@
 
   <script>
 (() => {
+  // 所有图片统一不发送 Referer（B 站 hdslb 图片带页面 Referer 会 403）
+  const markNoReferrer = (root) => {
+    if (!root || root.nodeType !== 1) return;
+    if (root.tagName === 'IMG') root.referrerPolicy = 'no-referrer';
+    if (root.querySelectorAll) {
+      root.querySelectorAll('img').forEach((img) => {
+        img.referrerPolicy = 'no-referrer';
+      });
+    }
+  };
+  markNoReferrer(document.body);
+  new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) markNoReferrer(node);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+
   document.addEventListener('error', (e) => {
     const img = e.target;
     if (img && img.tagName === 'IMG' && !img.dataset.fallback) {

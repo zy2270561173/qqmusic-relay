@@ -1,10 +1,13 @@
+import { cloneDeep } from 'lodash';
 import { createDiscreteApi } from 'naive-ui';
 import { watch } from 'vue';
 
 import { audioService } from '@/services/audioService';
+import { useMvQueueStore, isMvRequestLike } from '@/store/modules/mvQueue';
 import { usePlayerCoreStore } from '@/store/modules/playerCore';
 import { usePlaylistStore } from '@/store/modules/playlist';
 import type { SongResult } from '@/types/music';
+import { isLyricWindow } from '@/utils';
 import { getEqualizerPreset, getEqualizerPresetGains } from '@/utils/equalizerPresets';
 import request from '@/utils/request';
 import { dedupeSongs, planSongReplacement } from '@/utils/songDedupe';
@@ -117,12 +120,65 @@ export function initRemoteRequest() {
 
   const playlistStore = usePlaylistStore();
   const playerCore = usePlayerCoreStore();
+  const mvQueue = useMvQueueStore();
+  const isMainWindow = !isLyricWindow.value;
+
+  // ==================== 独立 MV 队列同步 ====================
+  const sendMvQueueSnapshot = () => {
+    // IPC 只能传纯对象，不能直接传 Vue reactive proxy（否则报 object could not be cloned）
+    const queue = cloneDeep(mvQueue.queueSnapshot);
+    window.electron?.ipcRenderer.send('update-mv-queue', {
+      queue,
+      currentMv: queue[0] || null,
+      active: mvQueue.active
+    });
+  };
+
+  const enqueueMvRequests = async (items: any[]) => {
+    const added = await mvQueue.enqueue(items);
+    if (added > 0) {
+      const message = createDiscreteApi(['message']).message;
+      message.success(`已收到 ${added} 个 MV，优先级高于单曲`);
+    }
+  };
+
+  if (isMainWindow) {
+    watch(
+      () => [mvQueue.queueSnapshot, mvQueue.active],
+      () => sendMvQueueSnapshot(),
+      { deep: true }
+    );
+    sendMvQueueSnapshot();
+
+    window.electron.ipcRenderer.on(
+      'remote:request-mv',
+      (_event: unknown, payload: any) => {
+        const items = Array.isArray(payload?.mvs)
+          ? payload.mvs
+          : payload?.mvs
+            ? [payload.mvs]
+            : [];
+        if (items.length) void enqueueMvRequests(items);
+      }
+    );
+
+    window.electron.ipcRenderer.on(
+      'remote:remove-from-mv-queue',
+      (_event: unknown, payload: any) => {
+        void mvQueue.removeAt(Number(payload?.index));
+      }
+    );
+
+    window.electron.ipcRenderer.on('remote:clear-mv-queue', () => {
+      void mvQueue.clear();
+    });
+  }
 
   watch(
     () => playerCore.playMusic,
     (song) => {
       if (song && song.id) {
-        window.electron?.ipcRenderer.send('update-current-song', song);
+        window.electron?.ipcRenderer.send('update-current-song', cloneDeep(song));
       }
     },
     { immediate: true }
@@ -282,11 +338,16 @@ export function initRemoteRequest() {
         ? [payload.song]
         : [];
     const fallbackRequester = String(payload?.requester || '').trim();
+    // 兼容旧主进程把 MV 混在歌曲里投递的情况：MV 永远不进单曲队列
+    const rawMvItems = rawSongs.filter((item: any) => isMvRequestLike(item));
+    if (rawMvItems.length) void enqueueMvRequests(rawMvItems);
     const songs = rawSongs
+      .filter((item: any) => !isMvRequestLike(item))
       .filter((item: any) => item?.id && item?.name)
       .map((item: any) => toSongResult(item, fallbackRequester));
     if (!songs.length) return;
 
+    if (mvQueue.active) mvQueue.noteSongQueued();
     const message = createDiscreteApi(['message']).message;
 
     // 先去重（本批保留最后一个），再对队列里同 key 的旧歌「删旧插新」
@@ -299,12 +360,22 @@ export function initRemoteRequest() {
     }
 
     if (!playlistStore.playList.length) {
-      const fallback = dedupeSongs(
-        (await fetchFallbackSongs()) as SongResult[],
-        incomingSongs
-      ).songs;
-      playlistStore.setPlayList([...incomingSongs, ...fallback]);
-      void playerCore.setPlayMusic(incomingSongs[0]);
+      if (mvQueue.active) {
+        // MV 正在播放：只更新单曲队列，等 MV 队列播完再恢复单曲
+        playlistStore.setPlayList([...incomingSongs]);
+        mvQueue.noteSongQueued();
+      } else {
+        const fallback = dedupeSongs(
+          (await fetchFallbackSongs()) as SongResult[],
+          incomingSongs
+        ).songs;
+        playlistStore.setPlayList([...incomingSongs, ...fallback]);
+        if (mvQueue.active) {
+          mvQueue.noteSongQueued();
+        } else {
+          void playerCore.setPlayMusic(incomingSongs[0]);
+        }
+      }
     } else if (payload.priority === 'end') {
       playlistStore.setPlayList([...playlistStore.playList, ...incomingSongs], true);
     } else {

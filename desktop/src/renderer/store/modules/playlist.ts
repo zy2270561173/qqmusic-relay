@@ -127,7 +127,7 @@ export const usePlaylistStore = defineStore(
           try {
             const { useLyrics } = await import('@/hooks/usePlayerHooks');
             const { loadLrc } = useLyrics();
-            nextSong.lyric = await loadLrc(nextSong.id);
+            nextSong.lyric = await loadLrc(nextSong.id, (nextSong as any).source);
           } catch (error) {
             console.error('加载歌词失败:', error);
           }

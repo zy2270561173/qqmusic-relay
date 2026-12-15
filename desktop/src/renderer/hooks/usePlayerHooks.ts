@@ -266,7 +266,7 @@ const parseLyrics = (lyricsString: string): { lyrics: ILyricText[]; times: numbe
 /**
  * 加载歌词（独立函数）
  */
-export const loadLrc = async (id: string | number): Promise<ILyric> => {
+export const loadLrc = async (id: string | number, source?: string): Promise<ILyric> => {
   try {
     const numericId = typeof id === 'string' ? parseInt(id, 10) : id;
     let lyricData: any;
@@ -280,7 +280,7 @@ export const loadLrc = async (id: string | number): Promise<ILyric> => {
     }
 
     if (!lyricData) {
-      const { data } = await getMusicLrc(numericId);
+      const { data } = await getMusicLrc(numericId, source);
       lyricData = data;
 
       if (isElectron && lyricData) {
