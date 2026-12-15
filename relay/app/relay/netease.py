@@ -145,6 +145,14 @@ class NeteaseClient:
     def _load_session(self) -> None:
         path = self._session_path()
         if not path.is_file():
+            # 多 worker/解绑后：文件不存在则清空内存绑定态
+            self._bound = False
+            self._profile = {}
+            self._updated_at = 0
+            try:
+                self.http.cookies.clear()
+            except Exception:
+                pass
             return
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -162,6 +170,17 @@ class NeteaseClient:
         self._updated_at = _to_int(data.get("updated_at"))
         self._bound = bool(data.get("bound"))
 
+    def _sync_session(self) -> None:
+        """从磁盘重新加载会话，保证多 worker 下绑定状态一致。"""
+        try:
+            self.http.cookies.clear()
+        except Exception:
+            pass
+        self._bound = False
+        self._profile = {}
+        self._updated_at = 0
+        self._load_session()
+
     def _save_session(self) -> None:
         cookies = {cookie.name: cookie.value for cookie in self.http.cookies.jar}
         data = {
@@ -172,7 +191,9 @@ class NeteaseClient:
         }
         path = self._session_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp = path.with_suffix(path.suffix + '.tmp')
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
 
     def _clear_session_file(self) -> None:
         try:
@@ -185,6 +206,7 @@ class NeteaseClient:
     # ------------------------------------------------------------ 状态 / QR
 
     async def status(self) -> dict[str, Any]:
+        self._sync_session()
         profile = self._profile or {}
         return {
             "bound": bool(self._bound),
@@ -196,6 +218,7 @@ class NeteaseClient:
         }
 
     def _require_bound(self) -> None:
+        self._sync_session()
         if not self._bound:
             raise ServiceUnavailable("尚未绑定网易云账号，请在管理台「网易云」页面扫码绑定")
 
@@ -252,7 +275,10 @@ class NeteaseClient:
             self._absorb_cookies(payload)
             self._bound = True
             self._updated_at = int(time.time())
-            await self._refresh_profile()
+            try:
+                await self._refresh_profile()
+            except Exception:
+                pass
             self._save_session()
             if entry is not None:
                 entry["state"] = "confirmed"

@@ -315,6 +315,13 @@ class KugouClient:
 
     def _load_session(self) -> None:
         path = self._session_path()
+        if not path.is_file():
+            # 多 worker/解绑后：文件不存在则清空内存绑定态
+            self._bound = False
+            self._token = ""
+            self._userid = ""
+            self._profile = {}
+            self._updated_at = 0
         if path.is_file():
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
@@ -338,6 +345,10 @@ class KugouClient:
                     self._dfid_registered = bool(device.get("dfid_registered"))
         self._ensure_identity()
 
+    def _sync_session(self) -> None:
+        """从磁盘重新加载会话，保证多 worker 下绑定状态一致。"""
+        self._load_session()
+
     def _save_session(self) -> None:
         data = {
             "bound": self._bound,
@@ -357,7 +368,9 @@ class KugouClient:
         }
         path = self._session_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp = path.with_suffix(path.suffix + '.tmp')
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
 
     def _ensure_identity(self) -> None:
         if not self._guid:
@@ -574,6 +587,7 @@ class KugouClient:
     # ------------------------------------------------------------ 状态 / QR
 
     async def status(self) -> dict[str, Any]:
+        self._sync_session()
         profile = self._profile or {}
         return {
             "bound": bool(self._bound),
@@ -586,6 +600,7 @@ class KugouClient:
         }
 
     def _require_bound(self) -> None:
+        self._sync_session()
         if not self._bound:
             raise ServiceUnavailable("尚未绑定酷狗概念版账号，请在管理台「酷狗」页面扫码绑定")
 
@@ -664,7 +679,10 @@ class KugouClient:
             self._userid = userid
             self._bound = True
             self._updated_at = int(time.time())
-            await self._refresh_user_info()
+            try:
+                await self._refresh_user_info()
+            except Exception:
+                pass
             self._save_session()
             if entry is not None:
                 entry["state"] = "confirmed"
