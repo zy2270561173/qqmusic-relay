@@ -46,6 +46,8 @@ USER_AGENT = (
 REFERER = "https://music.163.com/"
 QR_TTL = 300
 SESSION_FILE = "netease_session.json"
+QR_HOST = "https://interface.music.163.com"
+QR_UA = "NeteaseMusicDesktop/3.0.18"
 
 # weapi 常量（与开源 NeteaseCloudMusicApi util/crypto.js 一致）
 _IV = b"0102030405060708"
@@ -227,10 +229,11 @@ class NeteaseClient:
             raise ServiceUnavailable(f"网易云音源已禁用（{ENABLED_KEY} = false）")
 
     async def create_qr(self) -> dict[str, Any]:
-        """POST /api/login/qrcode/unikey type=1 -> unikey。"""
-        url = "https://music.163.com/api/login/qrcode/unikey"
+        """POST /api/login/qrcode/unikey type=3（新版客户端协议，降低 8821 风控）。"""
+        url = f"{QR_HOST}/api/login/qrcode/unikey"
+        headers = {"Referer": REFERER, "User-Agent": QR_UA}
         try:
-            response = await self.http.post(url, data={"type": 1}, headers={"Referer": REFERER})
+            response = await self.http.post(url, data={"type": 3}, headers=headers)
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise UpstreamError(f"网易云二维码生成失败：{exc}") from exc
@@ -257,12 +260,12 @@ class NeteaseClient:
         if entry is not None and time.time() > entry["expires_at"]:
             entry["state"] = "expired"
             return {"status": "expired", "message": "二维码已过期"}
-        url = "https://music.163.com/api/login/qrcode/client/login"
+        url = f"{QR_HOST}/api/login/qrcode/client/login"
         try:
             response = await self.http.get(
                 url,
-                params={"key": key, "type": 1},
-                headers={"Referer": REFERER},
+                params={"key": key, "type": 3},
+                headers={"Referer": REFERER, "User-Agent": QR_UA},
             )
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -301,6 +304,37 @@ class NeteaseClient:
                 entry["state"] = "expired"
             return {"status": "expired", "message": message or "二维码已过期"}
         return {"status": "error", "message": message or f"未知扫码状态：{code}"}
+
+    async def bind_cookie(self, cookie: str) -> dict[str, Any]:
+        """通过浏览器 Cookie（需含 MUSIC_U）直接绑定，绕过扫码风控。"""
+        raw = str(cookie or "").strip()
+        if not raw or "MUSIC_U=" not in raw:
+            raise BadRequest("Cookie 需包含 MUSIC_U=...")
+        try:
+            self.http.cookies.clear()
+        except Exception:
+            pass
+        for part in raw.split(";"):
+            if "=" not in part:
+                continue
+            name, value = part.split("=", 1)
+            name = name.strip()
+            if name:
+                self.http.cookies.set(name, value.strip(), domain=".music.163.com")
+        self._updated_at = int(time.time())
+        try:
+            self._bound = True
+            await self._refresh_profile()
+            if not (self._profile or {}).get("userId"):
+                self._bound = False
+                raise BadRequest("Cookie 无效或已过期，请重新复制 MUSIC_U")
+        except BadRequest:
+            raise
+        except Exception as exc:
+            self._bound = False
+            raise UpstreamError(f"Cookie 校验失败：{exc}") from exc
+        self._save_session()
+        return await self.status()
 
     def _absorb_cookies(self, payload: dict[str, Any]) -> None:
         """兼容部分接口在 JSON 体内回传 cookie 串的情况。"""

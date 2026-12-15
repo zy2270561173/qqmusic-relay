@@ -223,6 +223,13 @@ async def netease_qr_poll(key: str = Query(""), _: dict = Depends(admin_user)) -
     return {"code": 0, "data": await netease.poll_qr(_empty_qr_key(key))}
 
 
+@router.post("/netease/cookie")
+async def netease_cookie(request: Request, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    payload = await request.json()
+    cookie = str((payload or {}).get("cookie") or "")
+    return {"code": 0, "data": await netease.bind_cookie(cookie)}
+
+
 @router.post("/netease/unbind")
 async def netease_unbind(_: dict = Depends(admin_user)) -> dict[str, Any]:
     return {"code": 0, "data": await netease.unbind()}

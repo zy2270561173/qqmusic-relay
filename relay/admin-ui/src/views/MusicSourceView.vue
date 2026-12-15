@@ -33,6 +33,8 @@ const status = ref<SourceStatus | null>(null)
 const dialog = ref(false)
 const busy = ref(false)
 const error = ref('')
+const cookieInput = ref('')
+const binding = ref(false)
 
 async function load() {
   try {
@@ -53,6 +55,24 @@ async function unbind() {
     toast(errorText(exc), 'error')
   } finally {
     busy.value = false
+  }
+}
+
+async function bindCookie() {
+  const cookie = cookieInput.value.trim()
+  if (!cookie) {
+    toast('请先粘贴包含 MUSIC_U 的 Cookie', 'error')
+    return
+  }
+  binding.value = true
+  try {
+    status.value = await api.post<SourceStatus>('/admin/api/netease/cookie', { cookie })
+    cookieInput.value = ''
+    toast('Cookie 绑定成功')
+  } catch (exc) {
+    toast(errorText(exc), 'error')
+  } finally {
+    binding.value = false
   }
 }
 
@@ -84,7 +104,7 @@ onMounted(load)
             />
             <div>
               <div style="font-weight: 600">
-                {{ status.nickname || `未绑定${meta.label}账号` }}
+                {{ status.bound ? (status.nickname || `已绑定${meta.label}账号`) : `未绑定${meta.label}账号` }}
               </div>
               <div class="small muted">
                 <template v-if="status.bound">
@@ -116,6 +136,25 @@ onMounted(load)
       </div>
     </template>
     <p v-else-if="!error" class="muted">加载中…</p>
+
+    <div v-if="kind === 'netease'" class="card" style="margin-top: 16px">
+      <div class="label">扫码风控（8821）时可改用 Cookie 绑定</div>
+      <p class="small muted" style="margin: 6px 0 10px">
+        在浏览器登录 music.163.com 后，从开发者工具复制包含 MUSIC_U 的 Cookie 整段粘贴到这里。
+      </p>
+      <textarea
+        v-model="cookieInput"
+        class="input"
+        rows="3"
+        placeholder="MUSIC_U=xxxx; __csrf=xxxx; ..."
+        style="width: 100%; box-sizing: border-box"
+      ></textarea>
+      <div class="row" style="margin-top: 10px">
+        <button class="btn btn--primary" type="button" :disabled="binding" @click="bindCookie">
+          {{ binding ? '校验中…' : 'Cookie 绑定' }}
+        </button>
+      </div>
+    </div>
 
     <div class="section">
       <h2 class="h2">说明</h2>
