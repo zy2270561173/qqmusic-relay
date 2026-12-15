@@ -130,7 +130,7 @@ const activeMode = ref<LoginMode>(isRelayQQ ? LoginMode.RELAY : LoginMode.QR);
 const isTransitioning = ref(false);
 
 // 登录选项配置
-// QQ 曲库 relay 模式只支持中转账号登录；bridge 模式仍保留扫码/Cookie
+// QQ 曲库统一走后端中转，仅支持中转账号登录
 const isQQ = getCurrentSource() === 'qq';
 
 const loginTabs = computed(() => {

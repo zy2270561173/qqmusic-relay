@@ -143,7 +143,7 @@ function initialize(configStore: any) {
   // 启动音乐API（网易云）
   startMusicApi();
 
-  // 初始化 QQ 音乐 Python 桥接服务（当前曲库为 QQ 时立即拉起）
+  // 初始化 QQ 曲库本机后端适配层（当前曲库为 QQ 时立即拉起）
   initializeQqMusicBridge(store);
 
   // 初始化落雪音乐 HTTP 请求处理

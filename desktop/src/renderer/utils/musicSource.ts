@@ -1,6 +1,6 @@
 import { getSetData } from '.';
 
-/** 曲库数据源：netease = 原网易云服务(30488)，qq = QQ 音乐桥接服务 */
+/** 曲库数据源：netease = 原网易云服务(30488)，qq = QQ 音乐后端适配层(30489，内部端口) */
 export type MusicLibrarySource = 'netease' | 'qq';
 
 export const QQ_DEFAULT_PORT = 30489;
@@ -62,7 +62,7 @@ export function getQqToken(): string {
   return qqTokenCache;
 }
 
-/** 登录成功 / 退出登录时同步凭证到主进程（落盘 + 热更新 Python 服务） */
+/** 登录成功 / 退出登录时同步凭证到主进程（落盘） */
 export async function persistQqCredential(cookie: string): Promise<boolean> {
   const value = cookie || '';
   qqTokenCache = value;

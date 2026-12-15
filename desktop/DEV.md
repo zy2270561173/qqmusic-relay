@@ -1,24 +1,20 @@
 # 沄音 YunYin 开发文档
 
-## 打包（含 QQ 桥接）
+## 打包
 
-QQ 曲库依赖 `python/qqmusic_bridge.py`。为了让装机环境不需要 Python，桥接会用
-PyInstaller 打成独立程序，随安装包分发到 `resources/bridge/`。
+QQ 曲库由主进程内的本机后端适配层转发到远程后端，运行期不再启动本地 Python 服务，也不再随安装包分发相关运行时。
 
 ```bash
-npm run build:bridge   # 生成 python/dist/qqmusic-bridge/qqmusic-bridge.exe（onedir）
-npm run build:win      # = build:bridge + build + electron-builder，产出 dist/沄音-<版本>-win-x64.exe
+npm run build          # electron-vite 构建
+npm run build:win      # = build + electron-builder，产出 dist/沄音-<版本>-win-x64.exe
 ```
 
 要点：
 
-- `scripts/build-bridge.mjs` 用 `python/.python` 记录的解释器构建，保证 pyd 的 ABI 匹配；
-  依赖装在 `python/deps`（`pip install --target`），`python/vendor` 是旧版本残留，可删。
-- `package.json` 的 `build.extraResources` 把 `python/dist/qqmusic-bridge` 复制到 `resources/bridge`；
-  `build.files` 里排除了 `python/`、`scripts/` 等目录，它们不会进 asar。
-- 主进程 `qqMusicBridge.ts` 的 `resolveBridgeRuntime()`：打包后优先用 frozen 可执行文件，
-  没有才回退到本机 Python 跑脚本。开发期默认跑脚本（改完立即生效），
-  想验证冻结版设 `QQ_BRIDGE_USE_FROZEN=1`。
+- `package.json` 的 `build.extraResources` 只打包前端静态资源与运行时资源，不再包含 Python 服务；
+  `build.files` 里排除了 `scripts/`、`docs/` 等目录，它们不会进 asar。
+- 主进程 `qqMusicBridge.ts` 只管理内部 NCM 协议适配层（`qqRelayServer.ts`）的启动与停止，
+  不再启动任何子进程；渲染层只访问本机内部端口，不使用面向用户的端口配置。
 - Windows 上主进程默认加了 `--disable-gpu-sandbox`：部分安全软件/受限令牌环境会让 GPU
   子进程以 `ERROR_ACCESS_DENIED(5)` 退出，连续失败后 Electron 直接崩溃。
 

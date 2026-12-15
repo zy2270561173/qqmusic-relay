@@ -107,7 +107,7 @@ export const useRelayAccountStore = defineStore('relayAccount', () => {
   };
 
   /**
-   * 中转账号登录：写 settings（含 qqSourceMode=relay）→ 重启适配层（主进程完成登录）
+   * 中转账号登录：写 settings → 重启本机后端适配层（主进程完成后端登录）
    * → 读取 /library/account 同步昵称头像。
    */
   const login = async (
@@ -201,9 +201,9 @@ export const useRelayAccountStore = defineStore('relayAccount', () => {
   };
 });
 
-/** 当前是否处于 QQ 曲库的远程中转模式 */
+/** 当前是否为 QQ 曲库（统一走后端中转账号） */
 export function isQqRelayMode(): boolean {
   if (!isElectron) return false;
   const settings = getSetData() || {};
-  return settings.musicSource === 'qq' && (settings.qqSourceMode || 'relay') === 'relay';
+  return settings.musicSource === 'qq';
 }

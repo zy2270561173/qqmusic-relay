@@ -18,7 +18,7 @@ interface CustomAxiosRequestConfig extends InternalAxiosRequestConfig {
 /**
  * 按当前曲库数据源选择后端：
  * - netease: 主进程内嵌的网易云服务(musicApiPort, 默认 30488)
- * - qq: Python QQMusicApi 桥接服务(qqMusicApiPort, 默认 30489)，对外提供同构的 NCM 协议
+ * - qq: 本机后端适配层(qqMusicApiPort, 内部端口)，对外提供同构的 NCM 协议
  */
 function resolveBaseURL(settings: any): string {
   if (!window.electron) return import.meta.env.VITE_API;
@@ -73,7 +73,7 @@ request.interceptors.request.use(
         cookie: token
       };
     }
-    // 代理 / realIP 是网易云服务专属参数，QQ 桥接服务不需要
+    // 代理 / realIP 是网易云服务专属参数，QQ 后端适配层不需要
     if (isElectron && !isQQSource(setData)) {
       const proxyConfig = setData?.proxyConfig;
       if (proxyConfig?.enable && ['http', 'https'].includes(proxyConfig?.protocol)) {

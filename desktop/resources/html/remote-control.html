@@ -4848,6 +4848,943 @@
         }
       }
 
+      /* ==================== 全屏播放 5.13 ==================== */
+      .fs-view {
+        --fs-text: var(--text);
+        --fs-muted: var(--text-2);
+        --fs-faint: var(--text-3);
+        --fs-panel-bg: rgba(255, 255, 255, 0.58);
+        --fs-panel-strong: rgba(255, 255, 255, 0.76);
+        --fs-panel-border: rgba(255, 255, 255, 0.72);
+        --fs-control-bg: rgba(255, 255, 255, 0.5);
+        --fs-line: rgba(31, 35, 41, 0.08);
+        --fs-track: rgba(31, 35, 41, 0.14);
+        --fs-frost: rgba(255, 255, 255, 0.32);
+        --fs-panel-shadow: 0 24px 70px rgba(15, 23, 42, 0.16);
+        position: fixed;
+        inset: 0;
+        z-index: 900;
+        display: block;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        color: var(--fs-text);
+        background: var(--bg-app);
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
+      }
+
+      html[data-theme='dark'] .fs-view {
+        --fs-panel-bg: rgba(18, 21, 27, 0.58);
+        --fs-panel-strong: rgba(18, 21, 27, 0.8);
+        --fs-panel-border: rgba(255, 255, 255, 0.1);
+        --fs-control-bg: rgba(255, 255, 255, 0.08);
+        --fs-line: rgba(255, 255, 255, 0.08);
+        --fs-track: rgba(255, 255, 255, 0.16);
+        --fs-frost: rgba(6, 8, 12, 0.45);
+        --fs-panel-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
+      }
+
+      .fs-bg-layer {
+        position: fixed;
+        inset: -48px;
+        z-index: 0;
+        pointer-events: none;
+        background-position: center;
+        background-repeat: no-repeat;
+        background-size: cover;
+        transition:
+          opacity 0.3s ease,
+          background-color 0.3s ease;
+      }
+
+      .fs-frost {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background: var(--fs-frost);
+        -webkit-backdrop-filter: blur(var(--fs-bg-blur, 0px));
+        backdrop-filter: blur(var(--fs-bg-blur, 0px));
+      }
+
+      .fs-exit {
+        position: fixed;
+        top: max(18px, env(safe-area-inset-top));
+        right: max(20px, env(safe-area-inset-right));
+        z-index: 4;
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border: 1px solid var(--fs-panel-border);
+        border-radius: 50%;
+        background: var(--fs-panel-strong);
+        color: var(--fs-text);
+        font-size: 16px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+        -webkit-backdrop-filter: blur(18px);
+        backdrop-filter: blur(18px);
+        transition:
+          background-color 0.15s ease,
+          transform 0.15s ease;
+      }
+
+      .fs-exit:hover {
+        background: var(--fs-control-bg);
+        transform: scale(1.04);
+      }
+
+      .fs-shell {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 22px;
+        width: 100%;
+        max-width: 1180px;
+        min-height: 100%;
+        margin: 0 auto;
+        padding:
+          max(64px, calc(env(safe-area-inset-top) + 48px))
+          max(24px, calc(env(safe-area-inset-right) + 24px))
+          max(26px, calc(env(safe-area-inset-bottom) + 22px))
+          max(24px, calc(env(safe-area-inset-left) + 24px));
+      }
+
+      .fs-stage {
+        display: grid;
+        grid-template-columns: minmax(280px, 344px) minmax(0, 1fr);
+        gap: clamp(18px, 2.8vw, 34px);
+        align-items: stretch;
+        min-width: 0;
+      }
+
+      .fs-now-card {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-width: 0;
+        padding: 16px;
+        border: 1px solid var(--fs-panel-border);
+        border-radius: 28px;
+        background: var(--fs-panel-bg);
+        box-shadow: var(--fs-panel-shadow);
+        -webkit-backdrop-filter: blur(22px) saturate(125%);
+        backdrop-filter: blur(22px) saturate(125%);
+      }
+
+      .fs-artwork {
+        position: relative;
+        flex: none;
+        width: 100%;
+        aspect-ratio: 1;
+        border-radius: 22px;
+      }
+
+      .fs-artwork-glow {
+        position: absolute;
+        top: 14%;
+        right: 8%;
+        bottom: -8%;
+        left: 8%;
+        z-index: 0;
+        border-radius: 50%;
+        background: radial-gradient(circle, var(--primary-color), transparent 68%);
+        opacity: 0.28;
+        filter: blur(26px);
+        transform: scale(0.94);
+        animation: fsGlow 6s ease-in-out infinite alternate;
+        animation-play-state: paused;
+        pointer-events: none;
+      }
+
+      .fs-view.playing .fs-artwork-glow {
+        animation-play-state: running;
+      }
+
+      @keyframes fsGlow {
+        from {
+          opacity: 0.22;
+          transform: scale(0.92);
+        }
+        to {
+          opacity: 0.48;
+          transform: scale(1.06);
+        }
+      }
+
+      .fs-artwork-img {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        aspect-ratio: 1;
+        border-radius: 22px;
+        background: var(--bg-hover);
+        object-fit: cover;
+        box-shadow: 0 22px 50px rgba(15, 23, 42, 0.26);
+      }
+
+      .fs-meta {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        min-width: 0;
+        padding: 0 4px 2px;
+      }
+
+      .fs-source-tag {
+        margin-bottom: 3px;
+      }
+
+      .fs-meta h2 {
+        display: -webkit-box;
+        max-width: 100%;
+        overflow: hidden;
+        color: var(--fs-text);
+        font-size: clamp(18px, 1.8vw, 24px);
+        font-weight: 700;
+        line-height: 1.34;
+        overflow-wrap: anywhere;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+
+      .fs-meta p {
+        color: var(--fs-muted);
+        font-size: 13px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .fs-now-state {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 4px;
+        color: var(--fs-faint);
+        font-size: 12px;
+      }
+
+      .fs-now-state .state-dot {
+        background: var(--primary-color);
+        box-shadow: 0 0 0 3px var(--primary-soft);
+      }
+
+      .fs-lyric-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        border: 1px solid var(--fs-panel-border);
+        border-radius: 28px;
+        background: var(--fs-panel-bg);
+        box-shadow: var(--fs-panel-shadow);
+        -webkit-backdrop-filter: blur(22px) saturate(125%);
+        backdrop-filter: blur(22px) saturate(125%);
+      }
+
+      .fs-lyric-head {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        height: 46px;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--fs-line);
+      }
+
+      .fs-lyric-title {
+        color: var(--fs-muted);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+      }
+
+      .fs-lyric-hint {
+        overflow: hidden;
+        color: var(--fs-faint);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .fs-lyric-scroll {
+        position: absolute;
+        top: 46px;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 12px 10px 18px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+      }
+
+      .fs-lyric-line {
+        flex: none;
+        margin: 3px 0;
+        padding: 7px 16px;
+        border-radius: 14px;
+        color: var(--fs-faint);
+        font-size: clamp(14px, 1.15vw, 16px);
+        line-height: 1.55;
+        text-align: center;
+        opacity: 0.92;
+        transition:
+          color 0.2s ease,
+          background-color 0.2s ease,
+          opacity 0.2s ease;
+      }
+
+      .fs-lyric-line .lyric-text {
+        display: block;
+        transition: transform 0.2s ease;
+      }
+
+      .fs-lyric-line .lyric-trans {
+        display: block;
+        margin-top: 2px;
+        color: var(--fs-faint);
+        font-size: 0.78em;
+      }
+
+      .fs-lyric-line.active {
+        color: var(--fs-text);
+        background: var(--primary-soft);
+        font-weight: 600;
+        opacity: 1;
+      }
+
+      .fs-lyric-line.active .lyric-text {
+        transform: scale(1.035);
+      }
+
+      .fs-lyric-line.active .lyric-trans {
+        color: var(--fs-muted);
+        font-weight: 400;
+      }
+
+      .fs-dock {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 16px 22px;
+        border: 1px solid var(--fs-panel-border);
+        border-radius: 28px;
+        background: var(--fs-panel-bg);
+        box-shadow: var(--fs-panel-shadow);
+        -webkit-backdrop-filter: blur(22px) saturate(125%);
+        backdrop-filter: blur(22px) saturate(125%);
+      }
+
+      .fs-progress {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        color: var(--fs-faint);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .fs-progress > span {
+        flex: none;
+        min-width: 34px;
+        text-align: center;
+      }
+
+      .fs-progress .progress-bar {
+        flex: 1;
+        height: 5px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--fs-track);
+      }
+
+      .fs-controls-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 14px;
+      }
+
+      .fs-volume-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        justify-self: start;
+        color: var(--fs-muted);
+      }
+
+      .fs-volume-label {
+        color: var(--fs-faint);
+        font-size: 11px;
+      }
+
+      .fs-transport {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+      }
+
+      .fs-volume-btn {
+        width: 32px;
+        height: 32px;
+        border-color: var(--fs-panel-border);
+        background: var(--fs-control-bg);
+        color: var(--fs-muted);
+        font-size: 16px;
+      }
+
+      .fs-volume-btn:hover {
+        border-color: var(--primary-color);
+        background: var(--fs-control-bg);
+        color: var(--primary-color);
+      }
+
+      .fs-tbtn {
+        width: 40px;
+        height: 40px;
+        color: var(--fs-muted);
+      }
+
+      .fs-tbtn:hover {
+        background: var(--fs-control-bg);
+        color: var(--fs-text);
+      }
+
+      .fs-tbtn svg {
+        width: 22px;
+        height: 22px;
+      }
+
+      .fs-transport .tbtn.main {
+        width: 52px;
+        height: 52px;
+        color: #fff;
+        box-shadow: 0 12px 28px var(--primary-soft);
+      }
+
+      .fs-transport .tbtn.main:hover {
+        color: #fff;
+      }
+
+      .fs-eq {
+        justify-self: end;
+      }
+
+      .fs-eq-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 36px;
+        padding: 0 12px;
+        border: 1px solid var(--fs-panel-border);
+        border-radius: 999px;
+        background: var(--fs-control-bg);
+        color: var(--fs-muted);
+        font-size: 12px;
+        transition:
+          border-color 0.15s ease,
+          color 0.15s ease,
+          background-color 0.15s ease;
+      }
+
+      .fs-eq-toggle:hover {
+        border-color: var(--primary-color);
+        color: var(--fs-text);
+      }
+
+      .fs-eq-toggle .ico {
+        width: 16px;
+        height: 16px;
+      }
+
+      .fs-eq-current {
+        color: var(--primary-color);
+        font-weight: 600;
+      }
+
+      .fs-eq-caret {
+        font-size: 10px;
+        opacity: 0.7;
+        transition: transform 0.18s ease;
+      }
+
+      .fs-eq-toggle[aria-expanded='true'] .fs-eq-caret {
+        transform: rotate(180deg);
+      }
+
+      .fs-eq-panel {
+        margin-top: 2px;
+        padding: 14px 16px 16px;
+        border: 1px solid var(--fs-line);
+        border-radius: 20px;
+        background: var(--fs-control-bg);
+        -webkit-backdrop-filter: blur(18px);
+        backdrop-filter: blur(18px);
+      }
+
+      .fs-eq-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .fs-eq-title {
+        color: var(--fs-text);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .fs-eq-presets {
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      .fs-eq-panel .eq-switch {
+        border-color: var(--fs-panel-border);
+        background: var(--fs-control-bg);
+        color: var(--fs-muted);
+      }
+
+      .fs-eq-panel .eq-switch.on {
+        border-color: var(--primary-color);
+        background: var(--primary-soft);
+        color: var(--primary-color);
+      }
+
+      .fs-eq-panel .eq-preset {
+        border-color: var(--fs-panel-border);
+        background: var(--fs-control-bg);
+        color: var(--fs-muted);
+      }
+
+      .fs-eq-panel .eq-preset:hover {
+        border-color: var(--primary-color);
+        color: var(--fs-text);
+      }
+
+      .fs-eq-panel .eq-preset.active {
+        border-color: var(--primary-color);
+        background: var(--primary-color);
+        color: #fff;
+        box-shadow: 0 6px 16px var(--primary-soft);
+      }
+
+      .fs-eq-panel .empty {
+        padding: 6px 0;
+        color: var(--fs-faint);
+        font-size: 12px;
+      }
+
+      .lyric-empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        height: 100%;
+        min-height: 180px;
+        padding: 24px 16px;
+        color: var(--text-3);
+        text-align: center;
+      }
+
+      .lyric-empty-icon {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--bg-input);
+        color: var(--text-3);
+      }
+
+      .lyric-empty-icon .ico {
+        width: 20px;
+        height: 20px;
+      }
+
+      .lyric-empty-title {
+        color: var(--text-2);
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .lyric-empty-sub {
+        color: var(--text-3);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
+      .fs-lyric-card .lyric-empty-state {
+        height: auto;
+        min-height: 220px;
+        margin: auto;
+        color: var(--fs-faint);
+      }
+
+      .fs-lyric-card .lyric-empty-icon {
+        border: 1px solid var(--fs-panel-border);
+        background: var(--fs-control-bg);
+        color: var(--fs-muted);
+      }
+
+      .fs-lyric-card .lyric-empty-title {
+        color: var(--fs-text);
+      }
+
+      .fs-lyric-card .lyric-empty-sub {
+        color: var(--fs-faint);
+      }
+
+      @media (max-width: 900px) {
+        .fs-shell {
+          justify-content: flex-start;
+          gap: 16px;
+          padding:
+            max(62px, calc(env(safe-area-inset-top) + 50px))
+            max(16px, calc(env(safe-area-inset-right) + 16px))
+            max(22px, calc(env(safe-area-inset-bottom) + 18px))
+            max(16px, calc(env(safe-area-inset-left) + 16px));
+        }
+
+        .fs-stage {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+
+        .fs-now-card {
+          flex-direction: row;
+          align-items: center;
+          gap: 14px;
+          padding: 14px;
+          border-radius: 22px;
+        }
+
+        .fs-artwork {
+          flex: 0 0 118px;
+          width: 118px;
+          border-radius: 18px;
+        }
+
+        .fs-artwork-img {
+          border-radius: 18px;
+          box-shadow: 0 14px 30px rgba(15, 23, 42, 0.22);
+        }
+
+        .fs-meta h2 {
+          font-size: 18px;
+        }
+
+        .fs-meta p {
+          font-size: 12px;
+        }
+
+        .fs-lyric-card {
+          height: clamp(280px, 42vh, 400px);
+          border-radius: 22px;
+        }
+
+        .fs-dock {
+          gap: 10px;
+          padding: 14px;
+          border-radius: 22px;
+        }
+
+        .fs-progress {
+          gap: 10px;
+          font-size: 10px;
+        }
+
+        .fs-controls-row {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: center;
+          gap: 10px;
+        }
+
+        .fs-transport {
+          order: 1;
+          flex: 0 0 100%;
+        }
+
+        .fs-volume-controls {
+          order: 2;
+          flex: 1;
+          justify-content: flex-start;
+        }
+
+        .fs-eq {
+          order: 3;
+        }
+
+        .fs-eq-toggle {
+          height: 34px;
+          padding: 0 10px;
+        }
+
+        .fs-eq-panel {
+          padding: 12px;
+          border-radius: 18px;
+        }
+
+        .fs-eq-presets {
+          gap: 6px;
+        }
+
+        .fs-eq-panel .eq-preset {
+          padding: 6px 12px;
+          font-size: 12px;
+        }
+      }
+
+      @media (max-width: 600px) {
+        .fs-now-card {
+          gap: 12px;
+          padding: 12px;
+        }
+
+        .fs-artwork {
+          flex-basis: 118px;
+          width: 118px;
+        }
+
+        .fs-meta h2 {
+          font-size: 16px;
+        }
+
+        .fs-lyric-card {
+          height: clamp(250px, 38vh, 360px);
+        }
+
+        .fs-lyric-head {
+          padding: 0 14px;
+        }
+
+        .fs-lyric-line {
+          padding: 6px 10px;
+          font-size: 14px;
+        }
+
+        .fs-dock {
+          padding: 12px;
+        }
+
+        .fs-eq-toggle {
+          gap: 5px;
+          padding: 0 9px;
+          font-size: 11px;
+        }
+
+        .fs-eq-toggle .ico {
+          width: 15px;
+          height: 15px;
+        }
+
+        .fs-eq-current {
+          max-width: 72px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+
+      @media (max-width: 900px) and (orientation: landscape) {
+        .fs-shell {
+          justify-content: flex-start;
+          gap: 8px;
+          padding:
+            max(46px, calc(env(safe-area-inset-top) + 40px))
+            max(12px, calc(env(safe-area-inset-right) + 12px))
+            max(8px, calc(env(safe-area-inset-bottom) + 6px))
+            max(12px, calc(env(safe-area-inset-left) + 12px));
+        }
+
+        .fs-exit {
+          top: max(8px, env(safe-area-inset-top));
+          right: max(10px, env(safe-area-inset-right));
+          width: 34px;
+          height: 34px;
+          font-size: 14px;
+        }
+
+        .fs-stage {
+          display: grid;
+          grid-template-columns: 126px minmax(0, 1fr);
+          gap: 10px;
+          align-items: stretch;
+        }
+
+        .fs-now-card {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 8px;
+          padding: 8px;
+          border-radius: 16px;
+        }
+
+        .fs-artwork {
+          flex: none;
+          width: 100%;
+          border-radius: 12px;
+        }
+
+        .fs-artwork-img {
+          border-radius: 12px;
+          box-shadow: 0 10px 22px rgba(15, 23, 42, 0.2);
+        }
+
+        .fs-artwork-glow {
+          filter: blur(18px);
+        }
+
+        .fs-meta {
+          gap: 2px;
+          padding: 0;
+        }
+
+        .fs-source-tag {
+          margin-bottom: 0;
+        }
+
+        .fs-meta h2 {
+          font-size: 14px;
+          -webkit-line-clamp: 1;
+        }
+
+        .fs-meta p {
+          font-size: 11px;
+        }
+
+        .fs-now-state {
+          margin-top: 2px;
+          font-size: 10px;
+        }
+
+        .fs-lyric-card {
+          height: auto;
+          align-self: stretch;
+          border-radius: 16px;
+        }
+
+        .fs-lyric-head {
+          height: 38px;
+          padding: 0 12px;
+        }
+
+        .fs-lyric-title {
+          font-size: 11px;
+        }
+
+        .fs-lyric-hint {
+          font-size: 10px;
+        }
+
+        .fs-lyric-scroll {
+          top: 38px;
+          padding: 8px 6px 12px;
+        }
+
+        .fs-lyric-line {
+          margin: 2px 0;
+          padding: 5px 8px;
+          border-radius: 10px;
+          font-size: 13px;
+        }
+
+        .fs-dock {
+          gap: 6px;
+          padding: 8px 12px;
+          border-radius: 16px;
+        }
+
+        .fs-progress {
+          gap: 6px;
+          font-size: 9px;
+        }
+
+        .fs-progress > span {
+          min-width: 28px;
+        }
+
+        .fs-controls-row {
+          flex-wrap: nowrap;
+          gap: 8px;
+        }
+
+        .fs-transport {
+          order: 0;
+          flex: 0 0 auto;
+          gap: 6px;
+        }
+
+        .fs-volume-controls {
+          order: 1;
+          flex: 1;
+        }
+
+        .fs-eq {
+          order: 2;
+        }
+
+        .fs-tbtn {
+          width: 32px;
+          height: 32px;
+        }
+
+        .fs-tbtn svg {
+          width: 18px;
+          height: 18px;
+        }
+
+        .fs-transport .tbtn.main {
+          width: 40px;
+          height: 40px;
+        }
+
+        .fs-volume-btn {
+          width: 28px;
+          height: 28px;
+        }
+
+        .fs-eq-toggle {
+          height: 30px;
+          gap: 5px;
+          padding: 0 8px;
+          font-size: 11px;
+        }
+
+        .fs-eq-panel {
+          padding: 10px;
+          border-radius: 14px;
+        }
+
+        .fs-eq-presets {
+          gap: 6px;
+          margin-top: 8px;
+        }
+
+        .fs-eq-panel .eq-preset {
+          padding: 5px 10px;
+          font-size: 11px;
+        }
+      }
+
     </style>
   </head>
   <body>
@@ -5401,35 +6338,77 @@
 
     <!-- 全屏播放 -->
     <div id="fullscreenView" class="fs-view" hidden>
-      <button id="fsClose" class="fs-close" type="button" aria-label="关闭全屏">✕</button>
-      <div class="fs-body">
-        <img id="fsCover" class="fs-cover" alt="封面" />
-        <div class="fs-info">
-          <h2 id="fsTitle">未在播放</h2>
-          <p id="fsArtist">--</p>
-          <div class="fs-state"><span class="state-dot"></span><span id="fsPlayState">未播放</span></div>
+      <div id="fsBackdrop" class="fs-bg-layer" aria-hidden="true"></div>
+      <div class="fs-frost" aria-hidden="true"></div>
+      <button id="fsClose" class="fs-exit" type="button" aria-label="关闭全屏">✕</button>
+      <div class="fs-shell">
+        <div class="fs-stage">
+          <section class="fs-now-card" aria-label="当前播放">
+            <div class="fs-artwork">
+              <span class="fs-artwork-glow" aria-hidden="true"></span>
+              <img id="fsCover" class="fs-artwork-img" alt="封面" />
+            </div>
+            <div class="fs-meta">
+              <span id="fsSourceTag" class="source-tag fs-source-tag" hidden></span>
+              <h2 id="fsTitle">未在播放</h2>
+              <p id="fsArtist">--</p>
+              <div class="fs-now-state"><span class="state-dot"></span><span id="fsPlayState">未播放</span></div>
+            </div>
+          </section>
+          <section class="fs-lyric-card" aria-label="歌词">
+            <div class="fs-lyric-head">
+              <span class="fs-lyric-title">歌词</span>
+              <span id="fsLyricHint" class="fs-lyric-hint">暂无歌词</span>
+            </div>
+            <div id="fsLyricList" class="fs-lyric-scroll"></div>
+          </section>
         </div>
-        <div class="fs-progress-block">
-          <div class="progress-bar"><div id="fsProgressFill" class="progress-fill"></div></div>
-          <div class="progress-time"><span id="fsTimeNow">00:00</span><span id="fsTimeTotal">00:00</span></div>
+        <div class="fs-dock">
+          <div class="fs-progress">
+            <span id="fsTimeNow">00:00</span>
+            <div class="progress-bar"><div id="fsProgressFill" class="progress-fill"></div></div>
+            <span id="fsTimeTotal">00:00</span>
+          </div>
+          <div class="fs-controls-row">
+            <div class="fs-volume-controls">
+              <span class="fs-volume-label">音量</span>
+              <button id="fsVolumeDown" class="vbtn fs-volume-btn" type="button" title="降低音量" aria-label="降低音量">−</button>
+              <button id="fsVolumeUp" class="vbtn fs-volume-btn" type="button" title="升高音量" aria-label="升高音量">＋</button>
+            </div>
+            <div class="fs-transport">
+              <button id="fsPrev" class="tbtn fs-tbtn" type="button" aria-label="上一首">
+                <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
+              </button>
+              <button id="fsPlay" class="tbtn main fs-tbtn" type="button" aria-label="播放/暂停">
+                <svg id="fsPlayIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                <span id="fsPlayText">播放</span>
+              </button>
+              <button id="fsNext" class="tbtn fs-tbtn" type="button" aria-label="下一首">
+                <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+              </button>
+            </div>
+            <div class="fs-eq">
+              <button id="fsEqToggle" class="fs-eq-toggle" type="button" aria-expanded="false" aria-controls="fsEqPanel">
+                <svg class="ico" aria-hidden="true"><use href="#i-sliders"></use></svg>
+                <span class="fs-eq-label">均衡器</span>
+                <span id="fsEqCurrent" class="fs-eq-current">平直</span>
+                <span class="fs-eq-caret" aria-hidden="true">▾</span>
+              </button>
+            </div>
+          </div>
+          <div id="fsEqPanel" class="fs-eq-panel" hidden>
+            <div class="fs-eq-head">
+              <span class="fs-eq-title">均衡器</span>
+              <button id="fsEqSwitch" class="eq-switch" type="button" aria-pressed="false">
+                <span class="eq-switch-dot"></span>
+                <span id="fsEqSwitchText">关闭</span>
+              </button>
+            </div>
+            <div id="fsEqPresetList" class="eq-presets fs-eq-presets">
+              <div class="empty">加载中…</div>
+            </div>
+          </div>
         </div>
-        <div class="fs-controls">
-          <button id="fsPrev" class="tbtn" type="button" aria-label="上一首">
-            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
-          </button>
-          <button id="fsPlay" class="tbtn main" type="button" aria-label="播放/暂停">
-            <svg id="fsPlayIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-            <span id="fsPlayText">播放</span>
-          </button>
-          <button id="fsNext" class="tbtn" type="button" aria-label="下一首">
-            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
-          </button>
-        </div>
-        <div class="fs-volume">
-          <button id="fsVolumeDown" class="vbtn" type="button">− 音量</button>
-          <button id="fsVolumeUp" class="vbtn" type="button">＋ 音量</button>
-        </div>
-        <div id="fsLyricList" class="fs-lyric"></div>
       </div>
     </div>
 
@@ -5973,7 +6952,16 @@
           fsNext: $('fsNext'),
           fsVolumeDown: $('fsVolumeDown'),
           fsVolumeUp: $('fsVolumeUp'),
-          fsLyricList: $('fsLyricList')
+          fsLyricList: $('fsLyricList'),
+          fsBackdrop: $('fsBackdrop'),
+          fsSourceTag: $('fsSourceTag'),
+          fsLyricHint: $('fsLyricHint'),
+          fsEqToggle: $('fsEqToggle'),
+          fsEqCurrent: $('fsEqCurrent'),
+          fsEqPanel: $('fsEqPanel'),
+          fsEqSwitch: $('fsEqSwitch'),
+          fsEqSwitchText: $('fsEqSwitchText'),
+          fsEqPresetList: $('fsEqPresetList')
         };
 
         var state = {
@@ -5991,7 +6979,8 @@
             songId: null,
             lines: [],
             activeIndex: -1,
-            requestId: 0
+            requestId: 0,
+            status: 'idle'
           },
           search: {
             keywords: '',
@@ -6228,9 +7217,10 @@
 
         function updateProgress() {
           var song = state.currentSong;
+          var hasSong = !!(song && song.id);
           var fallbackDuration = song && (song.dt || song.duration) ? Number(song.dt || song.duration) / 1000 : 0;
-          var duration = state.duration > 0 ? state.duration : fallbackDuration;
-          var position = Math.max(0, state.position || 0);
+          var duration = hasSong ? (state.duration > 0 ? state.duration : fallbackDuration) : 0;
+          var position = hasSong ? Math.max(0, state.position || 0) : 0;
           if (duration > 0) position = Math.min(position, duration);
           var percent = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
           el.progressFill.style.width = percent + '%';
@@ -6563,6 +7553,7 @@
           el.fsTitle.textContent = name;
           el.fsArtist.textContent = hasSong ? artist || '未知歌手' : '--';
           setImage(el.fsCover, hasSong ? songCoverOf(song) : '');
+          setSourceTag(el.fsSourceTag, source);
           el.fsPlayState.textContent = playing ? '正在播放' : hasSong ? '已暂停' : '未播放';
           el.fsView.classList.toggle('playing', playing);
           el.fsPlayIcon.innerHTML = playing
@@ -6572,9 +7563,11 @@
 
           updateProgress();
 
-          // 换歌时重新拉歌词
+          // 换歌时重新拉歌词；停止后回到「未在播放」空态
           var songId = hasSong ? song.id : null;
-          if (String(songId || '') !== String(state.lyric.songId || '')) {
+          if (songId === null) {
+            if (state.lyric.songId !== null) loadLyric(null);
+          } else if (String(songId) !== String(state.lyric.songId || '')) {
             loadLyric(songId);
           }
         }
@@ -6694,13 +7687,50 @@
           return lines;
         }
 
-        function renderLyricInto(container, lines, lineClass) {
+        function lyricStatusContent(status) {
+          if (status === 'loading') {
+            return { title: '歌词加载中…', sub: '', icon: '#i-lyrics' };
+          }
+          if (status === 'instrumental') {
+            return { title: '纯音乐，请欣赏', sub: '这首歌没有歌词', icon: '#i-music' };
+          }
+          if (status === 'idle') {
+            return {
+              title: '未在播放',
+              sub: '在桌面端播放歌曲后，歌词会显示在这里',
+              icon: '#i-music'
+            };
+          }
+          return { title: '暂无歌词', sub: '这首歌暂时没有可显示的歌词', icon: '#i-lyrics' };
+        }
+
+        function lyricStatusText(status, count) {
+          if (status === 'ready') return 'LRC · ' + (count || 0) + ' 行';
+          if (status === 'loading') return '加载中';
+          if (status === 'instrumental') return '纯音乐';
+          if (status === 'idle') return '未在播放';
+          return '暂无歌词';
+        }
+
+        function createLyricEmptyState(status) {
+          var content = lyricStatusContent(status);
+          var node = document.createElement('div');
+          node.className = 'lyric-empty-state';
+          node.innerHTML =
+            '<span class="lyric-empty-icon" aria-hidden="true"><svg class="ico"><use href="' +
+            content.icon +
+            '"></use></svg></span>' +
+            '<div class="lyric-empty-title">' +
+            content.title +
+            '</div>' +
+            (content.sub ? '<div class="lyric-empty-sub">' + content.sub + '</div>' : '');
+          return node;
+        }
+
+        function renderLyricInto(container, lines, lineClass, status) {
           container.innerHTML = '';
           if (!lines.length) {
-            var empty = document.createElement('div');
-            empty.className = 'empty';
-            empty.textContent = '暂无歌词';
-            container.appendChild(empty);
+            container.appendChild(createLyricEmptyState(status || 'empty'));
             return;
           }
           lines.forEach(function (line, index) {
@@ -6721,14 +7751,24 @@
           });
         }
 
-        function renderLyric(lines) {
-          state.lyric.lines = lines || [];
+        function updateLyricLabels(status, count) {
+          el.lyricState.textContent = lyricStatusText(status, count);
+          if (el.fsLyricHint) el.fsLyricHint.textContent = lyricStatusText(status, count);
+        }
+
+        function renderLyric(lines, status) {
+          var list = Array.isArray(lines) ? lines : [];
+          var finalStatus = list.length
+            ? 'ready'
+            : status && status !== 'ready'
+              ? status
+              : 'empty';
+          state.lyric.status = finalStatus;
+          state.lyric.lines = list;
           state.lyric.activeIndex = -1;
-          renderLyricInto(el.lyricList, state.lyric.lines, 'lyric-line');
-          renderLyricInto(el.fsLyricList, state.lyric.lines, 'fs-lyric-line');
-          el.lyricState.textContent = state.lyric.lines.length
-            ? 'LRC · ' + state.lyric.lines.length + ' 行'
-            : '暂无歌词';
+          renderLyricInto(el.lyricList, list, 'lyric-line', finalStatus);
+          renderLyricInto(el.fsLyricList, list, 'fs-lyric-line', finalStatus);
+          updateLyricLabels(finalStatus, list.length);
         }
 
         function findLyricIndex(position) {
@@ -6749,24 +7789,123 @@
           return answer;
         }
 
-        function highlightLyricIn(container, lineClass, index) {
-          var previous = container.querySelector('.' + lineClass + '.active');
-          if (previous) previous.classList.remove('active');
-          if (index < 0) return;
-          var node = container.children[index];
-          if (!node || !node.classList.contains(lineClass)) return;
-          node.classList.add('active');
-          var target = node.offsetTop - container.clientHeight / 2 + node.offsetHeight / 2;
-          container.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+        function centerLyricLine(container, lineClass, index, behavior) {
+          if (!container || container.clientHeight <= 0 || index < 0) return;
+          var node = container.querySelector('.' + lineClass + '[data-index="' + index + '"]');
+          if (!node) return;
+          var containerRect = container.getBoundingClientRect();
+          var nodeRect = node.getBoundingClientRect();
+          var target =
+            container.scrollTop +
+            (nodeRect.top - containerRect.top) -
+            container.clientHeight / 2 +
+            nodeRect.height / 2;
+          var maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+          target = Math.max(0, Math.min(maxScroll, target));
+          container.scrollTo({ top: target, behavior: behavior || 'smooth' });
         }
 
-        function updateLyricHighlight(position, force) {
+        function highlightLyricIn(container, lineClass, index, behavior) {
+          if (!container) return;
+          var previous = container.querySelectorAll('.' + lineClass + '.active');
+          for (var i = 0; i < previous.length; i += 1) previous[i].classList.remove('active');
+          if (index < 0) return;
+          var node = container.querySelector('.' + lineClass + '[data-index="' + index + '"]');
+          if (!node) return;
+          node.classList.add('active');
+          centerLyricLine(container, lineClass, index, behavior);
+        }
+
+        function updateLyricHighlight(position, force, instant) {
           if (!state.lyric.lines.length) return;
           var index = findLyricIndex(position);
           if (!force && index === state.lyric.activeIndex) return;
           state.lyric.activeIndex = index;
-          highlightLyricIn(el.lyricList, 'lyric-line', index);
-          highlightLyricIn(el.fsLyricList, 'fs-lyric-line', index);
+          var behavior = instant ? 'auto' : 'smooth';
+          highlightLyricIn(el.lyricList, 'lyric-line', index, behavior);
+          highlightLyricIn(el.fsLyricList, 'fs-lyric-line', index, behavior);
+        }
+
+        var lyricRepositionTimer = null;
+        function scheduleLyricReposition(delay) {
+          if (lyricRepositionTimer) clearTimeout(lyricRepositionTimer);
+          lyricRepositionTimer = setTimeout(function () {
+            lyricRepositionTimer = null;
+            if (!state.lyric.lines.length) return;
+            updateLyricHighlight(state.position || 0, true, true);
+          }, typeof delay === 'number' ? delay : 80);
+        }
+
+        function initLyricViewportSync() {
+          window.addEventListener('resize', function () {
+            scheduleLyricReposition(80);
+          });
+          window.addEventListener('orientationchange', function () {
+            scheduleLyricReposition(220);
+          });
+          if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', function () {
+              scheduleLyricReposition(60);
+            });
+          }
+          if (typeof ResizeObserver === 'function') {
+            var observer = new ResizeObserver(function () {
+              scheduleLyricReposition(60);
+            });
+            if (el.fsLyricList) observer.observe(el.fsLyricList);
+            if (el.lyricList) observer.observe(el.lyricList);
+            if (el.fsView) observer.observe(el.fsView);
+          }
+        }
+
+        function isInstrumentalLyric(data, lrcText, lines) {
+          if (!data || typeof data !== 'object') return false;
+          var flagKeys = [
+            'instrumental',
+            'isInstrumental',
+            'nolyric',
+            'noLyric',
+            'pureMusic',
+            'puremusic',
+            'isPureMusic'
+          ];
+          var sources = [
+            data,
+            data.data,
+            data.result,
+            data.lrc,
+            data.lrc && data.lrc.data,
+            data.data && data.data.lrc
+          ];
+          for (var s = 0; s < sources.length; s += 1) {
+            var source = sources[s];
+            if (!source || typeof source !== 'object') continue;
+            for (var k = 0; k < flagKeys.length; k += 1) {
+              if (source[flagKeys[k]] === true) return true;
+            }
+          }
+          var song = state.currentSong;
+          var currentTitle = '';
+          if (song && String(song.id || '') === String(state.lyric.songId || '')) {
+            currentTitle = songNameOf(song);
+          }
+          var safeLines = Array.isArray(lines) ? lines : [];
+          if (!safeLines.length) {
+            if (/纯音乐|没有填词|instrumental/i.test(lrcText || '')) return true;
+            if (/(伴奏|纯音乐|instrumental|off\s*vocal|karaoke|inst\.?\b)/i.test(currentTitle)) {
+              return true;
+            }
+            return false;
+          }
+          if (safeLines.length <= 2) {
+            var only = safeLines
+              .map(function (line) {
+                return line.text || '';
+              })
+              .join(' ');
+            if (/纯音乐|请欣赏|instrumental|没有填词/i.test(only)) return true;
+          }
+          return false;
         }
 
         async function loadLyric(songId) {
@@ -6775,24 +7914,13 @@
           state.lyric.songId = songId || null;
           state.lyric.lines = [];
           state.lyric.activeIndex = -1;
-          el.lyricList.innerHTML = '';
-          el.fsLyricList.innerHTML = '';
-          el.lyricState.textContent = songId ? '加载中' : '暂无歌词';
 
           if (!songId) {
-            var empty = document.createElement('div');
-            empty.className = 'empty';
-            empty.textContent = '暂无歌词';
-            el.lyricList.appendChild(empty);
-            el.fsLyricList.appendChild(empty.cloneNode(true));
+            renderLyric([], 'idle');
             return;
           }
 
-          var loading = document.createElement('div');
-          loading.className = 'empty';
-          loading.textContent = '歌词加载中…';
-          el.lyricList.appendChild(loading);
-          el.fsLyricList.appendChild(loading.cloneNode(true));
+          renderLyric([], 'loading');
 
           try {
             var data = await api('/api/lyric?id=' + encodeURIComponent(songId));
@@ -6800,11 +7928,15 @@
             var lrcText = (data && data.lrc && data.lrc.lyric) || (data && data.lyric) || '';
             var transText = (data && data.tlyric && data.tlyric.lyric) || '';
             var lines = mergeTranslation(parseLrcText(lrcText), transText);
-            renderLyric(lines);
-            updateLyricHighlight(state.position || 0, true);
+            if (isInstrumentalLyric(data, lrcText, lines)) {
+              renderLyric([], 'instrumental');
+              return;
+            }
+            renderLyric(lines, lines.length ? 'ready' : 'empty');
+            if (lines.length) updateLyricHighlight(state.position || 0, true, true);
           } catch (error) {
             if (requestId !== state.lyric.requestId) return;
-            renderLyric([]);
+            renderLyric([], 'empty');
           }
         }
 
@@ -8485,11 +9617,23 @@
             'has-custom-bg',
             hasImage || hasGradient || bg.blur > 0 || bg.opacity < 100
           );
+          syncFullscreenBackground();
 
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : solidColor);
 
           updateAppearanceControls();
+        }
+
+        /** 全屏背景镜像普通页的外观背景；模糊度用 backdrop-filter 施加在 frost 层 */
+        function syncFullscreenBackground() {
+          if (!el.fsBackdrop || !el.fsView || !el.customBg) return;
+          var bg = state.appearance.background;
+          el.fsBackdrop.style.backgroundImage = el.customBg.style.backgroundImage;
+          el.fsBackdrop.style.backgroundColor = el.customBg.style.backgroundColor;
+          el.fsBackdrop.style.opacity = el.customBg.style.opacity;
+          el.fsBackdrop.style.filter = 'none';
+          el.fsView.style.setProperty('--fs-bg-blur', String(Number(bg.blur) || 0) + 'px');
         }
 
         function openAppearance() {
@@ -8771,7 +9915,35 @@
           });
           if (preset) return preset.label || preset.id;
           if (presetId === 'custom') return '自定义';
-          return presetId || '平直';
+          if (!presetId || presetId === 'flat') return '平直';
+          return presetId;
+        }
+
+        function buildEqPresetButton(preset) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'eq-preset' + (preset.id === state.eq.preset ? ' active' : '');
+          button.textContent = preset.label || preset.id;
+          button.dataset.id = preset.id;
+          button.addEventListener('click', function () {
+            void applyEqualizer({ preset: preset.id, enabled: true });
+          });
+          return button;
+        }
+
+        function renderEqPresetList(container, presets) {
+          if (!container) return;
+          container.innerHTML = '';
+          if (!presets.length) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = '均衡器暂不可用';
+            container.appendChild(empty);
+            return;
+          }
+          presets.forEach(function (preset) {
+            container.appendChild(buildEqPresetButton(preset));
+          });
         }
 
         function renderEqualizer() {
@@ -8779,36 +9951,29 @@
             state.eq.enabled,
             state.eq.preset,
             state.eq.presets.map(function (item) {
-              return item.id;
+              return [item.id, item.label || ''];
             })
           ]);
           if (signature === lastEqRenderSignature) return;
           lastEqRenderSignature = signature;
 
-          el.eqToggle.classList.toggle('on', state.eq.enabled);
-          el.eqToggle.setAttribute('aria-pressed', state.eq.enabled ? 'true' : 'false');
-          el.eqToggleText.textContent = state.eq.enabled ? '开启' : '关闭';
-
-          el.eqPresetList.innerHTML = '';
-          var presets = state.eq.presets;
-          if (!presets.length) {
-            var empty = document.createElement('div');
-            empty.className = 'empty';
-            empty.textContent = '均衡器暂不可用';
-            el.eqPresetList.appendChild(empty);
-            return;
+          if (el.eqToggle) {
+            el.eqToggle.classList.toggle('on', state.eq.enabled);
+            el.eqToggle.setAttribute('aria-pressed', state.eq.enabled ? 'true' : 'false');
           }
-          presets.forEach(function (preset) {
-            var button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'eq-preset' + (preset.id === state.eq.preset ? ' active' : '');
-            button.textContent = preset.label || preset.id;
-            button.dataset.id = preset.id;
-            button.addEventListener('click', function () {
-              void applyEqualizer({ preset: preset.id, enabled: true });
-            });
-            el.eqPresetList.appendChild(button);
-          });
+          if (el.eqToggleText) el.eqToggleText.textContent = state.eq.enabled ? '开启' : '关闭';
+
+          if (el.fsEqCurrent) el.fsEqCurrent.textContent = eqPresetLabel(state.eq.preset);
+          if (el.fsEqSwitch) {
+            el.fsEqSwitch.classList.toggle('on', state.eq.enabled);
+            el.fsEqSwitch.setAttribute('aria-pressed', state.eq.enabled ? 'true' : 'false');
+          }
+          if (el.fsEqSwitchText) {
+            el.fsEqSwitchText.textContent = state.eq.enabled ? '开启' : '关闭';
+          }
+
+          renderEqPresetList(el.eqPresetList, state.eq.presets);
+          renderEqPresetList(el.fsEqPresetList, state.eq.presets);
         }
 
         async function loadEqualizer() {
@@ -8870,15 +10035,21 @@
 
         // ==================== 全屏播放 ====================
         function openFullscreen() {
-          if (!state.currentSong || !state.currentSong.id) {
-            toast('还没有正在播放的歌曲', 'error');
-            return;
-          }
           el.fsView.hidden = false;
           document.body.classList.add('fs-open');
+          syncFullscreenBackground();
+          if (el.fsEqPanel && el.fsEqToggle) {
+            el.fsEqPanel.hidden = true;
+            el.fsEqToggle.setAttribute('aria-expanded', 'false');
+          }
           renderNowPlaying();
+          if (!state.eq.presets.length) void loadEqualizer();
           state.lyric.activeIndex = -1;
-          updateLyricHighlight(state.position || 0);
+          updateLyricHighlight(state.position || 0, true, true);
+          window.requestAnimationFrame(function () {
+            if (el.fsView.hidden) return;
+            updateLyricHighlight(state.position || 0, true, true);
+          });
           try {
             el.fsClose.focus();
           } catch (error) {
@@ -9003,7 +10174,7 @@
           }
           if (view === 'queue') void loadQueue(true);
           if (view === 'equalizer' && !state.eq.presets.length) void loadEqualizer();
-          if (view === 'lyrics') updateLyricHighlight(state.position || 0, true);
+          if (view === 'lyrics') updateLyricHighlight(state.position || 0, true, true);
           if (view === 'chat') openChatView();
           if (view === 'account' && !state.account.checked) void loadMe(true);
         }
@@ -10949,6 +12120,20 @@
             void applyEqualizer({ enabled: !state.eq.enabled });
           });
 
+          if (el.fsEqToggle) {
+            el.fsEqToggle.addEventListener('click', function () {
+              var open = el.fsEqPanel.hidden;
+              el.fsEqPanel.hidden = !open;
+              el.fsEqToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+              scheduleLyricReposition(60);
+            });
+          }
+          if (el.fsEqSwitch) {
+            el.fsEqSwitch.addEventListener('click', function () {
+              void applyEqualizer({ enabled: !state.eq.enabled });
+            });
+          }
+
           el.searchBtn.addEventListener('click', function () {
             doSearch(true);
           });
@@ -11017,11 +12202,13 @@
           void syncUploadedBackground(true);
           connectWs();
           initShareCard();
+          initLyricViewportSync();
 
           // 首屏占位
           renderSongRows(el.searchResults, [], { emptyText: '输入关键词搜索歌曲' });
           renderQueue(true);
           updateSearchFooter();
+          renderLyric([], 'idle');
           renderNowPlaying();
 
           var initialView = readInitialView();

@@ -113,7 +113,7 @@ const api = {
   parseLocalMusicMetadata: (filePaths: string[]) =>
     ipcRenderer.invoke('parse-local-music-metadata', filePaths),
 
-  // QQ 音乐 Python 桥接服务
+  // QQ 曲库本机后端适配层（内部 IPC）
   qqBridgeStatus: () => ipcRenderer.invoke('qq-bridge:status'),
   qqBridgeStart: (port?: number) => ipcRenderer.invoke('qq-bridge:start', port),
   qqBridgeRestart: (port?: number) => ipcRenderer.invoke('qq-bridge:restart', port),

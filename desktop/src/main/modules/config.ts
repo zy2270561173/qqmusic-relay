@@ -50,8 +50,8 @@ type SetConfig = {
   musicApiPort: number;
   musicSource: 'netease' | 'qq';
   qqMusicApiPort: number;
-  /** qq 数据源：relay = 远程中转适配，bridge = 本地 Python 桥接 */
-  qqSourceMode: 'relay' | 'bridge';
+  /** qq 数据源固定为远程后端适配（保留配置兼容旧版本） */
+  qqSourceMode: 'relay';
   qqRelayUrl: string;
   qqRelayToken: string;
   qqRelayUser: string;

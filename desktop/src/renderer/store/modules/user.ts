@@ -5,7 +5,6 @@ import { getUserDetail as getAccountProfile, logout } from '@/api/login';
 import { getLikedList } from '@/api/music';
 import { getUserAlbumSublist, getUserPlaylist } from '@/api/user';
 import type { IUserDetail } from '@/types/user';
-import { getSetData } from '@/utils';
 import { clearLoginStatus } from '@/utils/auth';
 import { getCurrentSource, getQqToken, persistQqCredential } from '@/utils/musicSource';
 
@@ -182,11 +181,10 @@ export const useUserStore = defineStore('user', () => {
   const doInitializeUser = async (): Promise<number[]> => {
     let savedUser = getLocalStorageItem<UserData | null>('user', null);
 
-    // QQ 远程中转模式：账号身份由主进程 qqRelayServer 持有的 qr_session 决定，
+    // QQ 曲库统一走后端中转账号：身份由主进程 qqRelayServer 持有的 qr_session 决定，
     // 以 /library/account 为准恢复会话（昵称/头像同步中转成员资料），
     // 未登录时清掉可能残留的本地用户，避免把上一个账号显示成已登录。
-    const relayMode =
-      getCurrentSource() === 'qq' && (getSetData()?.qqSourceMode || 'relay') === 'relay';
+    const relayMode = getCurrentSource() === 'qq';
     if (relayMode) {
       try {
         const { useRelayAccountStore } = await import('./relayAccount');
@@ -216,7 +214,7 @@ export const useUserStore = defineStore('user', () => {
       }
     }
 
-    // QQ 曲库桥接模式：localStorage 可能因宿主环境丢失，用主进程持久化的凭证恢复会话，避免重复扫码
+    // 兼容旧版 QQ Cookie 登录态（QQ 曲库现统一走后端中转账号，此分支默认不会触发）
     if (!savedUser && !relayMode && getCurrentSource() === 'qq') {
       // 优先走异步 IPC（同步 sendSync 在页面早期可能还没拿到主进程的 store）
       let cookie = '';
