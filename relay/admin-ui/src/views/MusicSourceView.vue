@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import QrDialog from '../components/QrDialog.vue'
 import { api } from '../api'
 import { errorText, humanTime, toast } from '../store'
@@ -80,6 +80,19 @@ function onDone() {
   dialog.value = false
   void load()
 }
+
+watch(
+  () => props.kind,
+  () => {
+    status.value = null
+    error.value = ''
+    dialog.value = false
+    busy.value = false
+    binding.value = false
+    cookieInput.value = ''
+    void load()
+  }
+)
 
 onMounted(load)
 </script>

@@ -209,6 +209,12 @@ class NeteaseClient:
 
     async def status(self) -> dict[str, Any]:
         self._sync_session()
+        if self._bound and not (self._profile or {}).get("nickname"):
+            try:
+                await self._refresh_profile()
+                self._save_session()
+            except Exception:
+                pass
         profile = self._profile or {}
         return {
             "bound": bool(self._bound),
@@ -358,17 +364,33 @@ class NeteaseClient:
         return await self.status()
 
     async def _refresh_profile(self) -> None:
+        payload: dict[str, Any] = {}
         try:
             payload = await self._weapi("/weapi/nuser/account/get", {}, require_auth=False)
         except Exception:  # noqa: BLE001 - 资料补全失败不影响绑定状态
-            return
-        profile = payload.get("profile") or (payload.get("data") or {}).get("profile") or {}
+            try:
+                csrf = self.http.cookies.get("__csrf") or ""
+                response = await self.http.get(
+                    "https://music.163.com/api/nuser/account/get",
+                    params={"csrf_token": csrf},
+                    headers={"Referer": REFERER},
+                )
+                payload = response.json()
+            except Exception:
+                return
+        profile = (
+            payload.get("profile")
+            or (payload.get("data") or {}).get("profile")
+            or payload.get("account")
+            or (payload.get("data") or {}).get("account")
+            or {}
+        )
         if not isinstance(profile, dict) or not profile:
             return
         self._profile = {
-            "userId": profile.get("userId") or profile.get("user_id") or 0,
-            "nickname": profile.get("nickname") or "",
-            "avatarUrl": profile.get("avatarUrl") or profile.get("avatar_url") or "",
+            "userId": profile.get("userId") or profile.get("user_id") or profile.get("id") or 0,
+            "nickname": profile.get("nickname") or profile.get("userName") or profile.get("username") or "",
+            "avatarUrl": profile.get("avatarUrl") or profile.get("avatar_url") or profile.get("avatar") or "",
         }
 
     # ------------------------------------------------------------ weapi 基础

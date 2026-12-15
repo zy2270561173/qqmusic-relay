@@ -588,6 +588,12 @@ class KugouClient:
 
     async def status(self) -> dict[str, Any]:
         self._sync_session()
+        if self._bound and not (self._profile or {}).get("nickname"):
+            try:
+                await self._refresh_user_info()
+                self._save_session()
+            except Exception:
+                pass
         profile = self._profile or {}
         return {
             "bound": bool(self._bound),
@@ -679,6 +685,13 @@ class KugouClient:
             self._userid = userid
             self._bound = True
             self._updated_at = int(time.time())
+            qr_profile = {
+                "nickname": data.get("nickname") or data.get("nick_name") or data.get("username") or data.get("user_name") or "",
+                "avatar": data.get("pic") or data.get("avatar") or data.get("head_pic") or "",
+                "userid": self._userid,
+            }
+            if qr_profile["nickname"] or qr_profile["avatar"]:
+                self._profile = {**qr_profile, **(self._profile or {})}
             try:
                 await self._refresh_user_info()
             except Exception:
@@ -727,7 +740,22 @@ class KugouClient:
                 headers={"x-router": "usercenter.kugou.com"},
             )
             info = body.get("data") or {}
-            if isinstance(info, dict):
+            if not isinstance(info, dict):
+                info = {}
+            if not (info.get("nickname") or info.get("nick_name") or info.get("user_name") or info.get("pic")):
+                try:
+                    alt = await self._request(
+                        "GET",
+                        "/v1/get_user_info",
+                        params={"userid": self._userid, "plat": 1},
+                        with_auth=True,
+                    )
+                    alt_info = alt.get("data") or {}
+                    if isinstance(alt_info, dict) and alt_info:
+                        info = {**info, **alt_info}
+                except Exception:
+                    pass
+            if info:
                 self._profile = {
                     "nickname": info.get("nickname") or info.get("nick_name") or info.get("user_name") or "",
                     "avatar": info.get("pic") or info.get("avatar") or info.get("head_pic") or info.get("img") or "",
