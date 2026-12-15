@@ -16,6 +16,7 @@ import {
   getEqualizerPresetGains
 } from '../../shared/equalizerPresets';
 import { getStore } from './config';
+import { getOnboardingState, markOnboardingSeen } from './onboarding';
 import { fetchAnnouncement, submitFeedback } from './support';
 import { changeSystemVolume, getSystemVolume, setSystemVolume } from './systemVolume';
 import { registerWebAuthRoutes } from './webAuth';
@@ -315,9 +316,93 @@ function normalizeRemoteSearchSource(value: unknown): string {
   return 'aggregate';
 }
 
+type RemoteMvSource = 'qq' | 'bilibili' | 'aggregate';
+
+function normalizeRemoteMvSource(value: unknown): RemoteMvSource {
+  const source = normalizeRemoteSearchSource(value);
+  if (source === 'qq') return 'qq';
+  if (source === 'bilibili') return 'bilibili';
+  return 'aggregate';
+}
+
+function remoteMvArtistText(item: any): string {
+  if (typeof item?.artist === 'string' && item.artist.trim()) return item.artist.trim();
+  if (typeof item?.artistName === 'string' && item.artistName.trim()) {
+    return item.artistName.trim();
+  }
+  if (Array.isArray(item?.artists)) {
+    return item.artists
+      .map((artist: any) => (typeof artist === 'string' ? artist : artist?.name))
+      .filter(Boolean)
+      .join(' / ');
+  }
+  return '';
+}
+
+function normalizeRemoteMvItem(item: any, fallbackSource: string) {
+  const vidValue = item?.vid ?? item?.bvid;
+  const vid = vidValue !== undefined && vidValue !== null ? String(vidValue) : '';
+  const sourceText = String(item?.source || fallbackSource || 'qq');
+  const duration = Number(item?.duration);
+  return {
+    id: item?.id ?? vid,
+    name: String(item?.name || ''),
+    artist: remoteMvArtistText(item),
+    picUrl: String(item?.picUrl || item?.cover || item?.pic || ''),
+    source: sourceText,
+    ...(vid ? { vid } : {}),
+    ...(Number.isFinite(duration) && duration > 0 ? { duration } : {})
+  };
+}
+
+/**
+ * 调用本机 QQ 适配层的新 /mv/search（QQ / B 站 / aggregate），
+ * 再统一为本机 Web API 约定的 { code, source, data, hasMore }。
+ */
+async function fetchRemoteMvSearch(
+  keyword: string,
+  source: RemoteMvSource,
+  page: number,
+  limit: number
+): Promise<any> {
+  const params = new URLSearchParams({
+    keyword,
+    source,
+    page: String(page),
+    limit: String(limit)
+  });
+  const response = await fetch(`${getAdapterBaseUrl()}/mv/search?${params.toString()}`);
+  const data: any = await response.json().catch(() => null);
+  if (!data) throw new Error('MV 搜索返回格式异常');
+  const rawCode = Number(data.code);
+  const code = Number.isFinite(rawCode)
+    ? rawCode === 0 || rawCode === 200
+      ? 200
+      : rawCode
+    : response.ok
+      ? 200
+      : 502;
+  const list = Array.isArray(data.data)
+    ? data.data
+    : Array.isArray(data.result?.mvs)
+      ? data.result.mvs
+      : [];
+  const items = list
+    .map((item: any) => normalizeRemoteMvItem(item, source))
+    .filter((item: any) => Boolean(item.name));
+  return {
+    code,
+    source: String(data.source || source),
+    data: items,
+    hasMore: data.hasMore === true || data.result?.hasMore === true,
+    ...(data.message ? { message: String(data.message) } : {})
+  };
+}
+
 // ==================== 客户端背景图存储 ====================
 
-const backgroundHostCache = new Map<string, string>();
+/** 客户端机器标识缓存：IP -> sanitize 后的 DNS 主机名（失败则 IP） */
+const clientKeyCache = new Map<string, string>();
 
 function getBackgroundDir(): string {
   return path.join(electronApp.getPath('userData'), 'remote-backgrounds');
@@ -329,10 +414,13 @@ function ensureBackgroundDir(): string {
   return dir;
 }
 
-/** 用客户端反查的计算机名作为 key，失败时退回 IP；文件名只保留安全字符 */
-async function resolveBackgroundClientKey(req: express.Request): Promise<string> {
+/**
+ * 客户端机器标识（背景上传与 Web 引导共用）：
+ * 反查 DNS hostname，失败时退回 IP，sanitize 后作为 key。
+ */
+async function resolveClientMachineKey(req: express.Request): Promise<string> {
   const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-  if (backgroundHostCache.has(ip)) return backgroundHostCache.get(ip) as string;
+  if (clientKeyCache.has(ip)) return clientKeyCache.get(ip) as string;
 
   let hostname = '';
   try {
@@ -345,7 +433,7 @@ async function resolveBackgroundClientKey(req: express.Request): Promise<string>
     String(hostname || ip || 'unknown')
       .replace(/[^A-Za-z0-9._-]/g, '_')
       .slice(0, 120) || 'unknown';
-  backgroundHostCache.set(ip, key);
+  clientKeyCache.set(ip, key);
   return key;
 }
 
@@ -501,6 +589,11 @@ function normalizeRequestSongs(body: any) {
       picUrl: item.picUrl || '',
       duration: item.duration || 0,
       source: item.source || 'qq',
+      type: item.type || '',
+      mv: item.mv === true || item.isMv === true,
+      isMv: item.isMv === true || item.mv === true || item.type === 'mv',
+      mvid: item.mvid || item.vid || '',
+      vid: item.vid || item.mvid || '',
       requester: String(item.requester || body?.requester || '')
     }));
 }
@@ -1003,8 +1096,38 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       relayBase: String(store.get('set.qqRelayUrl') || '')
         .trim()
         .replace(/\/+$/, ''),
+      appVersion: electronApp.getVersion(),
       version: 1
     });
+  });
+
+  // Web 首次引导 / 版本更新提示：按客户端机器隔离记录
+  app.get('/api/onboarding', async (req, res) => {
+    try {
+      const clientKey = await resolveClientMachineKey(req);
+      res.json(getOnboardingState(clientKey));
+    } catch (error) {
+      console.error('获取 Web 引导状态失败:', error);
+      res.status(500).json({ error: '获取引导状态失败' });
+    }
+  });
+
+  app.post('/api/onboarding/seen', async (req, res) => {
+    try {
+      const clientKey = await resolveClientMachineKey(req);
+      const body = req.body || {};
+      const isTrueFlag = (value: unknown) =>
+        value === true || value === 1 || value === 'true' || value === '1';
+      res.json(
+        markOnboardingSeen(clientKey, {
+          guide: isTrueFlag(body.guide),
+          version: isTrueFlag(body.version)
+        })
+      );
+    } catch (error) {
+      console.error('标记 Web 引导状态失败:', error);
+      res.status(500).json({ error: '标记引导状态失败' });
+    }
   });
 
   // 均衡器：远程页读取当前状态 + 可用预设
@@ -1032,6 +1155,31 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     }
   });
 
+  // Web 独立 MV 搜索（QQ / B 站 / aggregate），不依赖桌面已加载列表
+  app.get('/api/mv/search', async (req, res) => {
+    const keyword = String(req.query.keyword || req.query.keywords || '').trim();
+    const source = normalizeRemoteMvSource(req.query.source);
+    const rawLimit = Math.floor(Number(req.query.limit || 20));
+    const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 20, 1), 50);
+    const rawPage = Math.floor(Number(req.query.page || 1));
+    const page = Math.max(Number.isFinite(rawPage) ? rawPage : 1, 1);
+    if (!keyword) {
+      return res.json({ code: 200, source, data: [], hasMore: false });
+    }
+    try {
+      res.json(await fetchRemoteMvSearch(keyword, source, page, limit));
+    } catch (error) {
+      console.error('Web MV 搜索失败:', error);
+      res.json({
+        code: 502,
+        source,
+        data: [],
+        hasMore: false,
+        message: 'MV 搜索失败，请确认中转服务已启动或 B 站已绑定'
+      });
+    }
+  });
+
   // 点歌搜索：走本机 QQ 中转适配服务（NCM 形状），支持分页
   app.get('/api/search', async (req, res) => {
     const keywords = String(req.query.keywords || req.query.keyword || '').trim();
@@ -1039,6 +1187,29 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 50, 1), 50);
     const rawPage = Math.floor(Number(req.query.page || 1));
     const page = Math.max(Number.isFinite(rawPage) ? rawPage : 1, 1);
+    const rawType = String(req.query.type ?? '1')
+      .trim()
+      .toLowerCase();
+    if (rawType === 'mv' || rawType === '1004') {
+      const mvSource = normalizeRemoteMvSource(req.query.source);
+      const rawMvLimit = Math.floor(Number(req.query.limit || 20));
+      const mvLimit = Math.min(Math.max(Number.isFinite(rawMvLimit) ? rawMvLimit : 20, 1), 50);
+      if (!keywords) {
+        return res.json({ code: 200, source: mvSource, data: [], hasMore: false });
+      }
+      try {
+        return res.json(await fetchRemoteMvSearch(keywords, mvSource, page, mvLimit));
+      } catch (error) {
+        console.error('Web MV 搜索失败:', error);
+        return res.json({
+          code: 502,
+          source: mvSource,
+          data: [],
+          hasMore: false,
+          message: 'MV 搜索失败，请确认中转服务已启动或 B 站已绑定'
+        });
+      }
+    }
     const source = normalizeRemoteSearchSource(req.query.source);
     if (!keywords) return res.json({ code: 200, songs: [], page, hasMore: false, source });
     try {
@@ -1255,7 +1426,7 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   app.get('/api/background/image', async (req, res) => {
     try {
-      const key = await resolveBackgroundClientKey(req);
+      const key = await resolveClientMachineKey(req);
       const file = findBackgroundFile(key);
       if (!file) return res.status(404).json({ error: '没有背景图片' });
       const ext = path.extname(file).slice(1).toLowerCase();
@@ -1271,7 +1442,7 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   app.get('/api/background', async (req, res) => {
     try {
-      const key = await resolveBackgroundClientKey(req);
+      const key = await resolveClientMachineKey(req);
       const file = findBackgroundFile(key);
       if (!file) return res.json({ url: null });
       const stat = fs.statSync(file);
@@ -1295,7 +1466,7 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         return res.status(400).json({ error: '仅支持 PNG / JPEG / WebP 图片' });
       }
       try {
-        const key = await resolveBackgroundClientKey(req);
+        const key = await resolveClientMachineKey(req);
         const dir = ensureBackgroundDir();
         // 同一客户端只保留最新一张：先删除同 key 的旧文件
         for (const file of fs.readdirSync(dir)) {
@@ -1319,7 +1490,7 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   app.delete('/api/background', async (req, res) => {
     try {
-      const key = await resolveBackgroundClientKey(req);
+      const key = await resolveClientMachineKey(req);
       const dir = getBackgroundDir();
       if (fs.existsSync(dir)) {
         for (const file of fs.readdirSync(dir)) {
@@ -1386,8 +1557,9 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     }
   });
 
-  // 赞助信息：转发本机中转适配层 /sponsor（qr_url 已在适配层拼成绝对地址）
+  // 赞助信息：转发本机中转适配层 /sponsor；Web 端使用同源 /api/sponsor/qr
   app.get('/api/sponsor', async (_, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
     try {
       const response = await fetch(`${getAdapterBaseUrl()}/sponsor`);
       const data: any = await response.json();
@@ -1395,15 +1567,47 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         res.json({ enabled: false });
         return;
       }
+      let version = '';
+      try {
+        const upstreamQr = new URL(String(data.qr_url || ''), 'http://localhost');
+        version = upstreamQr.searchParams.get('v') || '';
+      } catch {
+        version = '';
+      }
       res.json({
         enabled: true,
         title: String(data.title || ''),
         description: String(data.description || ''),
-        qr_url: String(data.qr_url || '')
+        qr_url: version
+          ? `/api/sponsor/qr?v=${encodeURIComponent(version)}`
+          : '/api/sponsor/qr'
       });
     } catch (error) {
       console.error('获取赞助信息失败:', error);
       res.json({ enabled: false });
+    }
+  });
+
+  // 赞助二维码图片：同源转发，供 Web 端本地缓存
+  app.get('/api/sponsor/qr', async (_, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    try {
+      const response = await fetch(`${getAdapterBaseUrl()}/sponsor/qr`);
+      if (!response.ok) {
+        const data: any = await response.json().catch(() => null);
+        res.status(response.status).json({
+          code: response.status,
+          message: data?.message || '获取赞助二维码失败'
+        });
+        return;
+      }
+      const contentType = response.headers.get('content-type') || 'image/png';
+      const buffer = Buffer.from(await response.arrayBuffer());
+      res.setHeader('Content-Type', contentType);
+      res.send(buffer);
+    } catch (error) {
+      console.error('获取赞助二维码失败:', error);
+      res.status(502).json({ code: 502, message: '获取赞助二维码失败' });
     }
   });
 

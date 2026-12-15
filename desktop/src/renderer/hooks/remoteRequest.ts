@@ -20,6 +20,11 @@ export interface RemoteQueueItem {
   picUrl: string;
   requester: string;
   source?: string;
+  type?: string;
+  mv?: boolean;
+  isMv?: boolean;
+  mvid?: string;
+  vid?: string;
   current: boolean;
 }
 
@@ -46,8 +51,13 @@ function toSongResult(song: any, fallbackRequester = ''): SongResult {
     source: song.source || 'qq',
     count: 0,
     // 点歌人：单曲上的 requester 优先，其次用整批请求的 requester
-    requestedBy: String(song.requester || fallbackRequester || '').trim() || DEFAULT_REQUESTER
-  };
+    requestedBy: String(song.requester || fallbackRequester || '').trim() || DEFAULT_REQUESTER,
+    type: song.type || '',
+    mv: song.mv === true || song.isMv === true,
+    isMv: song.isMv === true || song.mv === true,
+    mvid: song.mvid || song.vid || '',
+    vid: song.vid || song.mvid || ''
+  } as any;
 }
 
 /** 没歌单时，点歌播完自动接推荐新歌 */
@@ -86,6 +96,11 @@ function buildQueueSnapshot(playList: SongResult[], playListIndex: number): Remo
     picUrl: song.picUrl || '',
     requester: song.requestedBy || '',
     source: song.source || 'qq',
+    type: (song as any).type || '',
+    mv: (song as any).mv === true || (song as any).isMv === true,
+    isMv: (song as any).isMv === true || (song as any).mv === true,
+    mvid: (song as any).mvid || '',
+    vid: (song as any).vid || '',
     current: index === playListIndex
   }));
 }

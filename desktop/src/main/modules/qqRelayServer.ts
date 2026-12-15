@@ -499,7 +499,23 @@ async function relay(pathname: string, params: Record<string, any> = {}, text = 
         await relayLogin();
         continue;
       }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const errorText = await response.text();
+          if (errorText) {
+            try {
+              const parsed = JSON.parse(errorText);
+              detail = String(parsed?.message || parsed?.detail || parsed?.msg || parsed?.error || '');
+            } catch {
+              detail = errorText.slice(0, 200);
+            }
+          }
+        } catch {
+          // 无法读取错误响应体时只保留状态码
+        }
+        throw new Error(detail || `HTTP ${response.status}`);
+      }
       return text ? await response.text() : await response.json();
     } catch (error) {
       if (attempt === 1) throw error;
@@ -851,6 +867,166 @@ async function aggregateSearchSongs(
   return { songs: merged, hasMore, songCount: merged.length };
 }
 
+// ---------------------------------------------------------------- Web MV 搜索
+
+type MvSearchSource = 'qq' | 'bilibili' | 'aggregate';
+
+interface WebMvItem {
+  id: number | string;
+  name: string;
+  artist: string;
+  picUrl: string;
+  source: 'qq' | 'bilibili';
+  vid?: string;
+  duration?: number;
+}
+
+interface UnifiedMvResult {
+  data: WebMvItem[];
+  hasMore: boolean;
+}
+
+const BILI_MV_PAGE_SIZE = 10;
+
+function normalizeMvSearchSource(value: unknown): MvSearchSource {
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  if (text === 'qq') return 'qq';
+  if (text === 'bilibili' || text === 'bili' || text === 'b站') return 'bilibili';
+  return 'aggregate';
+}
+
+function toMvDurationMs(raw: unknown): number | undefined {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  return Math.round(value > 36000 ? value : value * 1000);
+}
+
+function mapQqMvItem(item: any): WebMvItem {
+  const rawId = item?.id ?? item?.mvid ?? item?.mvId;
+  const numericId = Number(rawId);
+  const vid = String(item?.vid ?? item?.VID ?? item?.mvid ?? item?.mvId ?? '').trim();
+  if (Number.isFinite(numericId) && numericId > 0 && vid) {
+    meta.mvs[String(numericId)] = vid;
+  }
+  const artist = stripEm(
+    item?.singername ?? item?.singer_name ?? item?.singerName ?? item?.singer ?? item?.artist ?? ''
+  );
+  const picUrl = String(
+    item?.picurl ?? item?.pic ?? item?.cover ?? item?.cover_pic ?? item?.picUrl ?? item?.coverUrl ?? ''
+  );
+  return {
+    id: Number.isFinite(numericId) && numericId > 0 ? numericId : vid,
+    name: stripEm(item?.mvname ?? item?.name ?? item?.title ?? ''),
+    artist,
+    picUrl,
+    source: 'qq',
+    ...(vid ? { vid } : {}),
+    duration: toMvDurationMs(item?.duration ?? item?.interval)
+  };
+}
+
+function mapBiliMvItem(item: any): WebMvItem {
+  const bvid = String(item?.bvid ?? item?.vid ?? '').trim();
+  const ownerRaw = item?.owner;
+  const owner =
+    ownerRaw && typeof ownerRaw === 'object'
+      ? ownerRaw.name || ownerRaw.uname || item?.author || ''
+      : ownerRaw || item?.author || '';
+  return {
+    id: bvid || String(item?.aid ?? item?.id ?? ''),
+    name: stripEm(item?.title ?? item?.name ?? ''),
+    artist: stripEm(owner),
+    picUrl: String(item?.cover ?? item?.pic ?? item?.coverUrl ?? ''),
+    source: 'bilibili',
+    ...(bvid ? { vid: bvid } : {}),
+    duration: toMvDurationMs(item?.duration)
+  };
+}
+
+async function searchQqMvs(
+  keyword: string,
+  page: number,
+  limit: number
+): Promise<UnifiedMvResult> {
+  const data = await relay('/v1/search', { keyword, type: 'mv', num: limit, page });
+  const raw = findDeep(data, 'item_mv');
+  const list = Array.isArray(raw) ? raw : [];
+  saveMeta();
+  return {
+    data: list.map(mapQqMvItem).filter((item: WebMvItem) => Boolean(item.name)),
+    hasMore: list.length >= limit
+  };
+}
+
+async function searchBiliMvs(keyword: string, page: number): Promise<UnifiedMvResult> {
+  if (page <= 1) {
+    // 按 relay 设计：首屏使用 /v1/mv/search（内部按歌曲/歌手搜 B 站）；
+    // 需要翻页时再使用分页版 /v1/bili/search，并保持同样的 page_size。
+    const payload = await relay('/v1/mv/search', { mid: keyword, keyword, qn: 80 });
+    const root = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+    const search = root?.search && typeof root.search === 'object' ? root.search : {};
+    let results: any[] = Array.isArray(search.results) ? search.results : [];
+    if (!results.length) {
+      const view = root?.view?.data;
+      if (view && typeof view === 'object') results = [view];
+    }
+    const numPages = Number(search.numPages ?? root?.numPages ?? 0);
+    const data = results.map(mapBiliMvItem).filter((item: WebMvItem) => Boolean(item.name));
+    const hasMore = Number.isFinite(numPages) && numPages > 0
+      ? numPages > 1
+      : data.length >= BILI_MV_PAGE_SIZE;
+    return { data, hasMore };
+  }
+
+  const payload = await relay('/v1/bili/search', {
+    keyword,
+    page,
+    page_size: BILI_MV_PAGE_SIZE
+  });
+  const root = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  const results = Array.isArray(root?.results) ? root.results : [];
+  const numPages = Number(root?.numPages ?? 0);
+  const data = results.map(mapBiliMvItem).filter((item: WebMvItem) => Boolean(item.name));
+  const hasMore = Number.isFinite(numPages) && numPages > 0
+    ? page < numPages
+    : data.length >= BILI_MV_PAGE_SIZE;
+  return { data, hasMore };
+}
+
+/** 单音源结果去重：同一 vid 只保留一条 */
+function dedupeMvsByVid(items: WebMvItem[]): WebMvItem[] {
+  const seen = new Set<string>();
+  const result: WebMvItem[] = [];
+  for (const item of items) {
+    const vid = String(item.vid || '').toLowerCase();
+    if (vid) {
+      if (seen.has(vid)) continue;
+      seen.add(vid);
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+/** aggregate 合并去重：优先 vid，其次歌名 + 歌手（跨源重复也去掉） */
+function dedupeMvs(items: WebMvItem[]): WebMvItem[] {
+  const seenVids = new Set<string>();
+  const seenNames = new Set<string>();
+  const result: WebMvItem[] = [];
+  for (const item of items) {
+    const vid = String(item.vid || '').toLowerCase();
+    const nameKey = `${normalizeSongText(item.name)}|${normalizeSongText(item.artist)}`;
+    const hasNameKey = nameKey !== '|';
+    if ((vid && seenVids.has(vid)) || (hasNameKey && seenNames.has(nameKey))) continue;
+    if (vid) seenVids.add(vid);
+    if (hasNameKey) seenNames.add(nameKey);
+    result.push(item);
+  }
+  return result;
+}
+
 /** 从各种 relay 建议响应形状里提取 {text,source,type} 列表 */
 function extractSuggestionItems(data: any, defaultSource: string): SearchSuggestion[] {
   const candidates: unknown[] = [];
@@ -961,6 +1137,7 @@ function setupRoutes(appInstance: express.Application) {
   appInstance.get(
     '/sponsor',
     handle(async (_req, res) => {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
       if (!current) {
         res.json({ enabled: false });
         return;
@@ -986,6 +1163,41 @@ function setupRoutes(appInstance: express.Application) {
       } catch (error) {
         console.error('[qq-relay] 获取赞助信息失败', error);
         res.json({ enabled: false });
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  // 赞助二维码图片：转发中转 /api/sponsor/qr，供 Web 端同源缓存
+  appInstance.get(
+    '/sponsor/qr',
+    handle(async (_req, res) => {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      if (!current) {
+        res.status(503).json({ code: 503, message: '中转服务未初始化' });
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30000);
+      try {
+        const response = await fetch(`${current.baseUrl}/api/sponsor/qr`, {
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          res.status(response.status).json({
+            code: response.status,
+            message: '获取赞助二维码失败'
+          });
+          return;
+        }
+        const contentType = response.headers.get('content-type') || 'image/png';
+        const buffer = Buffer.from(await response.arrayBuffer());
+        res.setHeader('Content-Type', contentType);
+        res.send(buffer);
+      } catch (error) {
+        console.error('[qq-relay] 获取赞助二维码失败', error);
+        res.status(502).json({ code: 502, message: '获取赞助二维码失败' });
       } finally {
         clearTimeout(timer);
       }
@@ -1898,6 +2110,63 @@ function setupRoutes(appInstance: express.Application) {
   );
 
   // ---------------------------------------------------------------- MV
+  // Web 端独立 MV 搜索（QQ / B 站 / aggregate），返回统一结构
+  appInstance.get(
+    '/mv/search',
+    handle(async (req, res) => {
+      const keyword = String(req.query.keyword || req.query.keywords || '').trim();
+      const source = normalizeMvSearchSource(req.query.source);
+      const page = Math.max(1, Math.floor(Number(req.query.page || 1)) || 1);
+      const rawLimit = Math.floor(Number(req.query.limit || 20));
+      const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 20, 1), 50);
+      if (!keyword) {
+        res.json({ code: 200, source, data: [], hasMore: false });
+        return;
+      }
+
+      try {
+        let data: WebMvItem[] = [];
+        let hasMore = false;
+        if (source === 'qq') {
+          const result = await searchQqMvs(keyword, page, limit);
+          data = dedupeMvsByVid(result.data);
+          hasMore = result.hasMore;
+        } else if (source === 'bilibili') {
+          const result = await searchBiliMvs(keyword, page);
+          data = dedupeMvsByVid(result.data);
+          hasMore = result.hasMore;
+        } else {
+          const settled = await Promise.allSettled([
+            searchQqMvs(keyword, page, limit),
+            searchBiliMvs(keyword, page)
+          ]);
+          const errors: string[] = [];
+          let succeeded = 0;
+          for (const item of settled) {
+            if (item.status === 'fulfilled') {
+              succeeded += 1;
+              data.push(...item.value.data);
+              hasMore = hasMore || item.value.hasMore;
+            } else {
+              errors.push(
+                item.reason instanceof Error ? item.reason.message : String(item.reason)
+              );
+            }
+          }
+          if (succeeded === 0) {
+            throw new Error(errors.filter(Boolean).join('; ') || 'MV 搜索失败');
+          }
+          data = dedupeMvs(data);
+        }
+        res.json({ code: 200, source, data, hasMore });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const code = /绑定|未登录|503|unavailable/i.test(message) ? 503 : 502;
+        res.json({ code, source, data: [], hasMore: false, message });
+      }
+    })
+  );
+
   appInstance.get(
     '/mv/detail',
     handle(async (req, res) => {

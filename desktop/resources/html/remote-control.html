@@ -5785,6 +5785,497 @@
         }
       }
 
+      /* ==================== 首次引导 / 版本对比 ==================== */
+      .onboarding-card {
+        width: min(640px, 100%);
+      }
+
+      .onboarding-intro p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 13px;
+        line-height: 1.75;
+      }
+
+      .onboarding-feature-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .onboarding-feature {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        min-width: 0;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--bg-input);
+      }
+
+      .onboarding-feature-icon {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+        color: #fff;
+        box-shadow: 0 8px 18px rgba(0, 0, 0, 0.1);
+      }
+
+      .onboarding-feature-icon .ico {
+        width: 18px;
+        height: 18px;
+      }
+
+      .onboarding-feature strong {
+        display: block;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+
+      .onboarding-feature p {
+        margin-top: 3px;
+        color: var(--text-3);
+        font-size: 11px;
+        line-height: 1.6;
+      }
+
+      .ob-green {
+        background: linear-gradient(135deg, #22c55e, #059669);
+      }
+
+      .ob-blue {
+        background: linear-gradient(135deg, #38bdf8, #4f46e5);
+      }
+
+      .ob-amber {
+        background: linear-gradient(135deg, #fbbf24, #f97316);
+      }
+
+      .ob-rose {
+        background: linear-gradient(135deg, #fb7185, #e11d48);
+      }
+
+      .ob-violet {
+        background: linear-gradient(135deg, #a78bfa, #7c3aed);
+      }
+
+      .ob-slate {
+        background: linear-gradient(135deg, #94a3b8, #475569);
+      }
+
+      .onboarding-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .onboarding-step {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 13px 14px;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--bg-card);
+      }
+
+      .onboarding-step-no {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 34px;
+        height: 34px;
+        border-radius: 12px;
+        background: var(--primary-soft);
+        color: var(--primary-color);
+        font-size: 12px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .onboarding-step strong {
+        display: block;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .onboarding-step p {
+        margin-top: 4px;
+        color: var(--text-2);
+        font-size: 12px;
+        line-height: 1.7;
+      }
+
+      .whatsnew-card {
+        width: min(560px, 100%);
+      }
+
+      .whatsnew-top-bar {
+        background: linear-gradient(90deg, #22c55e, #38bdf8, #a855f7, #f97316);
+      }
+
+      .whatsnew-icon {
+        background: linear-gradient(135deg, #38bdf8, #8b5cf6);
+      }
+
+      .whatsnew-version {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 2px;
+      }
+
+      .whatsnew-version-chip {
+        display: inline-flex;
+        align-items: center;
+        min-height: 28px;
+        padding: 4px 11px;
+        border-radius: 999px;
+        background: var(--bg-input);
+        color: var(--text-2);
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .whatsnew-version-chip.current {
+        background: var(--primary-soft);
+        color: var(--primary-color);
+      }
+
+      .whatsnew-version-arrow {
+        color: var(--text-3);
+        font-size: 14px;
+      }
+
+      .whatsnew-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .whatsnew-group {
+        position: relative;
+        padding: 16px 14px 14px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--bg-input);
+      }
+
+      .whatsnew-group::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        right: 0;
+        left: 0;
+        height: 4px;
+        background: var(--wg-grad, linear-gradient(90deg, #22c55e, #38bdf8));
+      }
+
+      .whatsnew-group.tone-green {
+        --wg-grad: linear-gradient(90deg, #22c55e, #10b981);
+      }
+
+      .whatsnew-group.tone-blue {
+        --wg-grad: linear-gradient(90deg, #38bdf8, #6366f1);
+      }
+
+      .whatsnew-group.tone-amber {
+        --wg-grad: linear-gradient(90deg, #fbbf24, #f97316);
+      }
+
+      .whatsnew-group.tone-violet {
+        --wg-grad: linear-gradient(90deg, #a78bfa, #7c3aed);
+      }
+
+      .whatsnew-group-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+
+      .whatsnew-group-icon {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border-radius: 11px;
+        background: var(--wg-grad, linear-gradient(135deg, #22c55e, #059669));
+        color: #fff;
+      }
+
+      .whatsnew-group-icon .ico {
+        width: 16px;
+        height: 16px;
+      }
+
+      .whatsnew-group-title {
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .whatsnew-group-bar {
+        flex: 1;
+        height: 4px;
+        min-width: 24px;
+        border-radius: 999px;
+        background: var(--wg-grad, linear-gradient(90deg, #22c55e, #38bdf8));
+        opacity: 0.7;
+      }
+
+      .whatsnew-items {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .whatsnew-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        color: var(--text-2);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+
+      .whatsnew-item-dot {
+        flex: none;
+        width: 6px;
+        height: 6px;
+        margin-top: 6px;
+        border-radius: 50%;
+        background: var(--primary-color);
+        opacity: 0.75;
+      }
+
+      .whatsnew-item-title {
+        display: block;
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .whatsnew-item-text {
+        display: block;
+      }
+
+      /* ==================== MV 搜索 ==================== */
+      .mv-search-panel {
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .mv-search-field {
+        flex: 1 1 260px;
+        min-width: 0;
+      }
+
+      .mv-search-hint {
+        margin: 12px 0 14px;
+        color: var(--text-3);
+        font-size: 12px;
+      }
+
+      .mv-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 14px;
+      }
+
+      .mv-card {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--bg-card);
+        box-shadow: var(--shadow);
+        transition:
+          transform 0.18s ease,
+          border-color 0.18s ease,
+          box-shadow 0.18s ease;
+      }
+
+      .mv-card:hover {
+        transform: translateY(-2px);
+        border-color: var(--border-strong);
+        box-shadow: var(--shadow-lg);
+      }
+
+      .mv-cover {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        background: var(--bg-hover);
+      }
+
+      .mv-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      .mv-cover-overlay {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(180deg, transparent 35%, rgba(0, 0, 0, 0.42));
+        color: #fff;
+        font-size: 28px;
+        opacity: 0;
+        transition: opacity 0.18s ease;
+        pointer-events: none;
+      }
+
+      .mv-card:hover .mv-cover-overlay,
+      .mv-card:focus-within .mv-cover-overlay {
+        opacity: 1;
+      }
+
+      .mv-body {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+        padding: 12px 14px 14px;
+      }
+
+      .mv-title-line {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .mv-title {
+        flex: 1;
+        min-width: 0;
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+
+      .mv-artist {
+        color: var(--text-2);
+        font-size: 12px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .mv-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 2px;
+        color: var(--text-3);
+        font-size: 11px;
+      }
+
+      .mv-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 4px;
+      }
+
+      .mv-actions .btn-mini {
+        flex: 1;
+      }
+
+      .mv-empty {
+        grid-column: 1 / -1;
+        padding: 26px 16px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 18px;
+        color: var(--text-3);
+        font-size: 13px;
+        text-align: center;
+      }
+
+      /* ==================== 赞助二维码缓存 ==================== */
+      .sponsor-qr-loading {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 190px;
+        color: var(--text-3);
+        font-size: 12px;
+      }
+
+      .sponsor-spinner {
+        width: 26px;
+        height: 26px;
+        border: 3px solid var(--border);
+        border-top-color: var(--primary-color);
+        border-radius: 50%;
+        animation: sponsorSpin 0.8s linear infinite;
+      }
+
+      @keyframes sponsorSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (max-width: 600px) {
+        .onboarding-feature-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .onboarding-feature {
+          padding: 10px;
+        }
+
+        .onboarding-step {
+          padding: 12px;
+        }
+
+        .whatsnew-group {
+          padding: 14px 12px 12px;
+        }
+
+        .mv-grid {
+          grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+          gap: 10px;
+        }
+
+        .mv-title {
+          font-size: 12px;
+        }
+
+        .mv-artist,
+        .mv-meta {
+          font-size: 11px;
+        }
+
+        .mv-cover-overlay {
+          display: none;
+        }
+      }
+
     </style>
   </head>
   <body>
@@ -5808,6 +6299,11 @@
       <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 10h18c0-2-3-3-3-10Z"/><path d="M10 21h4"/></symbol>
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.5L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v5M12 17.5v.2"/></symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15.5 1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5Z"/></symbol>
+      <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3V9Z"/></symbol>
+      <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
     </svg>
 
     <div class="app-shell" id="appShell">
@@ -5824,6 +6320,9 @@
           </button>
           <button class="nav-item" type="button" data-view="search">
             <svg class="ico" aria-hidden="true"><use href="#i-search"></use></svg><span>搜索</span>
+          </button>
+          <button class="nav-item" type="button" data-view="mv">
+            <svg class="ico" aria-hidden="true"><use href="#i-video"></use></svg><span>MV 搜索</span>
           </button>
           <button class="nav-item" type="button" data-view="playlists">
             <svg class="ico" aria-hidden="true"><use href="#i-disc"></use></svg><span>推荐歌单</span>
@@ -5947,6 +6446,7 @@
                     <button class="chip-btn" type="button" data-view="playlists">推荐歌单</button>
                     <button class="chip-btn" type="button" data-view="queue">播放队列</button>
                     <button class="chip-btn" type="button" data-view="chat">聊天室</button>
+                    <button class="chip-btn" type="button" data-view="mv">MV 搜索</button>
                   </div>
                 </section>
                 <section class="card">
@@ -6024,6 +6524,31 @@
                 <button id="searchPrevBtn" class="btn-mini ghost" type="button">‹ 上一页</button>
                 <button id="searchNextBtn" class="btn-mini ghost" type="button">下一页 ›</button>
               </div>
+            </section>
+          </section>
+
+          <!-- MV 搜索 -->
+          <section class="view" data-view="mv">
+            <div class="view-head">
+              <div>
+                <h2>MV 搜索</h2>
+                <p>搜索 MV 并发送到桌面端。投送后桌面端会打开该 MV，等待或开始播放；本页面不会在本地播放视频。</p>
+              </div>
+            </div>
+            <section class="card">
+              <form id="mvSearchForm" class="search-panel mv-search-panel" role="search">
+                <div class="search-field mv-search-field">
+                  <input id="mvSearchInput" class="input" type="search" placeholder="搜索 MV、歌手或歌曲名" enterkeyhint="search" autocomplete="off" aria-label="搜索 MV" />
+                </div>
+                <select id="mvSource" class="select source-select" title="MV 接口源" aria-label="MV 接口源">
+                  <option value="aggregate" selected>聚合智能</option>
+                  <option value="qq">QQ音乐</option>
+                  <option value="bilibili">B站</option>
+                </select>
+                <button id="mvSearchBtn" class="btn-accent" type="submit">搜索 MV</button>
+              </form>
+              <div id="mvSearchHint" class="mv-search-hint">输入关键词，搜索 MV 后可直接投送到桌面端。</div>
+              <div id="mvResults" class="mv-grid"><div class="empty">还没有搜索 MV</div></div>
             </section>
           </section>
 
@@ -6423,7 +6948,11 @@
           <p id="sponsorDesc" class="sponsor-desc"></p>
           <div class="sponsor-qr-wrap">
             <img id="sponsorQr" alt="赞助二维码" hidden />
-            <div id="sponsorQrEmpty" class="empty">二维码暂不可用</div>
+            <div id="sponsorQrLoading" class="sponsor-qr-loading" hidden>
+              <span class="sponsor-spinner" aria-hidden="true"></span>
+              <span>二维码加载中…</span>
+            </div>
+            <div id="sponsorQrEmpty" class="empty" hidden>二维码暂不可用</div>
           </div>
           <p class="sponsor-tip">扫码支持本项目，感谢你的支持</p>
         </div>
@@ -6521,6 +7050,99 @@
         <div class="ds-foot">
           <button id="annOk" class="ds-primary" type="button">知道了</button>
           <button id="annDismiss" class="ds-secondary" type="button">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 首次引导 -->
+    <div id="onboardingGuideModal" class="modal-mask ds-mask" hidden>
+      <div class="ds-modal onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboardingGuideTitle">
+        <div class="ds-top-bar ds-top-green"></div>
+        <button id="onboardingGuideClose" class="ds-close" type="button" aria-label="关闭引导">✕</button>
+        <div class="ds-head">
+          <div class="ds-icon ds-icon-green" aria-hidden="true">
+            <svg class="ico"><use href="#i-sparkles"></use></svg>
+          </div>
+          <h2 id="onboardingGuideTitle" class="ds-title">欢迎使用沄音点歌台</h2>
+          <p class="ds-subtitle">在手机、平板或另一台电脑上，把想听的歌点给正在播放的桌面端。</p>
+        </div>
+        <div class="ds-body">
+          <div class="ds-prose-card onboarding-intro">
+            <p>无需安装 App，打开本页面就能使用。所有点歌都会实时同步到桌面端播放队列，不会在网页里播放音乐。</p>
+          </div>
+          <div class="onboarding-feature-grid">
+            <div class="onboarding-feature">
+              <span class="onboarding-feature-icon ob-green"><svg class="ico"><use href="#i-music"></use></svg></span>
+              <div><strong>手机点歌</strong><p>搜索歌曲，一键加入桌面队列，也可以直接发送到下一首。</p></div>
+            </div>
+            <div class="onboarding-feature">
+              <span class="onboarding-feature-icon ob-blue"><svg class="ico"><use href="#i-search"></use></svg></span>
+              <div><strong>独立搜索</strong><p>支持聚合智能、QQ 音乐、网易云、酷狗和 B 站来源。</p></div>
+            </div>
+            <div class="onboarding-feature">
+              <span class="onboarding-feature-icon ob-amber"><svg class="ico"><use href="#i-disc"></use></svg></span>
+              <div><strong>推荐歌单</strong><p>浏览推荐歌单，整单或单曲点歌；登录后还能查看我的歌单。</p></div>
+            </div>
+            <div class="onboarding-feature">
+              <span class="onboarding-feature-icon ob-rose"><svg class="ico"><use href="#i-video"></use></svg></span>
+              <div><strong>MV 投送</strong><p>搜索 MV 并投送到桌面端打开，等待桌面播放。</p></div>
+            </div>
+            <div class="onboarding-feature">
+              <span class="onboarding-feature-icon ob-violet"><svg class="ico"><use href="#i-chat"></use></svg></span>
+              <div><strong>聊天室</strong><p>和局域网内的朋友实时聊天，登录后会显示昵称与头像。</p></div>
+            </div>
+            <div class="onboarding-feature">
+              <span class="onboarding-feature-icon ob-slate"><svg class="ico"><use href="#i-feedback"></use></svg></span>
+              <div><strong>意见反馈</strong><p>遇到问题或有新想法，直接在页面里告诉我们。</p></div>
+            </div>
+          </div>
+          <div class="onboarding-steps">
+            <div class="onboarding-step">
+              <span class="onboarding-step-no">01</span>
+              <div>
+                <strong>如何扫码打开</strong>
+                <p>手机和电脑连接到同一个局域网，用手机相机或浏览器扫描桌面端首页「分享扫码」中的二维码。登录账号时，也可以使用登录弹窗里的「扫码登录」。</p>
+              </div>
+            </div>
+            <div class="onboarding-step">
+              <span class="onboarding-step-no">02</span>
+              <div>
+                <strong>如何唤醒电脑</strong>
+                <p>如果电脑处于休眠，需要先在电脑和路由器上开启网络唤醒（Wake on LAN），再用同一局域网内的唤醒工具唤醒；电脑启动并运行桌面端后，刷新本页即可继续点歌。</p>
+              </div>
+            </div>
+          </div>
+          <div class="ds-tip ds-tip-green">
+            <svg class="ico" aria-hidden="true"><use href="#i-info"></use></svg>
+            <p>本页面只负责点歌和控制播放，音乐与 MV 始终在桌面端播放。首次使用提示只需确认一次。</p>
+          </div>
+        </div>
+        <div class="ds-foot">
+          <button id="onboardingGuideStart" class="ds-primary" type="button">开始使用</button>
+          <button id="onboardingGuideDismiss" class="ds-secondary" type="button">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 版本对比 -->
+    <div id="whatsNewModal" class="modal-mask ds-mask" hidden>
+      <div class="ds-modal whatsnew-card" role="dialog" aria-modal="true" aria-labelledby="whatsNewTitle">
+        <div class="ds-top-bar whatsnew-top-bar"></div>
+        <button id="whatsNewClose" class="ds-close" type="button" aria-label="关闭版本对比">✕</button>
+        <div class="ds-head">
+          <div class="ds-icon whatsnew-icon" aria-hidden="true">
+            <svg class="ico"><use href="#i-sparkles"></use></svg>
+          </div>
+          <h2 id="whatsNewTitle" class="ds-title">版本对比</h2>
+          <p id="whatsNewSubtitle" class="ds-subtitle">看看这次更新带来了什么。</p>
+          <div id="whatsNewVersion" class="whatsnew-version" aria-label="版本变化"></div>
+        </div>
+        <div class="ds-body">
+          <div id="whatsNewList" class="whatsnew-list"></div>
+        </div>
+        <div class="ds-foot">
+          <button id="whatsNewOk" class="ds-primary" type="button">知道了</button>
+          <button id="whatsNewDismiss" class="ds-secondary" type="button">关闭</button>
         </div>
       </div>
     </div>
@@ -6854,6 +7476,7 @@
           sponsorTitle: $('sponsorTitle'),
           sponsorDesc: $('sponsorDesc'),
           sponsorQr: $('sponsorQr'),
+          sponsorQrLoading: $('sponsorQrLoading'),
           sponsorQrEmpty: $('sponsorQrEmpty'),
           feedbackModal: $('feedbackModal'),
           feedbackClose: $('feedbackClose'),
@@ -6865,6 +7488,23 @@
           feedbackCancel: $('feedbackCancel'),
           feedbackStatus: $('feedbackStatus'),
           feedbackCount: $('feedbackCount'),
+          onboardingGuideModal: $('onboardingGuideModal'),
+          onboardingGuideClose: $('onboardingGuideClose'),
+          onboardingGuideStart: $('onboardingGuideStart'),
+          onboardingGuideDismiss: $('onboardingGuideDismiss'),
+          whatsNewModal: $('whatsNewModal'),
+          whatsNewClose: $('whatsNewClose'),
+          whatsNewOk: $('whatsNewOk'),
+          whatsNewDismiss: $('whatsNewDismiss'),
+          whatsNewList: $('whatsNewList'),
+          whatsNewVersion: $('whatsNewVersion'),
+          whatsNewSubtitle: $('whatsNewSubtitle'),
+          mvSearchForm: $('mvSearchForm'),
+          mvSearchInput: $('mvSearchInput'),
+          mvSource: $('mvSource'),
+          mvResults: $('mvResults'),
+          mvSearchBtn: $('mvSearchBtn'),
+          mvSearchHint: $('mvSearchHint'),
           announcementModal: $('announcementModal'),
           annTitle: $('annTitle'),
           annContent: $('annContent'),
@@ -7008,7 +7648,23 @@
             enabled: false,
             title: '赞助支持',
             description: '',
-            qrUrl: ''
+            qrUrl: '',
+            qrDataUrl: '',
+            qrSrc: '',
+            qrLoading: false,
+            qrError: '',
+            snapshotReady: false
+          },
+          onboarding: {
+            queue: [],
+            announcementDeferred: false
+          },
+          mv: {
+            keyword: '',
+            source: 'aggregate',
+            results: [],
+            loading: false,
+            requestId: 0
           },
           appearance: loadAppearance(),
           view: 'home',
@@ -7954,33 +8610,33 @@
 
           var truncated = validSongs.length > list.length;
           var requester = getRequester();
-          var priority = options.playNow ? 'next' : el.priority.value || 'next';
+          var priority = options.priority || (options.playNow ? 'next' : el.priority.value || 'next');
           var button = options.button || null;
           var originalText = button ? button.textContent : '';
           if (button) {
             button.disabled = true;
             button.textContent = '…';
           }
+          var requestPayload = { songs: list, priority: priority, requester: requester };
+          if (options.extra && typeof options.extra === 'object') {
+            Object.assign(requestPayload, options.extra);
+          }
 
           try {
             await runWithFallback(
               'request',
-              { songs: list, priority: priority, requester: requester },
+              requestPayload,
               function () {
                 return api('/api/request', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    songs: list,
-                    priority: priority,
-                    requester: requester
-                  })
+                  body: JSON.stringify(requestPayload)
                 });
               }
             );
 
             toast(
-              (options.playNow ? '已发送到本机播放：' : '点歌成功：') +
+              (options.successPrefix || (options.playNow ? '已发送到本机播放：' : '点歌成功：')) +
                 list.length +
                 ' 首 · ' +
                 requester +
@@ -8509,6 +9165,280 @@
             onEnter: function (word) {
               if (word) doSearch(true);
               else el.searchInput.focus();
+            }
+          });
+        }
+
+        // ==================== MV 搜索 ====================
+        function findMvList(value, depth) {
+          if (Array.isArray(value)) return value;
+          if (!value || typeof value !== 'object' || depth > 5) return null;
+          var listKeys = ['mvs', 'mvList', 'mv_list', 'list', 'items', 'songs', 'results'];
+          for (var i = 0; i < listKeys.length; i += 1) {
+            if (Array.isArray(value[listKeys[i]])) return value[listKeys[i]];
+          }
+          var nestedKeys = ['data', 'result', 'response', 'payload'];
+          for (var j = 0; j < nestedKeys.length; j += 1) {
+            var nested = value[nestedKeys[j]];
+            if (nested && typeof nested === 'object') {
+              var found = findMvList(nested, depth + 1);
+              if (found) return found;
+            }
+          }
+          return null;
+        }
+
+        function firstMvArtist(raw) {
+          if (!raw || typeof raw !== 'object') return '';
+          if (typeof raw.artistName === 'string' && raw.artistName.trim()) return raw.artistName.trim();
+          if (typeof raw.artist === 'string' && raw.artist.trim()) return raw.artist.trim();
+          var list = raw.artists || raw.singers || raw.ar || raw.creator;
+          if (Array.isArray(list)) {
+            return list
+              .map(function (item) {
+                return typeof item === 'string' ? item : (item && (item.name || item.nickname || item.title)) || '';
+              })
+              .filter(Boolean)
+              .join(' / ');
+          }
+          if (typeof raw.singer === 'string') return raw.singer;
+          return '';
+        }
+
+        function normalizeMvEntry(raw, fallbackSource) {
+          if (!raw || typeof raw !== 'object') return null;
+          var id =
+            raw.id !== undefined && raw.id !== null
+              ? raw.id
+              : raw.mvid !== undefined && raw.mvid !== null
+                ? raw.mvid
+                : raw.vid;
+          if (id === undefined || id === null || id === '') return null;
+          var name = String(raw.name || raw.title || raw.mvname || raw.songname || raw.mvName || '').trim();
+          if (!name) return null;
+          var artist = firstMvArtist(raw);
+          var cover =
+            raw.cover ||
+            raw.picUrl ||
+            raw.coverImgUrl ||
+            raw.cover_url ||
+            raw.picurl ||
+            raw.image ||
+            '';
+          var rawDuration = Number(raw.duration || raw.dt || raw.timeLength || 0) || 0;
+          var duration = rawDuration > 0 && rawDuration < 10000 ? rawDuration * 1000 : rawDuration;
+          var source = normalizeSource(raw.source || fallbackSource) || normalizeSource(fallbackSource) || 'qq';
+          return {
+            id: id,
+            mvid: raw.mvid !== undefined && raw.mvid !== null ? raw.mvid : id,
+            vid: raw.vid !== undefined && raw.vid !== null ? String(raw.vid) : raw.bvid ? String(raw.bvid) : '',
+            name: name,
+            artist: artist || '未知歌手',
+            cover: String(cover || ''),
+            duration: duration,
+            source: source,
+            playCount: Number(raw.playCount || raw.play_number || raw.listenCount || 0) || 0
+          };
+        }
+
+        function mvToRequestSong(item) {
+          return {
+            id: item.id,
+            name: item.name,
+            artist: item.artist,
+            album: '',
+            picUrl: item.cover,
+            duration: item.duration,
+            source: item.source,
+            type: 'mv',
+            mv: true,
+            mvid: item.mvid,
+            isMv: true,
+            vid: item.vid || undefined,
+            artistName: item.artist,
+            cover: item.cover
+          };
+        }
+
+        function sendMvToDesktop(item, button) {
+          requestSongs([mvToRequestSong(item)], {
+            button: button || null,
+            priority: 'next',
+            extra: { type: 'mv', mv: true },
+            successPrefix: '已投送 MV：'
+          });
+        }
+
+        function renderMvResults(items, source) {
+          el.mvResults.innerHTML = '';
+          if (!items.length) {
+            var empty = document.createElement('div');
+            empty.className = 'mv-empty';
+            empty.textContent = '没有找到相关 MV';
+            el.mvResults.appendChild(empty);
+            return;
+          }
+          items.forEach(function (item) {
+            var card = document.createElement('article');
+            card.className = 'mv-card';
+            card.tabIndex = 0;
+            card.setAttribute('role', 'button');
+            card.title = '点击投送到桌面：' + item.name;
+
+            var coverWrap = document.createElement('div');
+            coverWrap.className = 'mv-cover';
+            var img = document.createElement('img');
+            img.loading = 'lazy';
+            img.alt = item.name;
+            setImage(img, item.cover);
+            var overlay = document.createElement('span');
+            overlay.className = 'mv-cover-overlay';
+            overlay.setAttribute('aria-hidden', 'true');
+            overlay.textContent = '▶';
+            coverWrap.appendChild(img);
+            coverWrap.appendChild(overlay);
+
+            var body = document.createElement('div');
+            body.className = 'mv-body';
+            var titleLine = document.createElement('div');
+            titleLine.className = 'mv-title-line';
+            var title = document.createElement('div');
+            title.className = 'mv-title';
+            title.textContent = item.name;
+            titleLine.appendChild(title);
+            var tag = createSourceTag(item.source);
+            if (tag) titleLine.appendChild(tag);
+
+            var artist = document.createElement('div');
+            artist.className = 'mv-artist';
+            artist.textContent = item.artist || '未知歌手';
+
+            var meta = document.createElement('div');
+            meta.className = 'mv-meta';
+            var duration = document.createElement('span');
+            duration.textContent = item.duration > 0 ? formatTime(item.duration / 1000) : 'MV';
+            var sourceLabel = document.createElement('span');
+            sourceLabel.textContent = SOURCE_FULL_LABELS[item.source] || 'MV';
+            meta.appendChild(duration);
+            meta.appendChild(sourceLabel);
+
+            var actions = document.createElement('div');
+            actions.className = 'mv-actions';
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn-mini primary';
+            button.textContent = '投到桌面';
+            button.title = '发送到桌面端打开并等待播放';
+            button.addEventListener('click', function (event) {
+              event.stopPropagation();
+              sendMvToDesktop(item, button);
+            });
+            actions.appendChild(button);
+
+            body.appendChild(titleLine);
+            body.appendChild(artist);
+            body.appendChild(meta);
+            body.appendChild(actions);
+            card.appendChild(coverWrap);
+            card.appendChild(body);
+
+            card.addEventListener('click', function () {
+              sendMvToDesktop(item, button);
+            });
+            card.addEventListener('keydown', function (event) {
+              if (event.target !== card) return;
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                sendMvToDesktop(item, button);
+              }
+            });
+
+            el.mvResults.appendChild(card);
+          });
+        }
+
+        async function doMvSearch() {
+          var keyword = String(el.mvSearchInput && el.mvSearchInput.value ? el.mvSearchInput.value : '').trim();
+          var source = normalizeSource(el.mvSource && el.mvSource.value ? el.mvSource.value : 'aggregate') || 'aggregate';
+          if (!keyword) {
+            state.mv.keyword = '';
+            state.mv.results = [];
+            el.mvSearchHint.textContent = '请输入 MV、歌手或歌曲名。';
+            renderMvResults([], source);
+            try {
+              el.mvSearchInput.focus();
+            } catch (error) {
+              /* ignore */
+            }
+            return;
+          }
+          var requestId = (state.mv.requestId || 0) + 1;
+          state.mv.requestId = requestId;
+          state.mv.keyword = keyword;
+          state.mv.source = source;
+          state.mv.loading = true;
+          state.mv.results = [];
+          el.mvSearchHint.textContent = '正在搜索 MV…';
+          el.mvResults.innerHTML = '<div class="mv-empty">正在搜索 MV…</div>';
+          if (el.mvSearchBtn) el.mvSearchBtn.disabled = true;
+
+          try {
+            var data = await api(
+              '/api/mv/search?keyword=' +
+                encodeURIComponent(keyword) +
+                '&source=' +
+                encodeURIComponent(source)
+            );
+            if (requestId !== state.mv.requestId) return;
+            if (hasErrorCode(data)) {
+              throw new Error(readResponseMessage(data, 'MV 搜索失败'));
+            }
+            var sourceItems = findMvList(data, 0) || [];
+            var items = [];
+            sourceItems.forEach(function (raw) {
+              var item = normalizeMvEntry(raw, source);
+              if (item) items.push(item);
+            });
+            state.mv.results = items;
+            state.mv.loading = false;
+            renderMvResults(items, source);
+            el.mvSearchHint.textContent =
+              '共 ' +
+              items.length +
+              ' 个 MV · 来源：' +
+              (SOURCE_FULL_LABELS[source] || source) +
+              ' · 点击结果或「投到桌面」发送到桌面端';
+          } catch (error) {
+            if (requestId !== state.mv.requestId) return;
+            state.mv.loading = false;
+            state.mv.results = [];
+            var message = error && error.message ? error.message : 'MV 搜索失败';
+            if (error && error.status === 404) {
+              message = 'MV 搜索暂不可用（桌面端接口未就绪）';
+            }
+            el.mvSearchHint.textContent = message;
+            el.mvResults.innerHTML = '';
+            var empty = document.createElement('div');
+            empty.className = 'mv-empty';
+            empty.textContent = message;
+            el.mvResults.appendChild(empty);
+          } finally {
+            if (requestId === state.mv.requestId && el.mvSearchBtn) {
+              el.mvSearchBtn.disabled = false;
+            }
+          }
+        }
+
+        function initMvControls() {
+          if (!el.mvSearchForm) return;
+          el.mvSearchForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            void doMvSearch();
+          });
+          el.mvSource.addEventListener('change', function () {
+            state.mv.source = normalizeSource(this.value) || 'aggregate';
+            if (el.mvSearchInput.value.trim()) {
+              void doMvSearch();
             }
           });
         }
@@ -9639,12 +10569,12 @@
         function openAppearance() {
           updateAppearanceControls();
           el.appearanceModal.hidden = false;
-          document.body.classList.add('modal-open');
+          syncBodyModalOpen();
         }
 
         function closeAppearance() {
           el.appearanceModal.hidden = true;
-          if (el.sponsorModal.hidden) document.body.classList.remove('modal-open');
+          syncBodyModalOpen();
         }
 
         function resetAppearance() {
@@ -9863,25 +10793,345 @@
         }
 
         // ==================== 赞助 ====================
+        var SPONSOR_SNAPSHOT_KEY = 'yunyin.remote.sponsor.snapshot.v1';
+        var SPONSOR_QR_PREFIX = 'yunyin.remote.sponsor.qr.v1:';
+        var SPONSOR_DB_NAME = 'yunyin-remote-cache';
+        var SPONSOR_QR_STORE = 'sponsorQr';
+        var sponsorDbPromise = null;
+
+        function sponsorQrCacheKey(qrUrl) {
+          return SPONSOR_QR_PREFIX + String(qrUrl || '');
+        }
+
+        function readSponsorQrLocal(qrUrl) {
+          if (!qrUrl) return '';
+          try {
+            return localStorage.getItem(sponsorQrCacheKey(qrUrl)) || '';
+          } catch (error) {
+            return '';
+          }
+        }
+
+        function openSponsorDb() {
+          if (!window.indexedDB) return Promise.reject(new Error('IndexedDB unavailable'));
+          if (!sponsorDbPromise) {
+            sponsorDbPromise = new Promise(function (resolve, reject) {
+              var request;
+              try {
+                request = window.indexedDB.open(SPONSOR_DB_NAME, 1);
+              } catch (error) {
+                reject(error);
+                return;
+              }
+              request.onupgradeneeded = function () {
+                var db = request.result;
+                if (!db.objectStoreNames.contains(SPONSOR_QR_STORE)) {
+                  db.createObjectStore(SPONSOR_QR_STORE);
+                }
+              };
+              request.onsuccess = function () {
+                resolve(request.result);
+              };
+              request.onerror = function () {
+                reject(request.error || new Error('IndexedDB open failed'));
+              };
+            });
+          }
+          return sponsorDbPromise;
+        }
+
+        function readSponsorQrFromDb(qrUrl) {
+          return openSponsorDb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              try {
+                var tx = db.transaction(SPONSOR_QR_STORE, 'readonly');
+                var request = tx.objectStore(SPONSOR_QR_STORE).get(qrUrl);
+                request.onsuccess = function () {
+                  resolve(typeof request.result === 'string' ? request.result : '');
+                };
+                request.onerror = function () {
+                  reject(request.error || new Error('IndexedDB read failed'));
+                };
+              } catch (error) {
+                reject(error);
+              }
+            });
+          });
+        }
+
+        function writeSponsorQrToDb(qrUrl, dataUrl) {
+          return openSponsorDb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              try {
+                var tx = db.transaction(SPONSOR_QR_STORE, 'readwrite');
+                tx.objectStore(SPONSOR_QR_STORE).put(dataUrl, qrUrl);
+                tx.oncomplete = function () {
+                  resolve();
+                };
+                tx.onerror = function () {
+                  reject(tx.error || new Error('IndexedDB write failed'));
+                };
+                tx.onabort = function () {
+                  reject(tx.error || new Error('IndexedDB write aborted'));
+                };
+              } catch (error) {
+                reject(error);
+              }
+            });
+          });
+        }
+
+        function readSponsorQrCached(qrUrl) {
+          var local = readSponsorQrLocal(qrUrl);
+          if (local) return Promise.resolve(local);
+          return readSponsorQrFromDb(qrUrl).catch(function () {
+            return '';
+          });
+        }
+
+        function saveSponsorQrCache(qrUrl, dataUrl) {
+          state.sponsor.qrDataUrl = dataUrl;
+          state.sponsor.qrSrc = dataUrl;
+          if (dataUrl.length <= 2 * 1024 * 1024) {
+            try {
+              localStorage.setItem(sponsorQrCacheKey(qrUrl), dataUrl);
+            } catch (error) {
+              /* localStorage 满时仍有 IndexedDB */
+            }
+          }
+          writeSponsorQrToDb(qrUrl, dataUrl).catch(function (error) {
+            diag('sponsor qr cache failed: ' + (error && error.message ? error.message : 'unknown'));
+          });
+        }
+
+        function saveSponsorSnapshot() {
+          if (!state.sponsor.enabled || !state.sponsor.qrUrl) return;
+          try {
+            localStorage.setItem(
+              SPONSOR_SNAPSHOT_KEY,
+              JSON.stringify({
+                title: state.sponsor.title || '赞助支持',
+                description: state.sponsor.description || '',
+                qrUrl: state.sponsor.qrUrl
+              })
+            );
+          } catch (error) {
+            /* 忽略隐私模式或配额异常 */
+          }
+        }
+
+        function clearSponsorSnapshot() {
+          try {
+            localStorage.removeItem(SPONSOR_SNAPSHOT_KEY);
+          } catch (error) {
+            /* ignore */
+          }
+        }
+
+        function sponsorHasImage() {
+          return !!(state.sponsor.qrDataUrl || state.sponsor.qrSrc);
+        }
+
+        function renderSponsorCard() {
+          if (!el.sponsorCard) return;
+          el.sponsorCard.hidden = !state.sponsor.enabled;
+          if (el.sponsorEntryTitle) {
+            el.sponsorEntryTitle.textContent = state.sponsor.title || '赞助支持';
+          }
+        }
+
+        function renderSponsorQr() {
+          if (!el.sponsorQr) return;
+          var image = state.sponsor.qrDataUrl || state.sponsor.qrSrc;
+          if (image) {
+            el.sponsorQr.onerror = function () {
+              state.sponsor.qrDataUrl = '';
+              state.sponsor.qrSrc = '';
+              el.sponsorQr.onerror = null;
+              el.sponsorQr.removeAttribute('src');
+              renderSponsorQr();
+            };
+            if (el.sponsorQr.getAttribute('src') !== image) {
+              el.sponsorQr.src = image;
+            }
+            el.sponsorQr.hidden = false;
+            if (el.sponsorQrLoading) el.sponsorQrLoading.hidden = true;
+            if (el.sponsorQrEmpty) el.sponsorQrEmpty.hidden = true;
+            return;
+          }
+          el.sponsorQr.hidden = true;
+          el.sponsorQr.removeAttribute('src');
+          if (state.sponsor.qrLoading) {
+            if (el.sponsorQrLoading) el.sponsorQrLoading.hidden = false;
+            if (el.sponsorQrEmpty) el.sponsorQrEmpty.hidden = true;
+          } else {
+            if (el.sponsorQrLoading) el.sponsorQrLoading.hidden = true;
+            if (el.sponsorQrEmpty) el.sponsorQrEmpty.hidden = false;
+          }
+        }
+
+        function sponsorBlobToDataUrl(blob) {
+          return new Promise(function (resolve, reject) {
+            var reader = new FileReader();
+            reader.onload = function () {
+              resolve(String(reader.result || ''));
+            };
+            reader.onerror = function () {
+              reject(reader.error || new Error('读取二维码图片失败'));
+            };
+            reader.readAsDataURL(blob);
+          });
+        }
+
+        async function fetchSponsorQrDataUrl(qrUrl) {
+          var response = await fetch(qrUrl, { credentials: 'same-origin', cache: 'no-store' });
+          if (!response.ok) throw new Error('二维码请求失败（HTTP ' + response.status + '）');
+          var blob = await response.blob();
+          if (!blob || !blob.size) throw new Error('二维码内容为空');
+          if (blob.type && !/^image\//i.test(blob.type)) {
+            throw new Error('二维码返回的不是图片');
+          }
+          return sponsorBlobToDataUrl(blob);
+        }
+
+        async function refreshSponsorQr(qrUrl) {
+          var url = String(qrUrl || '');
+          if (!url || state.sponsor.qrUrl !== url) return;
+          if (state.sponsor.qrLoading) return;
+
+          // 打开前/刷新前优先把本地缓存摆出来，再在后台拉新图。
+          var local = state.sponsor.qrDataUrl || readSponsorQrLocal(url);
+          if (local) {
+            state.sponsor.qrDataUrl = local;
+            state.sponsor.qrSrc = local;
+          }
+          state.sponsor.qrLoading = true;
+          state.sponsor.qrError = '';
+          renderSponsorQr();
+
+          try {
+            if (!sponsorHasImage()) {
+              var cached = await readSponsorQrFromDb(url).catch(function () {
+                return '';
+              });
+              if (state.sponsor.qrUrl !== url) return;
+              if (cached) {
+                state.sponsor.qrDataUrl = cached;
+                state.sponsor.qrSrc = cached;
+                renderSponsorQr();
+              }
+            }
+            var dataUrl;
+            try {
+              dataUrl = await fetchSponsorQrDataUrl(url);
+            } catch (primaryError) {
+              // 外部 qr_url 被 CORS 拦截时，尝试同源 /api/sponsor/qr 代理图
+              if (url === '/api/sponsor/qr') throw primaryError;
+              dataUrl = await fetchSponsorQrDataUrl('/api/sponsor/qr');
+            }
+            if (state.sponsor.qrUrl !== url) return;
+            state.sponsor.qrError = '';
+            saveSponsorQrCache(url, dataUrl);
+          } catch (error) {
+            if (state.sponsor.qrUrl === url) {
+              state.sponsor.qrError =
+                error && error.message ? error.message : '二维码加载失败';
+              // fetch 被 CORS 拦住时，退回 img 直连，至少先让用户看到二维码。
+              if (!sponsorHasImage()) state.sponsor.qrSrc = url;
+            }
+          } finally {
+            if (state.sponsor.qrUrl === url) {
+              state.sponsor.qrLoading = false;
+              renderSponsorQr();
+            }
+          }
+        }
+
+        function restoreSponsorSnapshot() {
+          if (state.sponsor.snapshotReady) return;
+          state.sponsor.snapshotReady = true;
+          var raw = '';
+          try {
+            raw = localStorage.getItem(SPONSOR_SNAPSHOT_KEY) || '';
+          } catch (error) {
+            raw = '';
+          }
+          if (!raw) return;
+          var snapshot = null;
+          try {
+            snapshot = JSON.parse(raw);
+          } catch (error) {
+            snapshot = null;
+          }
+          if (!snapshot || !snapshot.qrUrl) return;
+
+          state.sponsor.enabled = true;
+          state.sponsor.title = snapshot.title || '赞助支持';
+          state.sponsor.description = snapshot.description || '';
+          state.sponsor.qrUrl = snapshot.qrUrl;
+
+          var local = readSponsorQrLocal(snapshot.qrUrl);
+          if (local) {
+            state.sponsor.qrDataUrl = local;
+            state.sponsor.qrSrc = local;
+          } else {
+            readSponsorQrCached(snapshot.qrUrl).then(function (cached) {
+              if (cached && state.sponsor.qrUrl === snapshot.qrUrl && !state.sponsor.qrDataUrl) {
+                state.sponsor.qrDataUrl = cached;
+                state.sponsor.qrSrc = cached;
+                renderSponsorQr();
+              }
+            });
+          }
+          renderSponsorCard();
+          renderSponsorQr();
+        }
+
         async function loadSponsor() {
+          restoreSponsorSnapshot();
           try {
             var data = await api('/api/sponsor');
-            if (!data || data.enabled !== true || !data.qr_url) {
-              state.sponsor.enabled = false;
-              el.sponsorCard.hidden = true;
-              return;
+            var nextUrl = data && (data.qr_url || data.qrUrl || data.qr);
+            if (!data || data.enabled !== true || !nextUrl) {
+              if (data && data.enabled === true) {
+                nextUrl = '/api/sponsor/qr';
+              } else {
+                state.sponsor.enabled = false;
+                state.sponsor.qrLoading = false;
+                state.sponsor.qrError = '';
+                clearSponsorSnapshot();
+                renderSponsorCard();
+                return;
+              }
             }
-            state.sponsor = {
-              enabled: true,
-              title: data.title || '赞助支持',
-              description: data.description || '',
-              qrUrl: data.qr_url
-            };
-            el.sponsorEntryTitle.textContent = state.sponsor.title;
-            el.sponsorCard.hidden = false;
+            nextUrl = String(nextUrl);
+            var changed = state.sponsor.qrUrl !== nextUrl;
+            state.sponsor.enabled = true;
+            state.sponsor.title = data.title || '赞助支持';
+            state.sponsor.description = data.description || '';
+            state.sponsor.qrUrl = nextUrl;
+            if (changed) {
+              state.sponsor.qrDataUrl = '';
+              state.sponsor.qrSrc = '';
+              state.sponsor.qrLoading = false;
+              state.sponsor.qrError = '';
+              var cached = readSponsorQrLocal(nextUrl);
+              if (cached) {
+                state.sponsor.qrDataUrl = cached;
+                state.sponsor.qrSrc = cached;
+              }
+            }
+            renderSponsorCard();
+            renderSponsorQr();
+            saveSponsorSnapshot();
+            void refreshSponsorQr(nextUrl);
           } catch (error) {
-            state.sponsor.enabled = false;
-            el.sponsorCard.hidden = true;
+            // 刷新失败时保留本地快照；没有快照才隐藏入口。
+            if (!state.sponsor.enabled) {
+              renderSponsorCard();
+            } else if (state.sponsor.qrUrl) {
+              void refreshSponsorQr(state.sponsor.qrUrl);
+            }
           }
         }
 
@@ -9890,20 +11140,15 @@
           el.sponsorTitle.textContent = state.sponsor.title || '赞助支持';
           el.sponsorDesc.textContent = state.sponsor.description || '';
           el.sponsorDesc.hidden = !state.sponsor.description;
-          el.sponsorQr.hidden = false;
-          el.sponsorQrEmpty.hidden = true;
-          el.sponsorQr.onerror = function () {
-            el.sponsorQr.hidden = true;
-            el.sponsorQrEmpty.hidden = false;
-          };
-          el.sponsorQr.src = state.sponsor.qrUrl;
+          if (state.sponsor.qrUrl) void refreshSponsorQr(state.sponsor.qrUrl);
+          renderSponsorQr();
           el.sponsorModal.hidden = false;
-          document.body.classList.add('modal-open');
+          syncBodyModalOpen();
         }
 
         function closeSponsor() {
           el.sponsorModal.hidden = true;
-          if (el.appearanceModal.hidden) document.body.classList.remove('modal-open');
+          syncBodyModalOpen();
         }
 
         // ==================== 均衡器 ====================
@@ -10072,6 +11317,7 @@
         var VIEWS = [
           'home',
           'search',
+          'mv',
           'playlists',
           'library',
           'queue',
@@ -10262,7 +11508,16 @@
         // ==================== 弹窗通用 ====================
         function syncBodyModalOpen() {
           var anyOpen = false;
-          [el.appearanceModal, el.sponsorModal, el.feedbackModal, el.announcementModal, el.loginModal, el.confirmModal].forEach(
+          [
+            el.appearanceModal,
+            el.sponsorModal,
+            el.feedbackModal,
+            el.announcementModal,
+            el.onboardingGuideModal,
+            el.whatsNewModal,
+            el.loginModal,
+            el.confirmModal
+          ].forEach(
             function (modal) {
               if (modal && !modal.hidden) anyOpen = true;
             }
@@ -11882,6 +13137,13 @@
         }
 
         async function loadAnnouncement(silent) {
+          if (
+            (el.onboardingGuideModal && !el.onboardingGuideModal.hidden) ||
+            (el.whatsNewModal && !el.whatsNewModal.hidden)
+          ) {
+            state.onboarding.announcementDeferred = true;
+            return;
+          }
           try {
             var data = await api('/api/announcement');
             if (!data || data.enabled !== true) return;
@@ -11943,6 +13205,573 @@
           el.annDismiss.addEventListener('click', closeAnnouncement);
           el.announcementModal.addEventListener('click', function (event) {
             if (event.target === el.announcementModal) closeAnnouncement();
+          });
+        }
+
+        // ==================== 首次引导 / 版本对比 ====================
+        function onboardingFlag(value) {
+          return value === true || value === 'true' || value === 1 || value === '1';
+        }
+
+        function onboardingPayloadOf(data) {
+          var root = data && typeof data === 'object' ? data : {};
+          var merged = Object.assign({}, root);
+          if (root.data && typeof root.data === 'object' && !Array.isArray(root.data)) {
+            Object.assign(merged, root.data);
+          }
+          if (root.result && typeof root.result === 'object' && !Array.isArray(root.result)) {
+            Object.assign(merged, root.result);
+          }
+          return merged;
+        }
+
+        function normalizeOnboardingData(data) {
+          var payload = onboardingPayloadOf(data);
+          var lastVersion = payload.lastVersion || payload.last_version || payload.previousVersion || '';
+          var currentVersion = payload.currentVersion || payload.current_version || payload.version || '';
+          var changes = payload.whatsNew;
+          if (changes === undefined) changes = payload.whats_new;
+          if (changes === undefined) changes = payload.whatsnew;
+          if (changes === undefined) changes = payload.changelog;
+          if (changes === undefined) changes = payload.changes;
+          return {
+            showGuide: onboardingFlag(payload.showGuide || payload.guide),
+            showWhatsNew: onboardingFlag(payload.showWhatsNew || payload.showWhatsnew),
+            lastVersion: String(lastVersion || ''),
+            currentVersion: String(currentVersion || ''),
+            whatsNew: changes === undefined ? [] : changes
+          };
+        }
+
+        function formatOnboardingVersion(value) {
+          var text = String(value || '').trim();
+          if (!text) return '';
+          return /^v/i.test(text) ? text : 'v' + text;
+        }
+
+        function messageTextOf(value) {
+          if (value === undefined || value === null) return '';
+          if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
+          if (typeof value === 'object') {
+            return String(
+              value.text ||
+                value.description ||
+                value.desc ||
+                value.content ||
+                value.summary ||
+                value.title ||
+                value.name ||
+                ''
+            ).trim();
+          }
+          return '';
+        }
+
+        function normalizeWhatsNewItems(list) {
+          if (!Array.isArray(list)) {
+            if (list && typeof list === 'object') {
+              return Object.keys(list)
+                .map(function (key) {
+                  return { title: '', text: messageTextOf(list[key]) };
+                })
+                .filter(function (item) {
+                  return item.text;
+                });
+            }
+            var one = messageTextOf(list);
+            return one ? [{ title: '', text: one }] : [];
+          }
+          var items = [];
+          list.forEach(function (entry) {
+            if (entry === undefined || entry === null) return;
+            if (typeof entry === 'string' || typeof entry === 'number') {
+              var text = String(entry).trim();
+              if (text) items.push({ title: '', text: text });
+              return;
+            }
+            if (typeof entry !== 'object') return;
+            var title = String(entry.title || entry.name || entry.heading || '').trim();
+            var text = messageTextOf(entry);
+            if (!text && entry.description) text = String(entry.description);
+            if (title && text === title) text = '';
+            if (title || text) items.push({ title: title, text: text });
+          });
+          return items;
+        }
+
+        function defaultWhatsNewIcon(title) {
+          var text = String(title || '');
+          if (/修复|fix|bug|问题/i.test(text)) return '#i-refresh';
+          if (/优化|性能|体验|improve|perf/i.test(text)) return '#i-sliders';
+          if (/MV|视频|video/i.test(text)) return '#i-video';
+          if (/音乐|歌曲|song|music/i.test(text)) return '#i-music';
+          if (/聊天|chat/i.test(text)) return '#i-chat';
+          if (/搜索|search/i.test(text)) return '#i-search';
+          return '#i-sparkles';
+        }
+
+        function whatsNewGroupTitle(raw) {
+          var text = String(raw || '').trim();
+          if (!text) return '';
+          var lower = text.toLowerCase();
+          if (['new', 'features', 'feature', 'added', 'add', 'highlights'].indexOf(lower) >= 0) {
+            return '新增功能';
+          }
+          if (['fix', 'fixes', 'bugfix', 'bugfixes', 'bugs'].indexOf(lower) >= 0) {
+            return '问题修复';
+          }
+          if (
+            [
+              'improve',
+              'improves',
+              'improvement',
+              'improvements',
+              'enhancement',
+              'enhancements',
+              'optimization',
+              'performance',
+              'perf'
+            ].indexOf(lower) >= 0
+          ) {
+            return '体验优化';
+          }
+          if (['change', 'changes', 'update', 'updates', 'other'].indexOf(lower) >= 0) {
+            return '其他更新';
+          }
+          return text;
+        }
+
+        function normalizeWhatsNewIcon(raw, title) {
+          var name = String(raw || '')
+            .trim()
+            .toLowerCase()
+            .replace(/^#i-/, '')
+            .replace(/^#/, '')
+            .replace(/^i-/, '');
+          var aliases = {
+            feature: 'sparkles',
+            features: 'sparkles',
+            new: 'sparkles',
+            sparkle: 'sparkles',
+            fix: 'refresh',
+            fixes: 'refresh',
+            bug: 'refresh',
+            bugfix: 'refresh',
+            optimize: 'sliders',
+            improvement: 'sliders',
+            improvements: 'sliders',
+            performance: 'sliders',
+            mv: 'video',
+            video: 'video',
+            music: 'music',
+            chat: 'chat',
+            search: 'search'
+          };
+          if (aliases[name]) name = aliases[name];
+          var allowed = [
+            'home',
+            'search',
+            'disc',
+            'music',
+            'queue',
+            'lyrics',
+            'sliders',
+            'chat',
+            'feedback',
+            'palette',
+            'user',
+            'menu',
+            'refresh',
+            'volume',
+            'emoji',
+            'bell',
+            'info',
+            'alert',
+            'sparkles',
+            'video',
+            'qr',
+            'monitor',
+            'phone'
+          ];
+          if (allowed.indexOf(name) >= 0) return '#i-' + name;
+          return defaultWhatsNewIcon(title);
+        }
+
+        function classifyWhatsNewItems(items) {
+          var specs = [
+            {
+              id: 'features',
+              title: '新增功能',
+              icon: '#i-sparkles',
+              tone: 'tone-green',
+              re: /新增|新功能|上线|new\b|feature/i
+            },
+            {
+              id: 'improvements',
+              title: '体验优化',
+              icon: '#i-sliders',
+              tone: 'tone-blue',
+              re: /优化|升级|改进|焕新|提升|体验|性能|调整|重构|improve|perf/i
+            },
+            {
+              id: 'fixes',
+              title: '问题修复',
+              icon: '#i-refresh',
+              tone: 'tone-amber',
+              re: /修复|修正|解决|bug|fix/i
+            },
+            {
+              id: 'others',
+              title: '其他更新',
+              icon: '#i-info',
+              tone: 'tone-violet',
+              re: /.*/
+            }
+          ];
+          var buckets = {};
+          items.forEach(function (item) {
+            var text = '';
+            if (typeof item === 'string' || typeof item === 'number') {
+              text = String(item);
+            } else if (item && typeof item === 'object') {
+              text = String(item.title || '') + ' ' + String(item.text || '');
+            }
+            var chosen = specs[specs.length - 1];
+            for (var i = 0; i < specs.length; i += 1) {
+              if (specs[i].re.test(text)) {
+                chosen = specs[i];
+                break;
+              }
+            }
+            if (!buckets[chosen.id]) buckets[chosen.id] = [];
+            buckets[chosen.id].push(item);
+          });
+          var groups = [];
+          specs.forEach(function (spec) {
+            var list = buckets[spec.id];
+            if (!list || !list.length) return;
+            groups.push({
+              title: spec.title,
+              icon: spec.icon,
+              tone: spec.tone,
+              items: normalizeWhatsNewItems(list)
+            });
+          });
+          return groups;
+        }
+
+        function groupWhatsNew(raw) {
+          var groups = [];
+          var flatItems = [];
+          var tones = ['tone-green', 'tone-blue', 'tone-amber', 'tone-violet'];
+
+          function pushGroup(title, icon, items, tone) {
+            var clean = normalizeWhatsNewItems(items);
+            if (!clean.length) return;
+            groups.push({
+              title: whatsNewGroupTitle(title) || '本次更新',
+              icon: icon || defaultWhatsNewIcon(title),
+              tone: tone || tones[groups.length % tones.length],
+              items: clean
+            });
+          }
+
+          function handleArray(list) {
+            list.forEach(function (entry) {
+              if (entry === undefined || entry === null) return;
+              if (typeof entry === 'string' || typeof entry === 'number') {
+                flatItems.push(String(entry));
+                return;
+              }
+              if (typeof entry !== 'object') return;
+              var childKeys = ['items', 'changes', 'features', 'entries', 'list', 'children'];
+              var child = null;
+              var childKey = '';
+              for (var i = 0; i < childKeys.length; i += 1) {
+                var key = childKeys[i];
+                if (Array.isArray(entry[key])) {
+                  child = entry[key];
+                  childKey = key;
+                  break;
+                }
+                if (entry[key] && typeof entry[key] === 'object' && !Array.isArray(entry[key])) {
+                  child = entry[key];
+                  childKey = key;
+                  break;
+                }
+              }
+              if (child !== null) {
+                var title = entry.title || entry.group || entry.name || entry.heading || entry.label || '';
+                var icon = entry.icon || '';
+                pushGroup(title, icon, child);
+                return;
+              }
+              if (entry.title || entry.text || entry.description || entry.content || entry.summary) {
+                flatItems.push(entry);
+                return;
+              }
+              var keys = Object.keys(entry);
+              var hadGroup = false;
+              keys.forEach(function (key) {
+                var value = entry[key];
+                if (Array.isArray(value) || (value && typeof value === 'object')) {
+                  pushGroup(key, '', value);
+                  hadGroup = true;
+                }
+              });
+              if (!hadGroup) flatItems.push(entry);
+            });
+          }
+
+          if (Array.isArray(raw)) {
+            handleArray(raw);
+          } else if (raw && typeof raw === 'object') {
+            if (Array.isArray(raw.groups)) {
+              handleArray(raw.groups);
+            } else {
+              var directItems = raw.items || raw.changes || raw.features || raw.entries || raw.list;
+              if (directItems !== undefined) {
+                if (raw.title || raw.group || raw.name) {
+                  pushGroup(raw.title || raw.group || raw.name, raw.icon || '', directItems);
+                } else {
+                  handleArray(Array.isArray(directItems) ? directItems : [directItems]);
+                }
+              } else {
+                var objectKeys = Object.keys(raw);
+                var madeGroup = false;
+                objectKeys.forEach(function (key) {
+                  var value = raw[key];
+                  if (Array.isArray(value) || (value && typeof value === 'object')) {
+                    pushGroup(key, '', value);
+                    madeGroup = true;
+                  }
+                });
+                if (!madeGroup) {
+                  var one = messageTextOf(raw);
+                  if (one) flatItems.push(one);
+                }
+              }
+            }
+          } else {
+            var text = messageTextOf(raw);
+            if (text) flatItems.push(text);
+          }
+
+          if (flatItems.length) {
+            if (!groups.length) {
+              groups = classifyWhatsNewItems(flatItems);
+            } else {
+              pushGroup('其他更新', '#i-info', flatItems, 'tone-violet');
+            }
+          }
+          if (!groups.length) {
+            groups.push({
+              title: '本次更新',
+              icon: '#i-sparkles',
+              tone: 'tone-green',
+              items: [{ title: '', text: '体验优化与问题修复。' }]
+            });
+          }
+          return groups;
+        }
+
+        function renderWhatsNewGroups(raw) {
+          var groups = groupWhatsNew(raw);
+          el.whatsNewList.innerHTML = '';
+          groups.forEach(function (group) {
+            var card = document.createElement('section');
+            card.className = 'whatsnew-group ' + (group.tone || 'tone-green');
+
+            var head = document.createElement('div');
+            head.className = 'whatsnew-group-head';
+
+            var icon = document.createElement('span');
+            icon.className = 'whatsnew-group-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.innerHTML =
+              '<svg class="ico"><use href="' +
+              normalizeWhatsNewIcon(group.icon, group.title) +
+              '"></use></svg>';
+
+            var title = document.createElement('span');
+            title.className = 'whatsnew-group-title';
+            title.textContent = group.title;
+
+            var bar = document.createElement('span');
+            bar.className = 'whatsnew-group-bar';
+            bar.setAttribute('aria-hidden', 'true');
+
+            head.appendChild(icon);
+            head.appendChild(title);
+            head.appendChild(bar);
+
+            var list = document.createElement('ul');
+            list.className = 'whatsnew-items';
+            group.items.forEach(function (item) {
+              var row = document.createElement('li');
+              row.className = 'whatsnew-item';
+              var dot = document.createElement('span');
+              dot.className = 'whatsnew-item-dot';
+              dot.setAttribute('aria-hidden', 'true');
+              var body = document.createElement('div');
+              if (item.title) {
+                var itemTitle = document.createElement('span');
+                itemTitle.className = 'whatsnew-item-title';
+                itemTitle.textContent = item.title;
+                body.appendChild(itemTitle);
+              }
+              if (item.text) {
+                var itemText = document.createElement('span');
+                itemText.className = 'whatsnew-item-text';
+                itemText.textContent = item.text;
+                body.appendChild(itemText);
+              }
+              row.appendChild(dot);
+              row.appendChild(body);
+              list.appendChild(row);
+            });
+
+            card.appendChild(head);
+            card.appendChild(list);
+            el.whatsNewList.appendChild(card);
+          });
+        }
+
+        function markOnboardingSeen(kind) {
+          var payload = {};
+          payload[kind === 'guide' ? 'guide' : 'version'] = true;
+          return api('/api/onboarding/seen', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }).catch(function (error) {
+            diag('onboarding seen failed: ' + (error && error.message ? error.message : 'unknown'));
+            return null;
+          });
+        }
+
+        function recordOnboardingBaselineIfNeeded(result) {
+          if (!result || typeof result !== 'object') return;
+          var state = onboardingPayloadOf(result);
+          if (state.showWhatsNew === true && !state.lastVersion) {
+            void markOnboardingSeen('version');
+          }
+        }
+
+        function showNextOnboarding() {
+          var next = state.onboarding.queue.shift();
+          if (!next) {
+            if (state.onboarding.announcementDeferred) {
+              state.onboarding.announcementDeferred = false;
+              void loadAnnouncement(false);
+            }
+            return;
+          }
+          if (next.type === 'guide') {
+            el.onboardingGuideModal.hidden = false;
+            syncBodyModalOpen();
+            return;
+          }
+          openWhatsNew(next.info || {});
+        }
+
+        function openOnboardingGuide() {
+          el.onboardingGuideModal.hidden = false;
+          syncBodyModalOpen();
+        }
+
+        function closeOnboardingGuide() {
+          if (el.onboardingGuideModal.hidden) return;
+          el.onboardingGuideModal.hidden = true;
+          markOnboardingSeen('guide').then(function (result) {
+            // 首次引导关闭后若服务端还没有记录过版本，则补记当前版本作为后续版本对比基线。
+            recordOnboardingBaselineIfNeeded(result);
+          });
+          showNextOnboarding();
+          syncBodyModalOpen();
+        }
+
+        function openWhatsNew(info) {
+          var infoSafe = info || {};
+          var lastVersion = formatOnboardingVersion(infoSafe.lastVersion);
+          var currentVersion =
+            formatOnboardingVersion(infoSafe.currentVersion) || '最新版本';
+          if (el.whatsNewSubtitle) {
+            el.whatsNewSubtitle.textContent = '看看这次更新带来了什么。';
+          }
+          el.whatsNewVersion.innerHTML = '';
+          if (lastVersion) {
+            var previous = document.createElement('span');
+            previous.className = 'whatsnew-version-chip';
+            previous.textContent = lastVersion;
+            var arrow = document.createElement('span');
+            arrow.className = 'whatsnew-version-arrow';
+            arrow.textContent = '→';
+            var current = document.createElement('span');
+            current.className = 'whatsnew-version-chip current';
+            current.textContent = currentVersion;
+            el.whatsNewVersion.appendChild(previous);
+            el.whatsNewVersion.appendChild(arrow);
+            el.whatsNewVersion.appendChild(current);
+          } else {
+            var only = document.createElement('span');
+            only.className = 'whatsnew-version-chip current';
+            only.textContent = currentVersion;
+            el.whatsNewVersion.appendChild(only);
+          }
+          renderWhatsNewGroups(infoSafe.whatsNew);
+          el.whatsNewModal.hidden = false;
+          syncBodyModalOpen();
+        }
+
+        function closeWhatsNew() {
+          if (el.whatsNewModal.hidden) return;
+          el.whatsNewModal.hidden = true;
+          markOnboardingSeen('version');
+          showNextOnboarding();
+          syncBodyModalOpen();
+        }
+
+        async function loadOnboarding() {
+          var data;
+          try {
+            data = await api('/api/onboarding');
+          } catch (error) {
+            diag('onboarding failed: ' + (error && error.message ? error.message : 'unknown'));
+            return false;
+          }
+          var info = normalizeOnboardingData(data);
+          if (!info.showGuide && info.showWhatsNew && !info.lastVersion) {
+            // 旧服务端逻辑：引导之后可能返回 showWhatsNew=true 但还没有基线版本。
+            // 不弹对比，只静默记录当前版本，保证后续升级能正确对比。
+            void markOnboardingSeen('version');
+            return false;
+          }
+          var queue = [];
+          if (info.showGuide) queue.push({ type: 'guide' });
+          if (info.showWhatsNew && info.lastVersion) {
+            queue.push({ type: 'whatsnew', info: info });
+          }
+          if (!queue.length) return false;
+          state.onboarding.queue = queue;
+          state.onboarding.announcementDeferred = true;
+          showNextOnboarding();
+          return true;
+        }
+
+        function initOnboardingControls() {
+          if (!el.onboardingGuideModal || !el.whatsNewModal) return;
+          el.onboardingGuideStart.addEventListener('click', closeOnboardingGuide);
+          el.onboardingGuideDismiss.addEventListener('click', closeOnboardingGuide);
+          el.onboardingGuideClose.addEventListener('click', closeOnboardingGuide);
+          el.onboardingGuideModal.addEventListener('click', function (event) {
+            if (event.target === el.onboardingGuideModal) closeOnboardingGuide();
+          });
+          el.whatsNewOk.addEventListener('click', closeWhatsNew);
+          el.whatsNewDismiss.addEventListener('click', closeWhatsNew);
+          el.whatsNewClose.addEventListener('click', closeWhatsNew);
+          el.whatsNewModal.addEventListener('click', function (event) {
+            if (event.target === el.whatsNewModal) closeWhatsNew();
           });
         }
 
@@ -12069,6 +13898,14 @@
 
           document.addEventListener('keydown', function (event) {
             if (event.key !== 'Escape') return;
+            if (!el.whatsNewModal.hidden) {
+              closeWhatsNew();
+              return;
+            }
+            if (!el.onboardingGuideModal.hidden) {
+              closeOnboardingGuide();
+              return;
+            }
             if (!el.sponsorModal.hidden) {
               closeSponsor();
               return;
@@ -12193,10 +14030,12 @@
           bindNavigation();
           bindEvents();
           initSearchFeatures();
+          initMvControls();
           initAccountControls();
           initChatControls();
           initFeedbackControls();
           initAnnouncementControls();
+          initOnboardingControls();
           initConfirmControls();
           initDiagnostics();
           void syncUploadedBackground(true);
@@ -12224,7 +14063,9 @@
           void loadEqualizer();
           void loadSponsor();
           void loadMe(true);
-          void loadAnnouncement(false);
+          void loadOnboarding().then(function (opened) {
+            if (!opened) void loadAnnouncement(false);
+          });
 
           if (initialView === 'chat') openChatView();
           updateGreeting();
