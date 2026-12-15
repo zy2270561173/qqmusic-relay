@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
@@ -74,3 +75,26 @@ async def submit_feedback(
 async def my_feedback(user: dict[str, Any] = Depends(member_auth)) -> dict[str, Any]:
     """登录用户查看自己提交的反馈及管理员回复。"""
     return {"code": 0, "data": await feedback_service.list_mine(int(user["id"]))}
+
+
+# ---------------------------------------------------------------- 唤醒桌面端
+
+
+_WAKE_REQUESTS: dict[int, float] = {}
+WAKE_TTL_SECONDS = 90
+
+
+@router.post("/wake")
+async def wake_desktop(user: dict[str, Any] = Depends(member_auth)) -> dict[str, Any]:
+    """App / 网页请求唤醒该账号的桌面端（由桌面后台服务轮询）。"""
+    _WAKE_REQUESTS[int(user["id"])] = time.time()
+    return {"code": 0, "data": {"queued": True}}
+
+
+@router.get("/wake/poll")
+async def poll_wake(user: dict[str, Any] = Depends(member_auth)) -> dict[str, Any]:
+    """桌面后台服务轮询唤醒请求；取走即清除。"""
+    uid = int(user["id"])
+    at = _WAKE_REQUESTS.pop(uid, None)
+    valid = at is not None and (time.time() - at) <= WAKE_TTL_SECONDS
+    return {"code": 0, "data": {"wake": valid, "at": at if valid else None}}

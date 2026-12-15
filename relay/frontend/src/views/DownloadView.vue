@@ -3,7 +3,7 @@ const GH = 'https://github.com/zy2270561173/qqmusic-relay'
 const MIRROR = 'https://ghfast.top/'
 const v = '5.8.0'
 const tvv = '5.7.0'
-const relayv = '0.5.0'
+const relayv = '0.6.0'
 
 const items = [
   {

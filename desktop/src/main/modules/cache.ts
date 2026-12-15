@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { getStore, resolveDefaultCacheDirectory } from './config';
+import { encryptFileInPlace, shouldEncryptSource } from './mediaCrypto';
 
 type CacheCleanupPolicy = 'lru' | 'fifo';
 type CacheItemType = 'music' | 'lyrics';
@@ -997,6 +998,15 @@ class DiskCacheManager {
         await fs.promises.unlink(tempFilePath);
       } else {
         await fs.promises.rename(tempFilePath, filePath);
+      }
+
+      // 缓存文件加密（B 站源保留原样）；播放时由 local 协议在内存中解密
+      if (shouldEncryptSource(payload.source)) {
+        try {
+          await encryptFileInPlace(filePath);
+        } catch (encryptError) {
+          console.error(`加密缓存文件失败: ${payload.songId}`, encryptError);
+        }
       }
 
       if (

@@ -288,6 +288,32 @@ class AuthRepository(
         extractAuthToken(data)
 
     // ------------------------------------------------------------------
+    // 远程唤醒电脑
+    // ------------------------------------------------------------------
+
+    /** `POST /api/wake`：把唤醒请求入队（用当前账号 Token，需已登录）。 */
+    suspend fun wakeComputer(): Result<Unit> = withContext(Dispatchers.IO) {
+        if (_state.value !is AuthState.LoggedIn) {
+            return@withContext Result.failure(IOException("请先登录后再唤醒电脑"))
+        }
+        runCatching {
+            val payload = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+            val root = service.wake(payload) as? JsonObject ?: error("返回格式错误")
+            val code = root.str("code")?.toIntOrNull() ?: 0
+            if (code != 0) error(root.str("message", "msg") ?: "发送唤醒请求失败")
+            Unit
+        }.recoverCatching { error ->
+            when {
+                error is HttpException && (error.code() == 401 || error.code() == 403) ->
+                    throw IOException("登录状态已失效，请重新登录")
+                error is HttpException && error.code() == 404 ->
+                    throw IOException("中转后端版本过旧，暂不支持远程唤醒电脑")
+                else -> throw error
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
     // 电视扫码登录
     // ------------------------------------------------------------------
 

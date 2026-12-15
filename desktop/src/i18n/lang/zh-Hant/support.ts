@@ -27,6 +27,20 @@ export default {
     updatedAt: '更新時間：{time}',
     close: '關閉'
   },
+  wake: {
+    title: '后台唤醒服务',
+    toggle: '开机后台唤醒',
+    toggleDesc: '登录后后台轮询，手机/后端可唤醒电脑并打开桌面板',
+    installed: '已开启',
+    notInstalled: '未开启',
+    enable: '开启',
+    disable: '关闭',
+    startNow: '立即启动',
+    started: '唤醒服务已启动',
+    enabled: '已开启开机唤醒',
+    disabled: '已关闭开机唤醒',
+    failed: '操作失败'
+  },
   diagnostics: {
     title: '診斷',
     logDirectory: '日誌目錄',

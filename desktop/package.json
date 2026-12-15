@@ -1,6 +1,6 @@
 {
   "name": "yunyin-player",
-  "version": "5.8.0",
+  "version": "5.9.0",
   "description": "沄音 - 桌面音乐播放器（QQ 音乐曲库 / 本地播放）",
   "author": "慕沄",
   "main": "./out/main/index.js",
@@ -149,6 +149,13 @@
       {
         "from": "resources/chat-emojis",
         "to": "chat-emojis",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/service",
+        "to": "service",
         "filter": [
           "**/*"
         ]

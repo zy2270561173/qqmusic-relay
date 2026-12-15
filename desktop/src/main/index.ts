@@ -1,5 +1,5 @@
 import { electronApp, optimizer } from '@electron-toolkit/utils';
-import { app, ipcMain, nativeImage, session } from 'electron';
+import { app, ipcMain, nativeImage, protocol, session } from 'electron';
 import { cpSync, existsSync } from 'fs';
 import { join } from 'path';
 
@@ -22,9 +22,18 @@ import { initializeSupport } from './modules/support';
 import { initializeTray, updateCurrentSong, updatePlayState, updateTrayMenu } from './modules/tray';
 import { setupUpdateHandlers } from './modules/update';
 import { initializeUpdater } from './modules/updater';
+import { initializeWakeService } from './modules/wakeService';
 import { createMainWindow, initializeWindowManager, setAppQuitting } from './modules/window';
 import { initWindowSizeManager } from './modules/window-size';
 import { startMusicApi } from './server';
+
+// local 协议需要提前注册为特权 scheme，才能用 protocol.handle + fetch/音频流
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'local',
+    privileges: { secure: true, supportFetchAPI: true, stream: true }
+  }
+]);
 
 // 导入所有图标
 const iconPath = join(__dirname, '../../resources');
@@ -111,6 +120,7 @@ function initialize(configStore: any) {
 
   // 初始化文件管理
   initializeFileManager();
+  initializeWakeService();
   // 初始化歌词缓存管理
   initializeCacheManager();
   // 初始化其他 API （搜索建议等）

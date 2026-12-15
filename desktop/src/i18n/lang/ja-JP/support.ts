@@ -27,6 +27,20 @@ export default {
     updatedAt: '更新日時：{time}',
     close: '閉じる'
   },
+  wake: {
+    title: 'Background Wake Service',
+    toggle: 'Wake desktop from phone/backend',
+    toggleDesc: 'Runs a background poller so your phone or backend can wake this PC and open the desktop app',
+    installed: 'Enabled',
+    notInstalled: 'Disabled',
+    enable: 'Enable',
+    disable: 'Disable',
+    startNow: 'Start now',
+    started: 'Wake service started',
+    enabled: 'Wake service enabled',
+    disabled: 'Wake service disabled',
+    failed: 'Operation failed'
+  },
   diagnostics: {
     title: '診断',
     logDirectory: 'ログフォルダ',

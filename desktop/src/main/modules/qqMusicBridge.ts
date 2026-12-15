@@ -294,7 +294,8 @@ async function doStart(preferredPort: number): Promise<QqBridgeStatus> {
 
 /** 当前是否使用远程中转适配模式 */
 function isRelayMode(): boolean {
-  return (storeRef?.get('set.qqSourceMode') || 'relay') !== 'bridge';
+  // 5.8 起移除 Python 桥接进程，统一走中转适配
+  return true;
 }
 
 /** 启动远程中转适配服务（NCM 协议 -> /v1） */

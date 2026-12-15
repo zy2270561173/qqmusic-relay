@@ -158,6 +158,10 @@ interface QqService {
     suspend fun deleteDeviceToken(@Path("id") id: String): JsonElement
 
     /** 公告（公开接口） */
+    /** 远程唤醒电脑（需要登录态 / 成员 Token） */
+    @POST("api/wake")
+    suspend fun wake(@Body body: RequestBody): JsonElement
+
     @GET("api/announcement")
     suspend fun announcement(): JsonElement
 

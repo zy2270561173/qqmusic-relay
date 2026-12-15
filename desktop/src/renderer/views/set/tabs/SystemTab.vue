@@ -116,6 +116,20 @@
     <clear-cache-settings v-model:show="showClearCacheModal" @confirm="clearCache" />
   </setting-section>
 
+    <setting-section v-if="isElectron" :title="t('support.wake.title')">
+      <setting-item
+        :title="t('support.wake.toggle')"
+        :description="wakeInstalled ? t('support.wake.installed') : t('support.wake.notInstalled')"
+      >
+        <template #action>
+          <div class="flex items-center gap-2 max-md:flex-wrap">
+            <n-switch :value="wakeInstalled" :loading="wakeLoading" @update:value="toggleWake" />
+            <s-btn @click="startWakeNow">{{ t('support.wake.startNow') }}</s-btn>
+          </div>
+        </template>
+      </setting-item>
+    </setting-section>
+
   <setting-section v-if="isElectron" :title="t('support.diagnostics.title')">
     <setting-item
       :title="t('support.diagnostics.logDirectory')"
@@ -201,6 +215,8 @@ const diskCacheStats = ref<DiskCacheStats>({
 });
 const applyingDiskCacheConfig = ref(false);
 const switchingCacheDirectory = ref(false);
+const wakeInstalled = ref(false);
+const wakeLoading = ref(false);
 const diagnosticsInfo = ref({
   logsDirectory: '',
   cacheDirectory: '',
@@ -552,7 +568,41 @@ const restartApp = () => {
   window.electron.ipcRenderer.send('restart');
 };
 
+const loadWakeStatus = async () => {
+  try {
+    const info = await window.electron.ipcRenderer.invoke('wake-service:status');
+    wakeInstalled.value = !!info?.installed;
+  } catch {
+    wakeInstalled.value = false;
+  }
+};
+
+const toggleWake = async (value: boolean) => {
+  wakeLoading.value = true;
+  try {
+    const res = await window.electron.ipcRenderer.invoke(
+      value ? 'wake-service:install' : 'wake-service:uninstall'
+    );
+    wakeInstalled.value = !!res?.installed;
+    message.success(t(value ? 'support.wake.enabled' : 'support.wake.disabled'));
+  } catch {
+    message.error(t('support.wake.failed'));
+  } finally {
+    wakeLoading.value = false;
+  }
+};
+
+const startWakeNow = async () => {
+  try {
+    await window.electron.ipcRenderer.invoke('wake-service:start');
+    message.success(t('support.wake.started'));
+  } catch {
+    message.error(t('support.wake.failed'));
+  }
+};
+
 onMounted(async () => {
+  void loadWakeStatus();
   await loadDiskCacheConfig();
   await refreshDiskCacheStats();
   await refreshDiagnosticsInfo();

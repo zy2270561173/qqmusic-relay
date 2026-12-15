@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { app, dialog, ipcMain, nativeImage, Notification, protocol, shell } from 'electron';
+import { app, dialog, ipcMain, nativeImage, net, Notification, protocol, shell } from 'electron';
 import Store from 'electron-store';
 import { fileTypeFromFile } from 'file-type';
 import { FlacTagMap, writeFlacTags } from 'flac-tagger';
@@ -10,8 +10,16 @@ import * as mm from 'music-metadata';
 import * as NodeID3 from 'node-id3';
 import * as os from 'os';
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 
 import { getStore } from './config';
+import {
+  contentTypeOf,
+  decryptFileToBuffer,
+  encryptFileInPlace,
+  isEncryptedFile,
+  shouldEncryptSource
+} from './mediaCrypto';
 
 const MAX_CONCURRENT_DOWNLOADS = 3;
 const downloadQueue: { url: string; filename: string; songInfo: any; type?: string }[] = [];
@@ -40,32 +48,69 @@ const sentNotifications = new Map();
  * 初始化文件管理相关的IPC监听
  */
 export function initializeFileManager() {
-  // 注册本地文件协议
-  protocol.registerFileProtocol('local', (request, callback) => {
+  // 注册本地文件协议（明文直接读文件；加密缓存/下载在内存中解密，支持 Range）
+  const decryptedCache = new Map<string, { mtimeMs: number; buffer: Buffer }>();
+  const getDecrypted = (filePath: string): Buffer => {
+    const stat = fs.statSync(filePath);
+    const cached = decryptedCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs) return cached.buffer;
+    const buffer = decryptFileToBuffer(filePath);
+    if (decryptedCache.size >= 3) {
+      const firstKey = decryptedCache.keys().next().value;
+      if (firstKey) decryptedCache.delete(firstKey);
+    }
+    decryptedCache.set(filePath, { mtimeMs: stat.mtimeMs, buffer });
+    return buffer;
+  };
+  protocol.handle('local', async (request) => {
     try {
       const url = request.url;
-      // local://C:/Users/xxx.mp3
       let filePath = decodeURIComponent(url.replace('local:///', ''));
 
-      // 兼容 local:///C:/Users/xxx.mp3 这种情况
       if (/^\/[a-zA-Z]:\//.test(filePath)) {
         filePath = filePath.slice(1);
       }
-
-      // 还原为系统路径格式
       filePath = path.normalize(filePath);
 
-      // 检查文件是否存在
       if (!fs.existsSync(filePath)) {
-        console.error('File not found:', filePath);
-        callback({ error: -6 }); // net::ERR_FILE_NOT_FOUND
-        return;
+        return new Response('Not found', { status: 404 });
       }
 
-      callback({ path: filePath });
+      if (!isEncryptedFile(filePath)) {
+        return net.fetch(pathToFileURL(filePath).toString());
+      }
+
+      const buffer = getDecrypted(filePath);
+      const type = contentTypeOf(filePath);
+      const range = request.headers.get('range');
+      if (range) {
+        const match = /bytes=(\d*)-(\d*)/.exec(range);
+        if (match) {
+          const start = match[1] ? Number(match[1]) : Math.max(0, buffer.length - Number(match[2] || 0));
+          const end = match[2] ? Math.min(Number(match[2]), buffer.length - 1) : buffer.length - 1;
+          const chunk = buffer.subarray(start, end + 1);
+          return new Response(new Uint8Array(chunk), {
+            status: 206,
+            headers: {
+              'Content-Type': type,
+              'Content-Length': String(chunk.length),
+              'Content-Range': `bytes ${start}-${end}/${buffer.length}`,
+              'Accept-Ranges': 'bytes'
+            }
+          });
+        }
+      }
+      return new Response(new Uint8Array(buffer), {
+        status: 200,
+        headers: {
+          'Content-Type': type,
+          'Content-Length': String(buffer.length),
+          'Accept-Ranges': 'bytes'
+        }
+      });
     } catch (error) {
       console.error('Error handling local protocol:', error);
-      callback({ error: -2 }); // net::FAILED
+      return new Response('error', { status: 500 });
     }
   });
 
@@ -824,6 +869,17 @@ async function downloadMusic(
       }
     }
 
+    // 加密下载文件（B 站源保留原样）
+    let encrypted = false;
+    if (shouldEncryptSource(songInfo?.source || (String(url).includes('bilibili') ? 'bilibili' : ''))) {
+      try {
+        await encryptFileInPlace(finalFilePath);
+        encrypted = true;
+      } catch (encryptError) {
+        console.error('加密下载文件失败:', encryptError);
+      }
+    }
+
     // 保存下载信息
     try {
       const songInfos = configStore.get('downloadedSongs', {}) as Record<string, any>;
@@ -847,6 +903,7 @@ async function downloadMusic(
         path: finalFilePath,
         downloadTime: Date.now(),
         type: fileExtension.substring(1), // 去掉前面的点号，只保留扩展名
+        encrypted,
         lyric: lyricData
       };
 

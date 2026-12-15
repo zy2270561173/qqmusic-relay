@@ -93,6 +93,8 @@ fun SettingsScreen(
     var sponsorInfo by remember { mutableStateOf<SponsorInfo?>(null) }
     var showSponsorDialog by remember { mutableStateOf(false) }
     var manualAnnouncement by remember { mutableStateOf<Announcement?>(null) }
+    var waking by remember { mutableStateOf(false) }
+    var wakeResult by remember { mutableStateOf<String?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var updateAvailable by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -200,9 +202,75 @@ fun SettingsScreen(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PrimaryTextButton(
+                        label = if (waking) "发送中…" else "唤醒电脑",
+                        enabled = !waking,
+                        onClick = {
+                            if (auth !is AuthState.LoggedIn) {
+                                android.widget.Toast.makeText(
+                                    context, "请先登录后再唤醒电脑", android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                                wakeResult = "请先登录后再唤醒电脑"
+                                return@PrimaryTextButton
+                            }
+                            waking = true
+                            wakeResult = null
+                            scope.launch {
+                                val result = ServiceLocator.auth.wakeComputer()
+                                waking = false
+                                result.fold(
+                                    onSuccess = {
+                                        wakeResult = "已发送唤醒请求"
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "已发送唤醒请求，稍等电脑启动",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    onFailure = {
+                                        val message = it.message ?: "发送唤醒请求失败"
+                                        wakeResult = message
+                                        android.widget.Toast.makeText(
+                                            context, message, android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            }
+                        }
+                    )
+                    if (auth !is AuthState.LoggedIn) {
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "未登录",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                val currentDevice = (lanState as? LanState.Connected)?.host?.name
+                if (!currentDevice.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "当前设备：$currentDevice",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalYunExtra.current.textFaint
+                    )
+                }
+                wakeResult?.let { message ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (message.startsWith("已发送")) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error
+                    )
+                }
             }
 
             SettingsSection(title = "服务器", subtitle = "QQ 音乐中转后端地址") {
+
                 OutlinedTextField(
                     value = baseUrlInput,
                     onValueChange = { baseUrlInput = it },

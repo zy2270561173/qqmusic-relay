@@ -38,6 +38,7 @@
 | **公告** | ✅ | 启动拉 `GET /api/announcement`，`updated_at` 变化才弹窗；设置页「公告」手动查看 |
 | **意见反馈** | ✅ | 内容/联系方式/最近日志（≤100KB），`POST /api/feedback`；`GET /api/feedback/mine` 展示状态与回复 |
 | **局域网聊天室** | ✅ | `ws://desktop/ws/chat` 文本/表情、历史、断线重连、本地限频；表情 `GET /api/chat/emojis` |
+| **唤醒电脑** | ✅ | 设置 → 连接电脑 →「唤醒电脑」→ `POST /api/wake`（账号 Token）；成功/失败提示，发送中禁用 |
 | **设备推荐** | ✅ | 搜索空态展示当前连接设备的 `/api/recommend`，可一键点歌 |
 | **应用更新** | ✅ | 设置页检查 GitHub Releases（ghfast 镜像兜底）、下载 APK 并拉起安装；启动静默检查可关 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
@@ -220,7 +221,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
 3. 桌面端「局域网远程控制」未开启。
 
-### 6.5 已点队列与排序（v5.8.0）
+### 6.5 已点队列与排序（v5.9.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -241,7 +242,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 设备类型取自 `/api/info.type`：`tv` → 电视图标/文案，其它 → 电脑。
 
-### 6.6 遥控器与队列入口（v5.8.0）
+### 6.6 遥控器与队列入口（v5.9.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -255,7 +256,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 队列页顶部同样有迷你传输条（播放/暂停、上一首、下一首、进度），队列页本身就能当遥控器。
 
-### 6.7 WebSocket 实时通道（v5.8.0）
+### 6.7 WebSocket 实时通道（v5.9.0）
 
 - 连接设备时同时建立 `ws://<host>:31888/ws`：
   - 服务端推送 `{type:'state', data:{currentSong,isPlaying,position,duration,builtinVolume,systemVolume,eq,queue}}`；
@@ -522,9 +523,9 @@ OK (61 tests)
 
 ![我的页头像](docs/screenshots/profile_avatar.png)
 
-## 14. 应用更新（v5.8.0）
+## 14. 应用更新（v5.9.0）
 
-- 版本号：`versionName = "5.8.0"` / `versionCode = 580`，与 GitHub Release `v5.8.0` 对齐。
+- 版本号：`versionName = "5.9.0"` / `versionCode = 590`，与 GitHub Release `v5.9.0` 对齐。
 - 检查更新：`GET https://api.github.com/repos/zy2270561173/qqmusic-relay/releases/latest`
   - 比较 `tag_name` 去掉 `v` 与当前版本（逐段数字比较）；
   - 取 `assets` 中 `YunYin-Android-*.apk` 的 `browser_download_url`；
@@ -535,7 +536,7 @@ OK (61 tests)
 
 ![检查更新](docs/screenshots/settings_update.png)
 
-## 15. 赞助支持（v5.8.0）
+## 15. 赞助支持（v5.9.0）
 
 | 项 | 实现 |
 |---|---|
@@ -548,7 +549,7 @@ OK (61 tests)
 |---|---|
 | ![入口](docs/screenshots/sponsor_entry.png) | ![赞助](docs/screenshots/sponsor.png) |
 
-## 16. 扫电视码登录（v5.8.0）
+## 16. 扫电视码登录（v5.9.0）
 
 | 项 | 实现 |
 |---|---|
@@ -564,7 +565,7 @@ OK (61 tests)
 |---|---|---|
 | ![入口](docs/screenshots/tv_login_entry.png) | ![扫码页](docs/screenshots/tv_login.png) | ![错误](docs/screenshots/tv_login_error.png) |
 
-## 17. 公告 / 意见反馈 / 局域网聊天室（v5.8.0）
+## 17. 公告 / 意见反馈 / 局域网聊天室（v5.9.0）
 
 > 视觉：公告弹窗与意见反馈页统一为品牌卡片（24dp 圆角、顶部绿渐变条、居中标题、彩色图标圆点、浅绿提示卡、绿色渐变主按钮 + 文字次要按钮；正文保留换行、可滚动、最大约 70% 屏高；深色/浅色均适配）。
 
@@ -593,14 +594,26 @@ OK (61 tests)
   - 气泡：自己右侧、别人左侧（头像/昵称/时间）；支持文本和表情图片（Coil 加载 `GET /api/chat/emojis` 的 url），点击表情发送 `emoji` 代码。
   - 断线每 3 秒自动重连；本地 600ms 限频并提示「发送太快了」。
 
-### 17.4 性能（v5.8.0）
+### 17.4 性能（v5.9.0）
 - 搜索单曲结果接近底部自动加载下一页（`page+1`，按 mid 去重），底部显示「加载中…/没有更多了」。
 - 歌单详情、队列、搜索结果等长列表均使用 `LazyColumn` + 稳定 `key`；队列 >60 首走 LazyColumn，短队列才启用拖拽。
 - Coil ImageLoader 已配置内存缓存（20%）、磁盘缓存（128MB）、`crossfade(true)`，列表复用同一缓存。
 - 图片/JSON 网络解析在 OkHttp/Dispatchers.IO 上执行，不在主线程；启动仅做必要初始化，设备自动重连延后到后台协程。
 - MuMu 冷启动实测：`am start -W` TotalTime ≈ **2.19s**（Android 15 模拟器，含应用冷启动与首屏绘制）。
 
-## 18. 声明
+## 18. 唤醒电脑（v5.9.0）
+
+- 入口：「设置 → 连接电脑」区块内的「唤醒电脑」按钮（位于设备信息下方）。
+- 调用：`POST {baseUrl}/api/wake`，使用当前登录账号的成员 Token（`X-API-Token`；未登录时按钮旁提示「未登录」并阻断请求）。
+- 成功后 Toast「已发送唤醒请求，稍等电脑启动」并在按钮下显示结果；失败展示后端 `message` / HTTP 错误（401/403 提示重新登录，404 提示中转版本过旧）。
+- 发送中按钮禁用并显示「发送中…」；若当前已连接局域网设备，会在按钮下显示「当前设备：<设备名>」。
+- relay 会把唤醒请求入队，桌面后台服务每 5 秒轮询 `/api/wake/poll` 后启动桌面端（App 端到此为止）。
+
+| 入口 | 发送成功 |
+|---|---|
+| ![入口](docs/screenshots/wake_entry.png) | ![成功](docs/screenshots/wake_pc.png) |
+
+## 19. 声明
 
 - 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
 - 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。

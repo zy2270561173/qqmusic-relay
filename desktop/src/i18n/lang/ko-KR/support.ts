@@ -27,6 +27,20 @@ export default {
     updatedAt: '업데이트: {time}',
     close: '닫기'
   },
+  wake: {
+    title: 'Background Wake Service',
+    toggle: 'Wake desktop from phone/backend',
+    toggleDesc: 'Runs a background poller so your phone or backend can wake this PC and open the desktop app',
+    installed: 'Enabled',
+    notInstalled: 'Disabled',
+    enable: 'Enable',
+    disable: 'Disable',
+    startNow: 'Start now',
+    started: 'Wake service started',
+    enabled: 'Wake service enabled',
+    disabled: 'Wake service disabled',
+    failed: 'Operation failed'
+  },
   diagnostics: {
     title: '진단',
     logDirectory: '로그 폴더',
