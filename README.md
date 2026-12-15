@@ -479,6 +479,15 @@ scripts\run_unit_tests.bat
 
 ## 更新日志
 
+### 2026-12-15 · 5.14.0
+
+- Web 首次引导弹窗：按机器记录（服务端 `onboarding.json`），同机换浏览器不再弹
+- Web 旧版本 → 新版本对比弹窗，每版本一次
+- Web 独立搜索 / 推荐歌单 / 我的歌单 / MV 搜索，点歌/点MV投送桌面队列
+- 赞助二维码首次加载后缓存在浏览器（IndexedDB + localStorage），下次秒开
+- 桌面 `/api/mv/search`、`/api/onboarding`、`/api/info.appVersion`、赞助缓存头
+- MV 请求字段（type/mv/mvid/vid）在远程队列中保留
+
 ### 2026-12-15 · 5.13.0
 
 - 桌面设置移除「QQ 音乐服务 / Python 桥接 / 中转配置 / 本地端口」整块 UI，固定走后端
