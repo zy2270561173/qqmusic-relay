@@ -306,6 +306,15 @@ function getAdapterBaseUrl(): string {
   return `http://127.0.0.1:${port}`;
 }
 
+function normalizeRemoteSearchSource(value: unknown): string {
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  if (['qq', 'netease', 'kugou', 'bilibili', 'aggregate'].includes(text)) return text;
+  if (text === 'bili' || text === 'b站') return 'bilibili';
+  return 'aggregate';
+}
+
 // ==================== 客户端背景图存储 ====================
 
 const backgroundHostCache = new Map<string, string>();
@@ -491,6 +500,7 @@ function normalizeRequestSongs(body: any) {
       album: item.album || '',
       picUrl: item.picUrl || '',
       duration: item.duration || 0,
+      source: item.source || 'qq',
       requester: String(item.requester || body?.requester || '')
     }));
 }
@@ -1024,18 +1034,19 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   // 点歌搜索：走本机 QQ 中转适配服务（NCM 形状），支持分页
   app.get('/api/search', async (req, res) => {
-    const keywords = String(req.query.keywords || '').trim();
+    const keywords = String(req.query.keywords || req.query.keyword || '').trim();
     const rawLimit = Math.floor(Number(req.query.limit || 50));
     const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 50, 1), 50);
     const rawPage = Math.floor(Number(req.query.page || 1));
     const page = Math.max(Number.isFinite(rawPage) ? rawPage : 1, 1);
-    if (!keywords) return res.json({ code: 200, songs: [], page, hasMore: false });
+    const source = normalizeRemoteSearchSource(req.query.source);
+    if (!keywords) return res.json({ code: 200, songs: [], page, hasMore: false, source });
     try {
       const offset = (page - 1) * limit;
       const response = await fetch(
         `${getAdapterBaseUrl()}/cloudsearch?keywords=${encodeURIComponent(
           keywords
-        )}&limit=${limit}&type=1&offset=${offset}&page=${page}`
+        )}&source=${encodeURIComponent(source)}&limit=${limit}&type=1&offset=${offset}&page=${page}`
       );
       const data: any = await response.json();
       const songs = (data?.result?.songs || []).map((song: any) => ({
@@ -1044,14 +1055,49 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         artist: (song.ar || []).map((item: any) => item.name).join(' / '),
         album: song.al?.name || '',
         picUrl: song.picUrl || '',
-        duration: song.dt || 0
+        duration: song.dt || 0,
+        source: song.source || source
       }));
       const hasMore =
         typeof data?.result?.hasMore === 'boolean' ? data.result.hasMore : songs.length >= limit;
-      res.json({ code: 200, songs, page, hasMore });
+      res.json({ code: 200, songs, page, hasMore, source });
     } catch (error) {
       console.error('手机点歌搜索失败:', error);
-      res.json({ code: 500, songs: [], page, hasMore: false, message: '搜索失败，请确认 QQ 中转服务已启动' });
+      res.json({ code: 500, songs: [], page, hasMore: false, source, message: '搜索失败，请确认 QQ 中转服务已启动' });
+    }
+  });
+
+  // 搜索联想：转发本机适配层 /suggest（aggregate 由适配层合并多源）
+  app.get('/api/suggest', async (req, res) => {
+    const keyword = String(req.query.keyword || req.query.keywords || '').trim();
+    const source = normalizeRemoteSearchSource(req.query.source);
+    const rawLimit = Math.floor(Number(req.query.limit || 8));
+    const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 8, 1), 20);
+    if (!keyword) return res.json({ code: 200, source, suggestions: [] });
+    try {
+      const response = await fetch(
+        `${getAdapterBaseUrl()}/suggest?keyword=${encodeURIComponent(
+          keyword
+        )}&source=${encodeURIComponent(source)}&limit=${limit}`
+      );
+      const data: any = await response.json().catch(() => null);
+      if (!response.ok || !data) {
+        return res.json({
+          code: 502,
+          source,
+          suggestions: [],
+          message: '联想获取失败，请确认 QQ 中转服务已启动'
+        });
+      }
+      res.json(data);
+    } catch (error) {
+      console.error('手机搜索联想失败:', error);
+      res.json({
+        code: 500,
+        source,
+        suggestions: [],
+        message: '联想获取失败，请确认 QQ 中转服务已启动'
+      });
     }
   });
 

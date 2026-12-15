@@ -63,7 +63,7 @@ export interface SongResult {
   lyric?: ILyric;
   backgroundColor?: string;
   primaryColor?: string;
-  source?: 'netease' | 'qq';
+  source?: 'netease' | 'qq' | 'kugou' | 'bilibili';
   // 过期时间
   expiredAt?: number;
   // 获取时间

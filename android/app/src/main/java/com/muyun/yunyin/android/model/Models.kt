@@ -16,7 +16,9 @@ data class Song(
     val mvVid: String = "",
     /** 是否付费/会员曲目，仅用于 UI 标记 */
     val vip: Boolean = false,
-    val id: Long = 0L
+    val id: Long = 0L,
+    /** 搜索来源：qq / netease / kugou / bili（空表示未知/非搜索） */
+    val source: String = ""
 ) {
     val artistText: String
         get() = if (singerNames.isEmpty()) "未知歌手" else singerNames.joinToString(" / ")

@@ -294,8 +294,8 @@ fun ProfileScreen(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
-            title = "扫电视码",
-            subtitle = "扫描电视二维码，让电视登录当前账号",
+            title = "扫码登录",
+            subtitle = "扫描电视 / 网页二维码，登录当前账号",
             onClick = onOpenTvLogin
         )
         Spacer(Modifier.height(8.dp))

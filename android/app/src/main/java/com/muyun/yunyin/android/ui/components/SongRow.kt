@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.muyun.yunyin.android.api.sourceShortLabel
 import com.muyun.yunyin.android.model.Song
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
 
@@ -112,6 +113,21 @@ fun SongRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
+                val sourceLabel = sourceShortLabel(song.source)
+                if (sourceLabel.isNotBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .background(
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
                 if (song.vip) {
                     Spacer(Modifier.width(6.dp))
                     Text(

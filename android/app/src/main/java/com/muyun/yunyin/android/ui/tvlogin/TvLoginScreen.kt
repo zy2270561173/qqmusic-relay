@@ -28,11 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +63,8 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.muyun.yunyin.android.api.AuthState
 import com.muyun.yunyin.android.api.TvDevice
+import com.muyun.yunyin.android.api.extractWebLoginKey
+import com.muyun.yunyin.android.api.isWebLoginQr
 import com.muyun.yunyin.android.api.extractTvLoginCode
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
@@ -83,6 +87,7 @@ fun TvLoginScreen(
     val authState by auth.state.collectAsState()
     val user = (authState as? AuthState.LoggedIn)?.user
 
+    var mode by remember { mutableStateOf(QrMode.TV) }
     var code by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     var success by remember { mutableStateOf(false) }
@@ -95,20 +100,34 @@ fun TvLoginScreen(
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     }
 
-    fun submit(raw: String) {
-        val normalized = extractTvLoginCode(raw)
+    fun submit(raw: String, forcedMode: QrMode? = null) {
+        val target = forcedMode ?: mode
+        val normalized = if (target == QrMode.WEB) extractWebLoginKey(raw) else extractTvLoginCode(raw)
         if (normalized == null) {
-            error = "二维码不是电视登录码，或验证码不是 8 位"
+            error = if (target == QrMode.WEB) "二维码不是网页登录码，或 key 不足 8 位"
+            else "二维码不是电视登录码，或验证码不是 8 位"
             return
         }
+        mode = target
         code = normalized
         submitting = true
+        success = false
         error = null
         scope.launch {
-            auth.confirmTvLogin(normalized)
+            val result = if (target == QrMode.WEB) {
+                auth.confirmWebLogin(normalized)
+            } else {
+                auth.confirmTvLogin(normalized)
+            }
+            result
                 .onSuccess {
                     success = true
                     error = null
+                    android.widget.Toast.makeText(
+                        context,
+                        if (target == QrMode.WEB) "网页端已登录" else "电视已登录",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
                 }
                 .onFailure {
                     success = false
@@ -128,8 +147,12 @@ fun TvLoginScreen(
         val contents = result.contents
         if (contents.isNullOrBlank()) {
             error = "没有识别到二维码"
+        } else if (isWebLoginQr(contents)) {
+            submit(contents, QrMode.WEB)
+        } else if (contents.contains("tv-login", ignoreCase = true)) {
+            submit(contents, QrMode.TV)
         } else {
-            submit(contents)
+            submit(contents, mode)
         }
     }
 
@@ -141,7 +164,7 @@ fun TvLoginScreen(
             scanLauncher.launch(
                 ScanOptions().apply {
                     setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    setPrompt("扫描电视上的登录二维码")
+                    setPrompt("扫描电视 / 网页登录二维码")
                     setBeepEnabled(false)
                     setOrientationLocked(true)
                 }
@@ -164,7 +187,7 @@ fun TvLoginScreen(
             scanLauncher.launch(
                 ScanOptions().apply {
                     setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    setPrompt("扫描电视上的登录二维码")
+                    setPrompt("扫描电视 / 网页登录二维码")
                     setBeepEnabled(false)
                     setOrientationLocked(true)
                 }
@@ -181,7 +204,7 @@ fun TvLoginScreen(
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        DetailTopBar(onBack = onBack, title = "扫电视码")
+        DetailTopBar(onBack = onBack, title = "扫码登录")
 
         Column(
             modifier = Modifier
@@ -191,7 +214,7 @@ fun TvLoginScreen(
         ) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "用手机扫码确认，电视会自动登录",
+                text = "扫码登录网页端 / 电视端",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold
@@ -223,12 +246,12 @@ fun TvLoginScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "扫描电视二维码",
+                            text = "扫描二维码",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "电视上打开「扫码登录 / 手机点歌」即可看到二维码",
+                            text = "电视或网页端打开「扫码登录」即可看到二维码",
                             style = MaterialTheme.typography.labelSmall,
                             color = extra.textFaint
                         )
@@ -275,9 +298,29 @@ fun TvLoginScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "手动输入",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(10.dp))
+                FilterChip(
+                    selected = mode == QrMode.TV,
+                    onClick = { mode = QrMode.TV; code = ""; error = null; success = false },
+                    label = { Text("电视 code") }
+                )
+                Spacer(Modifier.width(8.dp))
+                FilterChip(
+                    selected = mode == QrMode.WEB,
+                    onClick = { mode = QrMode.WEB; code = ""; error = null; success = false },
+                    label = { Text("网页 key") }
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = "或手动输入验证码",
+                text = if (mode == QrMode.WEB) "手动输入网页登录 key（8 位以上）" else "或手动输入电视验证码（8 位）",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -285,14 +328,18 @@ fun TvLoginScreen(
             OutlinedTextField(
                 value = code,
                 onValueChange = { input ->
-                    code = input.uppercase()
-                        .filter { it.isLetterOrDigit() }
-                        .take(8)
+                    code = if (mode == QrMode.WEB) {
+                        input.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)
+                    } else {
+                        input.uppercase().filter { it.isLetterOrDigit() }.take(8)
+                    }
                     error = null
                     success = false
                 },
-                label = { Text("电视验证码（8 位）") },
-                placeholder = { Text("例如 A1B2C3D4") },
+                label = {
+                    Text(if (mode == QrMode.WEB) "网页登录 key（8 位以上）" else "电视验证码（8 位）")
+                },
+                placeholder = { Text(if (mode == QrMode.WEB) "例如 ab12cd34ef56" else "例如 A1B2C3D4") },
                 singleLine = true,
                 enabled = !submitting,
                 keyboardOptions = KeyboardOptions(
@@ -303,7 +350,7 @@ fun TvLoginScreen(
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = { submit(code) },
-                enabled = code.length == 8 && !submitting && user != null,
+                enabled = (if (mode == QrMode.WEB) code.length >= 8 else code.length == 8) && !submitting && user != null,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
@@ -338,13 +385,14 @@ fun TvLoginScreen(
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "电视已登录",
+                            text = if (mode == QrMode.WEB) "网页端已登录" else "电视已登录",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "电视会自动进入当前账号，可继续点歌。",
+                            text = if (mode == QrMode.WEB) "网页端会自动进入当前账号。"
+                            else "电视会自动进入当前账号，可继续点歌。",
                             style = MaterialTheme.typography.labelSmall,
                             color = extra.textFaint
                         )
@@ -441,3 +489,5 @@ fun TvLoginScreen(
         )
     }
 }
+
+private enum class QrMode { TV, WEB }

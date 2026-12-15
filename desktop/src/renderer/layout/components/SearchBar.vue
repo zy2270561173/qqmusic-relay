@@ -75,6 +75,18 @@
                 <i class="iconfont icon-xiasanjiaoxing text-[10px]" />
               </div>
             </n-dropdown>
+            <n-dropdown
+              v-if="isSearchExpanded"
+              trigger="hover"
+              :options="searchSourceOptions"
+              @select="selectSearchSource"
+              @mousedown.prevent
+            >
+              <div class="type-chip source-chip" @mousedown.prevent>
+                <span>{{ searchSourceLabel }}</span>
+                <i class="iconfont icon-xiasanjiaoxing text-[10px]" />
+              </div>
+            </n-dropdown>
           </div>
         </template>
         <div class="suggestions-box">
@@ -91,7 +103,8 @@
               @mouseenter="highlightedIndex = i"
             >
               <i class="ri-search-line suggest-icon" />
-              <span>{{ s }}</span>
+              <span class="suggest-text">{{ s.text }}</span>
+              <span class="suggest-source">{{ sourceLabel(s.source) }}</span>
             </div>
           </n-scrollbar>
         </div>
@@ -229,7 +242,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { getSearchKeyword } from '@/api/home';
 import { getUserDetail } from '@/api/login';
-import { getSearchSuggestions } from '@/api/search';
+import { getSuggestions, type SearchSuggestion } from '@/api/search';
 import { SEARCH_TYPES, USER_SET_OPTIONS } from '@/const/bar-const';
 import { useDownloadStatus } from '@/hooks/useDownloadStatus';
 import { useSponsor } from '@/hooks/useSponsor';
@@ -372,7 +385,11 @@ const search = () => {
     searchValue.value = hotSearchValue.value;
     return;
   }
-  const q = { keyword: val, type: searchStore.searchType };
+  const q = {
+    keyword: val,
+    type: searchStore.searchType,
+    source: searchStore.searchSource
+  };
   if (router.currentRoute.value.path === '/search-result') {
     searchStore.searchValue = val;
     router.replace({ path: '/search-result', query: q });
@@ -385,7 +402,44 @@ const search = () => {
 const selectSearchType = (key: number) => {
   searchStore.searchType = key;
   if (searchValue.value)
-    router.push({ path: '/search-result', query: { keyword: searchValue.value, type: key } });
+    router.push({
+      path: '/search-result',
+      query: { keyword: searchValue.value, type: key, source: searchStore.searchSource }
+    });
+  nextTick(() => inputRef.value?.focus());
+};
+
+const SEARCH_SOURCE_OPTIONS = [
+  { label: '聚合智能', key: 'aggregate' },
+  { label: 'QQ 音乐', key: 'qq' },
+  { label: '网易云', key: 'netease' },
+  { label: '酷狗', key: 'kugou' },
+  { label: 'B 站', key: 'bilibili' }
+];
+
+const SEARCH_SOURCE_LABELS: Record<string, string> = {
+  aggregate: '聚合智能',
+  qq: 'QQ 音乐',
+  netease: '网易云',
+  kugou: '酷狗',
+  bilibili: 'B 站'
+};
+
+const searchSourceOptions = computed(() => SEARCH_SOURCE_OPTIONS);
+const searchSourceLabel = computed(
+  () => SEARCH_SOURCE_OPTIONS.find((item) => item.key === searchStore.searchSource)?.label || '聚合智能'
+);
+const sourceLabel = (source?: string) => SEARCH_SOURCE_LABELS[String(source || '')] || source || 'QQ 音乐';
+
+const selectSearchSource = (key: string) => {
+  searchStore.searchSource = key as typeof searchStore.searchSource;
+  if (router.currentRoute.value.path === '/search-result' && searchValue.value) {
+    router.replace({
+      path: '/search-result',
+      query: { ...router.currentRoute.value.query, source: key }
+    });
+  }
+  if (searchValue.value.trim()) void debouncedSuggest(searchValue.value);
   nextTick(() => inputRef.value?.focus());
 };
 
@@ -397,7 +451,7 @@ const searchTypeOptions = computed(() => {
     .map((type) => ({ label: t(type.label), key: type.key }));
 });
 
-const suggestions = ref<string[]>([]);
+const suggestions = ref<SearchSuggestion[]>([]);
 const showSuggestions = ref(false);
 const suggestionsLoading = ref(false);
 const highlightedIndex = ref(-1);
@@ -409,16 +463,16 @@ const debouncedSuggest = useDebounceFn(async (kw: string) => {
     return;
   }
   suggestionsLoading.value = true;
-  suggestions.value = await getSearchSuggestions(kw);
+  suggestions.value = await getSuggestions(kw, searchStore.searchSource, 8);
   suggestionsLoading.value = false;
   showSuggestions.value = suggestions.value.length > 0;
   highlightedIndex.value = -1;
-}, 300);
+}, 250);
 
 const handleInput = (v: string) => debouncedSuggest(v);
 
-const selectSuggestion = (s: string) => {
-  searchValue.value = s;
+const selectSuggestion = (s: SearchSuggestion) => {
+  searchValue.value = s.text;
   showSuggestions.value = false;
   search();
 };
@@ -447,6 +501,17 @@ const handleKeydown = (e: KeyboardEvent) => {
     showSuggestions.value = false;
   }
 };
+
+// 路由带 source 进入搜索页时，同步回搜索框的接口源
+watch(
+  () => route.query.source,
+  (value) => {
+    if (typeof value === 'string' && value in SEARCH_SOURCE_LABELS) {
+      searchStore.searchSource = value as typeof searchStore.searchSource;
+    }
+  },
+  { immediate: true }
+);
 
 // ── User / misc ───────────────────────────────────────
 const loadHotSearch = async () => {
@@ -964,6 +1029,45 @@ onMounted(() => {
   display: flex;
   justify-content: center;
   padding: 12px;
+}
+
+.suggest-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggest-source {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #6b7280;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.dark .suggest-source {
+  background: #1f2937;
+  color: #9ca3af;
+}
+
+.source-chip {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+.dark .source-chip {
+  background: rgba(79, 70, 229, 0.15);
+  color: #a5b4fc;
+}
+.source-chip:hover {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+.dark .source-chip:hover {
+  background: rgba(79, 70, 229, 0.25);
+  color: #c7d2fe;
 }
 
 /* ── Nav page title ──────────────────────────────────── */

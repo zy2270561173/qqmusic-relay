@@ -155,7 +155,8 @@ const handleSearch = (keyword: string, type?: number) => {
     path: '/search-result',
     query: {
       keyword,
-      type: searchType
+      type: searchType,
+      source: searchStore.searchSource
     }
   });
 };

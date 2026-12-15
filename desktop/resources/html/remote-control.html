@@ -4445,6 +4445,409 @@
         }
       }
 
+      /* ==================== 多音源搜索 / 搜索联想 ==================== */
+      .topbar-search {
+        gap: 6px;
+      }
+
+      .topbar-search input {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 0;
+      }
+
+      .top-source-select {
+        flex: none;
+        height: 38px;
+        max-width: 112px;
+        padding: 0 22px 0 10px;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        background: var(--bg-input);
+        color: var(--text-2);
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        outline: none;
+      }
+
+      .top-source-select:focus {
+        border-color: var(--primary-color);
+        background: var(--bg-card);
+        box-shadow: 0 0 0 3px var(--primary-soft);
+      }
+
+      .home-search-field {
+        position: relative;
+        display: flex;
+        flex: 1;
+        min-width: 0;
+      }
+
+      .home-search-field .input {
+        flex: 1;
+        width: 100%;
+        min-width: 0;
+      }
+
+      .home-source-select {
+        flex: none;
+        height: 44px;
+        max-width: 118px;
+        padding: 0 26px 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--bg-card);
+        color: var(--text-2);
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        outline: none;
+      }
+
+      .search-field {
+        position: relative;
+        display: flex;
+        flex: 1;
+        min-width: 180px;
+      }
+
+      .search-field .input {
+        flex: 1;
+        width: 100%;
+        min-width: 0;
+      }
+
+      .search-panel .source-select {
+        flex: none;
+        min-width: 104px;
+      }
+
+      .suggest-panel {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        z-index: 90;
+        max-height: min(320px, 48vh);
+        padding: 4px;
+        overflow-y: auto;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg-card);
+        box-shadow: var(--shadow-lg);
+      }
+
+      .suggest-item {
+        display: block;
+        width: 100%;
+        padding: 8px 10px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text);
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1.5;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
+
+      .suggest-item:hover,
+      .suggest-item.active {
+        background: var(--primary-soft);
+        color: var(--primary-color);
+      }
+
+      /* 首页搜索联想可以浮出 hero 卡片 */
+      .hero-card {
+        overflow: visible;
+      }
+
+      .hero-card::after {
+        right: 18px;
+        bottom: 4px;
+        font-size: 120px;
+      }
+
+      .source-tag {
+        display: inline-flex;
+        align-items: center;
+        flex: none;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 5px;
+        background: var(--bg-input);
+        color: var(--text-2);
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: 0.2px;
+        white-space: nowrap;
+        vertical-align: middle;
+      }
+
+      .source-tag.source-qq {
+        background: rgba(34, 197, 94, 0.14);
+        color: #15803d;
+      }
+
+      .source-tag.source-netease {
+        background: rgba(239, 68, 68, 0.12);
+        color: #dc2626;
+      }
+
+      .source-tag.source-kugou {
+        background: rgba(59, 130, 246, 0.12);
+        color: #2563eb;
+      }
+
+      .source-tag.source-bilibili {
+        background: rgba(236, 72, 153, 0.12);
+        color: #db2777;
+      }
+
+      .source-tag.source-aggregate {
+        background: rgba(139, 92, 246, 0.12);
+        color: #7c3aed;
+      }
+
+      html[data-theme='dark'] .source-tag.source-qq {
+        color: #86efac;
+      }
+
+      html[data-theme='dark'] .source-tag.source-netease {
+        color: #fca5a5;
+      }
+
+      html[data-theme='dark'] .source-tag.source-kugou {
+        color: #93c5fd;
+      }
+
+      html[data-theme='dark'] .source-tag.source-bilibili {
+        color: #f9a8d4;
+      }
+
+      html[data-theme='dark'] .source-tag.source-aggregate {
+        color: #c4b5fd;
+      }
+
+      .song-title-line,
+      .q-title-line,
+      .hq-title-line,
+      .top-now-title-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .song-title-line .song-name,
+      .song-title-line h2,
+      .q-title-line .q-name,
+      .hq-title-line .hq-name,
+      .top-now-title-line .top-now-title {
+        flex: 0 1 auto;
+        min-width: 0;
+      }
+
+      /* ==================== 邮箱验证码 / 扫码登录 ==================== */
+      .ds-tabs {
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: 100%;
+      }
+
+      .ds-code-row {
+        display: flex;
+        align-items: stretch;
+        gap: 8px;
+      }
+
+      .ds-code-row input {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .ds-code-btn {
+        flex: none;
+        min-height: 46px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--bg-card);
+        color: var(--primary-color);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          border-color 0.15s ease,
+          opacity 0.15s ease;
+      }
+
+      .ds-code-btn:hover {
+        border-color: var(--primary-color);
+        background: var(--primary-soft);
+      }
+
+      .ds-code-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .ds-modal .field .ds-status {
+        margin-top: 2px;
+        padding: 8px 10px;
+      }
+
+      .qr-login-panel {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+      }
+
+      .qr-login-code-wrap {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 196px;
+        height: 196px;
+        padding: 12px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: #fff;
+      }
+
+      .qr-login-image {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .qr-login-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        border: none;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.9);
+        color: #1f2329;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.6;
+        text-align: center;
+        cursor: pointer;
+      }
+
+      .qr-login-overlay:hover {
+        background: rgba(255, 255, 255, 0.98);
+      }
+
+      .qr-login-status {
+        width: 100%;
+        color: var(--text-2);
+        font-size: 12px;
+        line-height: 1.6;
+        text-align: center;
+      }
+
+      .qr-login-status.error {
+        color: var(--danger-color);
+      }
+
+      .qr-login-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        width: 100%;
+      }
+
+      .qr-login-meta-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        color: var(--text-3);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+
+      .qr-login-meta-label {
+        flex: none;
+        color: var(--text-3);
+      }
+
+      .qr-login-code {
+        min-width: 0;
+        color: var(--text-2);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        line-height: 1.5;
+        word-break: break-all;
+        user-select: all;
+      }
+
+      .qr-login-tip {
+        width: 100%;
+      }
+
+      .qr-login-refresh {
+        min-height: 38px;
+        font-size: 12px;
+      }
+
+      @media (max-width: 960px) {
+        .top-source-select {
+          display: none;
+        }
+      }
+
+      @media (max-width: 600px) {
+        .home-source-select {
+          max-width: 104px;
+          padding-left: 10px;
+          font-size: 11px;
+        }
+
+        .home-search-field {
+          min-width: 0;
+        }
+
+        .search-panel .search-field {
+          flex-basis: 100%;
+        }
+
+        .source-tag {
+          height: 17px;
+          font-size: 9px;
+        }
+
+        .qr-login-code-wrap {
+          width: 180px;
+          height: 180px;
+        }
+
+        .qr-login-meta-row {
+          font-size: 10px;
+        }
+
+        .qr-login-code {
+          font-size: 10px;
+        }
+      }
+
     </style>
   </head>
   <body>
@@ -4539,11 +4942,22 @@
           <form id="topSearchForm" class="topbar-search" role="search">
             <svg class="ico" aria-hidden="true"><use href="#i-search"></use></svg>
             <input id="topSearchInput" type="search" placeholder="搜索歌曲、歌手，点歌加入队列" autocomplete="off" enterkeyhint="search" aria-label="搜索歌曲" />
+            <select id="topSourceSelect" class="source-select top-source-select" title="接口源" aria-label="接口源">
+              <option value="aggregate" selected>聚合智能</option>
+              <option value="qq">QQ音乐</option>
+              <option value="netease">网易云</option>
+              <option value="kugou">酷狗</option>
+              <option value="bilibili">B站</option>
+            </select>
+            <div id="topSuggest" class="suggest-panel" role="listbox" aria-label="搜索联想" hidden></div>
           </form>
           <button class="top-now" type="button" data-view="lyrics" title="查看歌词">
             <img id="topSongCover" alt="" />
             <span class="top-now-text">
-              <span id="topSongTitle" class="top-now-title">未在播放</span>
+              <span class="top-now-title-line">
+                <span id="topSongTitle" class="top-now-title">未在播放</span>
+                <span id="topSourceTag" class="source-tag" hidden></span>
+              </span>
               <span id="topSongArtist" class="top-now-artist">--</span>
             </span>
           </button>
@@ -4579,7 +4993,17 @@
                   <h3>把此刻想听的歌，点给正在播放的它</h3>
                   <p>手机、平板或另一台电脑打开这个页面就能点歌。搜索歌曲、挑选推荐歌单，或者查看队列，所有操作都会实时同步到桌面端。</p>
                   <form id="homeSearchForm" class="home-search" role="search">
-                    <input id="homeSearchInput" class="input" type="search" placeholder="搜索歌曲、歌手" autocomplete="off" aria-label="搜索歌曲" />
+                    <div class="home-search-field">
+                      <input id="homeSearchInput" class="input" type="search" placeholder="搜索歌曲、歌手" autocomplete="off" aria-label="搜索歌曲" />
+                      <div id="homeSuggest" class="suggest-panel" role="listbox" aria-label="搜索联想" hidden></div>
+                    </div>
+                    <select id="homeSourceSelect" class="source-select home-source-select" title="接口源" aria-label="接口源">
+                      <option value="aggregate" selected>聚合智能</option>
+                      <option value="qq">QQ音乐</option>
+                      <option value="netease">网易云</option>
+                      <option value="kugou">酷狗</option>
+                      <option value="bilibili">B站</option>
+                    </select>
                     <button class="btn-accent" type="submit">搜索点歌</button>
                   </form>
                   <div class="hero-chips">
@@ -4634,12 +5058,22 @@
             <div class="view-head">
               <div>
                 <h2>搜索点歌</h2>
-                <p>搜索 QQ 音乐曲库，点「点歌」加入桌面端播放队列；也可以直接发送到本机播放。</p>
+                <p>支持 QQ 音乐、网易云、酷狗、B站与聚合智能搜索；点「点歌」加入桌面端播放队列，也可以直接发送到本机播放。</p>
               </div>
             </div>
             <section class="card">
               <div class="search-panel">
-                <input id="searchInput" class="input" type="search" placeholder="搜索歌曲 / 歌手" enterkeyhint="search" autocomplete="off" />
+                <div class="search-field">
+                  <input id="searchInput" class="input" type="search" placeholder="搜索歌曲 / 歌手" enterkeyhint="search" autocomplete="off" />
+                  <div id="searchSuggest" class="suggest-panel" role="listbox" aria-label="搜索联想" hidden></div>
+                </div>
+                <select id="searchSource" class="select source-select" title="接口源" aria-label="接口源">
+                  <option value="aggregate" selected>聚合智能</option>
+                  <option value="qq">QQ音乐</option>
+                  <option value="netease">网易云</option>
+                  <option value="kugou">酷狗</option>
+                  <option value="bilibili">B站</option>
+                </select>
                 <select id="priority" class="select" aria-label="点歌优先级">
                   <option value="next">下一首播放</option>
                   <option value="end">加到队列末尾</option>
@@ -4894,7 +5328,10 @@
               <div class="player-now-inner" id="playerCard">
                 <img id="songCover" class="cover" alt="封面" />
                 <div class="song-info">
-                  <h2 id="songTitle">未在播放</h2>
+                  <div class="song-title-line">
+                    <h2 id="songTitle">未在播放</h2>
+                    <span id="playerSourceTag" class="source-tag" hidden></span>
+                  </div>
                   <p class="now-artist" id="songArtist">--</p>
                   <div class="state-line"><span class="state-dot"></span><span id="playState">未播放</span></div>
                 </div>
@@ -5162,11 +5599,12 @@
           <p id="loginSubtitle" class="ds-subtitle">登录后聊天室会显示你的昵称与头像；不登录也可以点歌。</p>
         </div>
         <div class="ds-body">
-          <div class="auth-tabs ds-tabs">
-            <button id="authTabLogin" class="auth-tab active" type="button">登录</button>
-            <button id="authTabRegister" class="auth-tab" type="button">注册</button>
+          <div class="auth-tabs ds-tabs" role="tablist" aria-label="登录方式">
+            <button id="authTabLogin" class="auth-tab active" type="button" role="tab" aria-selected="true">登录</button>
+            <button id="authTabRegister" class="auth-tab" type="button" role="tab" aria-selected="false">注册</button>
+            <button id="authTabQr" class="auth-tab" type="button" role="tab" aria-selected="false">扫码登录</button>
           </div>
-          <div class="ds-tip ds-tip-green">
+          <div id="loginTip" class="ds-tip ds-tip-green">
             <svg class="ico" aria-hidden="true"><use href="#i-info"></use></svg>
             <p>账号密码只会提交给桌面端代理，不会保存在浏览器；登录后头像和昵称会同步显示在聊天室。</p>
           </div>
@@ -5187,15 +5625,39 @@
               <input id="registerUsername" type="text" autocomplete="username" placeholder="创建一个用户名" />
             </div>
             <div class="field">
+              <label for="registerEmail">邮箱</label>
+              <input id="registerEmail" type="email" autocomplete="email" placeholder="用于接收注册验证码" />
+            </div>
+            <div class="field">
+              <label for="registerEmailCode">验证码</label>
+              <div class="ds-code-row">
+                <input id="registerEmailCode" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" placeholder="输入邮箱验证码" />
+                <button id="sendRegisterCodeBtn" class="ds-code-btn" type="button">发送验证码</button>
+              </div>
+              <div id="registerCodeStatus" class="ds-status" hidden></div>
+            </div>
+            <div class="field">
               <label for="registerPassword">密码</label>
               <input id="registerPassword" type="password" autocomplete="new-password" placeholder="设置密码" />
             </div>
-            <div class="field">
-              <label for="registerEmail">邮箱（选填）</label>
-              <input id="registerEmail" type="email" autocomplete="email" placeholder="用于找回密码" />
-            </div>
             <button class="ds-primary ds-submit" type="submit">注册</button>
           </form>
+          <div id="qrLoginPanel" class="qr-login-panel" hidden>
+            <div class="qr-login-code-wrap">
+              <img id="qrLoginImage" class="qr-login-image" alt="登录二维码" hidden />
+              <button id="qrLoginOverlay" class="qr-login-overlay" type="button" hidden>二维码已过期，点击刷新</button>
+            </div>
+            <div id="qrLoginStatus" class="qr-login-status">正在生成登录二维码…</div>
+            <div class="qr-login-meta">
+              <div class="qr-login-meta-row"><span class="qr-login-meta-label">Key</span><code id="qrLoginKey" class="qr-login-code"></code></div>
+              <div class="qr-login-meta-row"><span class="qr-login-meta-label">二维码内容</span><code id="qrLoginUrl" class="qr-login-code"></code></div>
+            </div>
+            <div class="ds-tip ds-tip-green qr-login-tip">
+              <svg class="ico" aria-hidden="true"><use href="#i-info"></use></svg>
+              <p>用手机 App → 我的 → 扫码登录 扫这个二维码</p>
+            </div>
+            <button id="qrLoginRefreshBtn" class="ds-secondary qr-login-refresh" type="button">刷新二维码</button>
+          </div>
           <div id="authError" class="ds-status error" hidden></div>
         </div>
         <div class="ds-foot">
@@ -5231,8 +5693,31 @@
         var DEFAULT_COVER =
           "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%238E8E93'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z'/%3E%3C/svg%3E";
         var REQUESTER_KEY = 'yunyin.remote.requester';
-        var DEFAULT_REQUESTER = '网页';
+        var DEFAULT_REQUESTER = '网页访客';
         var MAX_REQUEST_SONGS = 500;
+
+        // ==================== 多音源 ====================
+        var SOURCE_OPTIONS = [
+          { value: 'aggregate', label: '聚合智能' },
+          { value: 'qq', label: 'QQ音乐' },
+          { value: 'netease', label: '网易云' },
+          { value: 'kugou', label: '酷狗' },
+          { value: 'bilibili', label: 'B站' }
+        ];
+        var SOURCE_LABELS = {
+          aggregate: '聚合',
+          qq: 'QQ',
+          netease: '网易云',
+          kugou: '酷狗',
+          bilibili: 'B站'
+        };
+        var SOURCE_FULL_LABELS = {
+          aggregate: '聚合智能',
+          qq: 'QQ音乐',
+          netease: '网易云',
+          kugou: '酷狗',
+          bilibili: 'B站'
+        };
 
         // ==================== 外观设置常量 ====================
         var APPEARANCE_KEY = 'yunyin.remote.appearance';
@@ -5277,6 +5762,7 @@
           playerBar: $('playerBar'),
           songCover: $('songCover'),
           songTitle: $('songTitle'),
+          playerSourceTag: $('playerSourceTag'),
           songArtist: $('songArtist'),
           playState: $('playState'),
           playBtn: $('playBtn'),
@@ -5310,6 +5796,9 @@
           refreshBtn: $('refreshBtn'),
           topSearchForm: $('topSearchForm'),
           topSearchInput: $('topSearchInput'),
+          topSourceSelect: $('topSourceSelect'),
+          topSuggest: $('topSuggest'),
+          topSourceTag: $('topSourceTag'),
           topSongCover: $('topSongCover'),
           topSongTitle: $('topSongTitle'),
           topSongArtist: $('topSongArtist'),
@@ -5319,12 +5808,16 @@
           homeGreeting: $('homeGreeting'),
           homeSearchForm: $('homeSearchForm'),
           homeSearchInput: $('homeSearchInput'),
+          homeSourceSelect: $('homeSourceSelect'),
+          homeSuggest: $('homeSuggest'),
           homePlaylistCards: $('homePlaylistCards'),
           homePlaylistsRefresh: $('homePlaylistsRefresh'),
           homeQueue: $('homeQueue'),
           homeQueueCount: $('homeQueueCount'),
           priority: $('priority'),
           searchInput: $('searchInput'),
+          searchSource: $('searchSource'),
+          searchSuggest: $('searchSuggest'),
           searchBtn: $('searchBtn'),
           searchResults: $('searchResults'),
           searchFooter: $('searchFooter'),
@@ -5408,6 +5901,7 @@
           loginModalClose: $('loginModalClose'),
           loginTitle: $('loginTitle'),
           loginSubtitle: $('loginSubtitle'),
+          loginTip: $('loginTip'),
           loginGuestBtn: $('loginGuestBtn'),
           confirmModal: $('confirmModal'),
           confirmTitle: $('confirmTitle'),
@@ -5416,6 +5910,14 @@
           confirmCancel: $('confirmCancel'),
           authTabLogin: $('authTabLogin'),
           authTabRegister: $('authTabRegister'),
+          authTabQr: $('authTabQr'),
+          qrLoginPanel: $('qrLoginPanel'),
+          qrLoginImage: $('qrLoginImage'),
+          qrLoginOverlay: $('qrLoginOverlay'),
+          qrLoginStatus: $('qrLoginStatus'),
+          qrLoginKey: $('qrLoginKey'),
+          qrLoginUrl: $('qrLoginUrl'),
+          qrLoginRefreshBtn: $('qrLoginRefreshBtn'),
           loginForm: $('loginForm'),
           loginUsername: $('loginUsername'),
           loginPassword: $('loginPassword'),
@@ -5423,6 +5925,9 @@
           registerUsername: $('registerUsername'),
           registerPassword: $('registerPassword'),
           registerEmail: $('registerEmail'),
+          registerEmailCode: $('registerEmailCode'),
+          sendRegisterCodeBtn: $('sendRegisterCodeBtn'),
+          registerCodeStatus: $('registerCodeStatus'),
           authError: $('authError'),
           authHint: $('authHint'),
           authRetryBtn: $('authRetryBtn'),
@@ -5490,6 +5995,7 @@
           },
           search: {
             keywords: '',
+            source: 'aggregate',
             page: 0,
             limit: 50,
             hasMore: false,
@@ -5621,40 +6127,93 @@
           return data || {};
         }
 
+        function artistNameOf(item) {
+          if (!item) return '';
+          if (typeof item === 'string') return item;
+          return item.name || item.artist || item.title || '';
+        }
+
         function songArtist(song) {
           if (!song) return '';
           if (Array.isArray(song.ar) && song.ar.length) {
-            return song.ar
-              .map(function (item) {
-                return item && item.name;
-              })
-              .filter(Boolean)
-              .join(' / ');
+            return song.ar.map(artistNameOf).filter(Boolean).join(' / ');
           }
           if (Array.isArray(song.artists) && song.artists.length) {
-            return song.artists
-              .map(function (item) {
-                return item && item.name;
-              })
-              .filter(Boolean)
-              .join(' / ');
+            return song.artists.map(artistNameOf).filter(Boolean).join(' / ');
           }
-          return song.artist || '';
+          if (Array.isArray(song.singer) && song.singer.length) {
+            return song.singer.map(artistNameOf).filter(Boolean).join(' / ');
+          }
+          var artist = song.artist || song.singer || song.singerName || '';
+          if (Array.isArray(artist)) return artist.map(artistNameOf).filter(Boolean).join(' / ');
+          return typeof artist === 'string' ? artist : '';
+        }
+
+        function songNameOf(song) {
+          if (!song) return '';
+          var name = song.name || song.title || song.songname || song.songName || '';
+          return typeof name === 'string' ? name : '';
+        }
+
+        function songAlbumOf(song) {
+          if (!song) return '';
+          var album = song.al || song.album;
+          if (album && typeof album === 'object') return album.name || album.title || '';
+          if (typeof album === 'string') return album;
+          return song.albumName || song.album_name || '';
+        }
+
+        function songCoverOf(song) {
+          if (!song) return '';
+          var album = song.al || song.album;
+          return (
+            song.picUrl ||
+            song.pic ||
+            song.cover ||
+            song.coverUrl ||
+            song.cover_url ||
+            song.img ||
+            (album && typeof album === 'object' ? album.picUrl || album.cover || '' : '') ||
+            ''
+          );
+        }
+
+        function prepareSearchSong(raw, selectedSource) {
+          if (!raw || typeof raw !== 'object') return raw;
+          var song = raw;
+          var detected = songSource(raw);
+          var fallback = selectedSource && selectedSource !== 'aggregate' ? selectedSource : '';
+          var target = detected || fallback;
+          var needCopy = false;
+          if (target && raw.source !== target) needCopy = true;
+          if (!raw.name && songNameOf(raw)) needCopy = true;
+          if (!raw.artist && songArtist(raw)) needCopy = true;
+          if (!raw.album && songAlbumOf(raw)) needCopy = true;
+          if (!raw.picUrl && songCoverOf(raw)) needCopy = true;
+          if (needCopy) song = Object.assign({}, raw);
+          if (target && song.source !== target) song.source = target;
+          if (!song.name && songNameOf(raw)) song.name = songNameOf(raw);
+          if (!song.artist && songArtist(raw)) song.artist = songArtist(raw);
+          if (!song.album && songAlbumOf(raw)) song.album = songAlbumOf(raw);
+          if (!song.picUrl && songCoverOf(raw)) song.picUrl = songCoverOf(raw);
+          if (!song.duration && Number(raw.dt || raw.interval || 0) > 0) {
+            song.duration = Number(raw.dt || raw.interval);
+          }
+          return song;
         }
 
         /** 把成员库/收藏里的 SongResult 归一成点歌接口需要的精简结构 */
         function normalizeSong(raw) {
           var song = raw && typeof raw === 'object' ? raw : {};
-          var al = song.al || song.album || {};
           var artist = songArtist(song);
-          if (!artist && typeof song.artist === 'string') artist = song.artist;
           return {
             id: song.id !== undefined && song.id !== null ? song.id : song.songid || song.mid || '',
-            name: song.name || song.title || '',
+            name: songNameOf(song),
             artist: artist || '',
-            album: (al && al.name) || (typeof song.album === 'string' ? song.album : '') || '',
-            picUrl: song.picUrl || (al && al.picUrl) || '',
-            duration: Number(song.dt || song.duration || 0)
+            album: songAlbumOf(song),
+            picUrl: songCoverOf(song),
+            duration: Number(song.dt || song.duration || 0),
+            source: songSource(song) || song.source || ''
           };
         }
 
@@ -5684,8 +6243,115 @@
 
         // ==================== 点歌人 ====================
         // 远程页不再提供昵称输入，统一以「网页」身份点歌
+        function getAccountDisplayName() {
+          var user = state.account.user;
+          if (!user) return '';
+          var name = typeof user.nickname === 'string' ? user.nickname : '';
+          if (!name) name = typeof user.username === 'string' ? user.username : '';
+          return name.trim();
+        }
+
         function getRequester() {
-          return DEFAULT_REQUESTER;
+          return getAccountDisplayName() || DEFAULT_REQUESTER;
+        }
+
+        function normalizeSource(raw) {
+          var value = String(raw || '')
+            .trim()
+            .toLowerCase();
+          if (!value) return '';
+          if (
+            value === 'aggregate' ||
+            value === 'smart' ||
+            value === 'all' ||
+            value === 'auto' ||
+            value === '聚合' ||
+            value === '聚合智能'
+          ) {
+            return 'aggregate';
+          }
+          if (value === 'qq' || value === 'qqmusic' || value === 'tencent' || value === 'qq音乐') {
+            return 'qq';
+          }
+          if (
+            value === 'netease' ||
+            value === 'ne' ||
+            value === '163' ||
+            value === 'wangyi' ||
+            value === '网易云' ||
+            value === '网易云音乐'
+          ) {
+            return 'netease';
+          }
+          if (value === 'kugou' || value === 'kg' || value === '酷狗' || value === '酷狗音乐') {
+            return 'kugou';
+          }
+          if (
+            value === 'bilibili' ||
+            value === 'bili' ||
+            value === 'b站' ||
+            value === 'bilibili音乐'
+          ) {
+            return 'bilibili';
+          }
+          return '';
+        }
+
+        function songSource(song) {
+          if (!song) return '';
+          return normalizeSource(
+            song.source ||
+              song.platform ||
+              song.sourceType ||
+              song.source_type ||
+              song.provider ||
+              song.origin ||
+              song.adapter
+          );
+        }
+
+        function setSourceTag(tag, rawSource) {
+          if (!tag) return;
+          var source = normalizeSource(rawSource);
+          if (!source) {
+            tag.hidden = true;
+            tag.textContent = '';
+            tag.className = 'source-tag';
+            tag.removeAttribute('title');
+            return;
+          }
+          tag.hidden = false;
+          tag.textContent = SOURCE_LABELS[source] || source;
+          tag.className = 'source-tag source-' + source;
+          tag.title = '来源：' + (SOURCE_FULL_LABELS[source] || source);
+        }
+
+        function createSourceTag(rawSource) {
+          var source = normalizeSource(rawSource);
+          if (!source) return null;
+          var tag = document.createElement('span');
+          setSourceTag(tag, source);
+          return tag;
+        }
+
+        function readResponseMessage(data, fallback) {
+          if (!data) return fallback || '';
+          var root = data.data && typeof data.data === 'object' ? data.data : null;
+          var candidates = [
+            data.message,
+            data.msg,
+            data.error,
+            data.detail,
+            root && root.message,
+            root && root.msg,
+            root && root.error
+          ];
+          for (var i = 0; i < candidates.length; i += 1) {
+            if (typeof candidates[i] === 'string' && candidates[i].trim()) {
+              return candidates[i].trim();
+            }
+          }
+          return fallback || '';
         }
 
         function initRequester() {
@@ -5860,18 +6526,22 @@
           var song = state.currentSong;
           var hasSong = !!(song && song.id);
           var artist = songArtist(song);
+          var name = hasSong ? songNameOf(song) || '未知歌曲' : '未在播放';
+          var source = hasSong ? songSource(song) : '';
 
-          el.songTitle.textContent = hasSong ? song.name || '未知歌曲' : '未在播放';
+          el.songTitle.textContent = name;
           el.songArtist.textContent = hasSong ? artist || '未知歌手' : '--';
-          setImage(el.songCover, hasSong ? song.picUrl : '');
+          setImage(el.songCover, hasSong ? songCoverOf(song) : '');
+          setSourceTag(el.playerSourceTag, source);
+          setSourceTag(el.topSourceTag, source);
 
           // 顶栏迷你当前歌曲 + 歌词页
-          el.topSongTitle.textContent = hasSong ? song.name || '未知歌曲' : '未在播放';
+          el.topSongTitle.textContent = name;
           el.topSongArtist.textContent = hasSong ? artist || '未知歌手' : '--';
-          setImage(el.topSongCover, hasSong ? song.picUrl : '');
-          el.lyricsTitle.textContent = hasSong ? song.name || '未知歌曲' : '未在播放';
+          setImage(el.topSongCover, hasSong ? songCoverOf(song) : '');
+          el.lyricsTitle.textContent = name;
           el.lyricsArtist.textContent = hasSong ? artist || '未知歌手' : '--';
-          setImage(el.lyricsCover, hasSong ? song.picUrl : '');
+          setImage(el.lyricsCover, hasSong ? songCoverOf(song) : '');
 
           var playing = state.isPlaying && hasSong;
           el.playerCard.classList.toggle('playing', playing);
@@ -5884,15 +6554,15 @@
           el.playBtnText.textContent = playing ? '暂停' : '播放';
 
           if (hasSong) {
-            document.title = (playing ? '▶ ' : '') + song.name + ' - 沄音点歌台';
+            document.title = (playing ? '▶ ' : '') + name + ' - 沄音点歌台';
           } else {
             document.title = '沄音 点歌台';
           }
 
           // 全屏播放视图
-          el.fsTitle.textContent = hasSong ? song.name || '未知歌曲' : '未在播放';
+          el.fsTitle.textContent = name;
           el.fsArtist.textContent = hasSong ? artist || '未知歌手' : '--';
-          setImage(el.fsCover, hasSong ? song.picUrl : '');
+          setImage(el.fsCover, hasSong ? songCoverOf(song) : '');
           el.fsPlayState.textContent = playing ? '正在播放' : hasSong ? '已暂停' : '未播放';
           el.fsView.classList.toggle('playing', playing);
           el.fsPlayIcon.innerHTML = playing
@@ -6224,17 +6894,24 @@
           thumb.className = 'song-thumb';
           thumb.loading = 'lazy';
           thumb.alt = '';
-          setImage(thumb, song.picUrl);
+          setImage(thumb, songCoverOf(song));
 
           var meta = document.createElement('div');
           meta.className = 'song-meta';
+          var titleLine = document.createElement('div');
+          titleLine.className = 'song-title-line';
           var name = document.createElement('div');
           name.className = 'song-name';
-          name.textContent = song.name || '未知歌曲';
+          name.textContent = songNameOf(song) || '未知歌曲';
+          titleLine.appendChild(name);
+          var displaySource = songSource(song) || normalizeSource(options.fallbackSource);
+          var sourceTag = createSourceTag(displaySource);
+          if (sourceTag) titleLine.appendChild(sourceTag);
           var sub = document.createElement('div');
           sub.className = 'song-sub';
-          sub.textContent = [song.artist, song.album].filter(Boolean).join(' · ') || '未知歌手';
-          meta.appendChild(name);
+          sub.textContent =
+            [songArtist(song), songAlbumOf(song)].filter(Boolean).join(' · ') || '未知歌手';
+          meta.appendChild(titleLine);
           meta.appendChild(sub);
 
           var actions = document.createElement('div');
@@ -6303,6 +6980,10 @@
           el.searchNextBtn.disabled = search.loading || !search.hasMore;
         }
 
+        function currentSearchSource() {
+          return normalizeSource(state.search.source) || normalizeSource(el.searchSource && el.searchSource.value) || 'aggregate';
+        }
+
         async function fetchSearchPage(page) {
           var search = state.search;
           if (search.loading) return;
@@ -6310,27 +6991,43 @@
           el.searchBtn.disabled = true;
           el.searchBtn.textContent = '搜索中';
           updateSearchFooter();
+          var source = currentSearchSource();
 
           try {
-            var data = await api(
-              '/api/search?keywords=' +
-                encodeURIComponent(search.keywords) +
-                '&page=' +
-                page +
-                '&limit=' +
-                search.limit
-            );
+            var query =
+              'keyword=' +
+              encodeURIComponent(search.keywords) +
+              '&keywords=' +
+              encodeURIComponent(search.keywords) +
+              '&source=' +
+              encodeURIComponent(source) +
+              '&page=' +
+              page +
+              '&limit=' +
+              search.limit;
+            var data = await api('/api/search?' + query);
+            if (data && data.success === false) {
+              throw new Error(readResponseMessage(data, '搜索失败'));
+            }
             if (data.code && data.code !== 200) {
               throw new Error(data.message || '搜索失败');
             }
-            var songs = data.songs || [];
+            var rawSongs = Array.isArray(data.songs)
+              ? data.songs
+              : data.data && Array.isArray(data.data.songs)
+                ? data.data.songs
+                : [];
+            var songs = rawSongs.map(function (song) {
+              return prepareSearchSong(song, source);
+            });
             search.page = page;
             search.songs = songs;
             search.hasMore =
               data.hasMore === true ||
               (data.hasMore === undefined && songs.length >= search.limit);
             renderSongRows(el.searchResults, songs, {
-              emptyText: page === 1 ? '没有找到歌曲，换个关键词试试' : '这一页没有歌曲了'
+              emptyText: page === 1 ? '没有找到歌曲，换个关键词试试' : '这一页没有歌曲了',
+              fallbackSource: source
             });
           } catch (error) {
             if (page === 1) {
@@ -6363,6 +7060,7 @@
           el.topSearchInput.value = keywords;
           el.homeSearchInput.value = keywords;
           search.keywords = keywords;
+          search.source = currentSearchSource();
           search.page = 0;
           search.songs = [];
           search.hasMore = true;
@@ -6379,6 +7077,308 @@
           if (!Number.isFinite(target) || target < 1 || target === search.page) return;
           if (target > search.page && !search.hasMore) return;
           void fetchSearchPage(target);
+        }
+
+
+        // ==================== 接口源 / 搜索联想 ====================
+        var suggestionControllers = [];
+        var suggestApiUnavailable = false;
+
+        function syncSourceSelects() {
+          var source = normalizeSource(state.search.source) || 'aggregate';
+          state.search.source = source;
+          [el.topSourceSelect, el.homeSourceSelect, el.searchSource].forEach(function (select) {
+            if (select) select.value = source;
+          });
+        }
+
+        function closeAllSuggestionPanels() {
+          suggestionControllers.forEach(function (controller) {
+            controller.close();
+          });
+        }
+
+        function applySearchSource(value, keywordInput) {
+          state.search.source = normalizeSource(value) || 'aggregate';
+          syncSourceSelects();
+          closeAllSuggestionPanels();
+          var keyword = keywordInput ? String(keywordInput.value || '').trim() : '';
+          if (!keyword) return;
+          el.searchInput.value = keyword;
+          el.topSearchInput.value = keyword;
+          el.homeSearchInput.value = keyword;
+          navigateTo('search');
+          doSearch(true);
+        }
+
+        function suggestionWordOf(item) {
+          if (typeof item === 'string') return item.trim();
+          if (item && typeof item === 'object') {
+            var value =
+              item.keyword ||
+              item.name ||
+              item.text ||
+              item.value ||
+              item.title ||
+              item.word ||
+              item.query ||
+              item.label;
+            return typeof value === 'string' ? value.trim() : '';
+          }
+          return '';
+        }
+
+        function normalizeSuggestions(data) {
+          if (!data) return [];
+          var arrays = [];
+          var roots = [data, data.data, data.result, data.data && data.data.result].filter(function (root) {
+            return root && typeof root === 'object';
+          });
+          if (Array.isArray(data)) arrays.push(data);
+          roots.forEach(function (root) {
+            if (Array.isArray(root)) {
+              arrays.push(root);
+              return;
+            }
+            [
+              root.suggestions,
+              root.suggest,
+              root.suggests,
+              root.allMatch,
+              root.list,
+              root.items,
+              root.songs,
+              root.artists,
+              root.albums
+            ].forEach(function (candidate) {
+              if (Array.isArray(candidate)) arrays.push(candidate);
+            });
+          });
+          var words = [];
+          arrays.forEach(function (items) {
+            items.forEach(function (item) {
+              var word = suggestionWordOf(item);
+              if (word && words.indexOf(word) < 0) words.push(word);
+            });
+          });
+          return words.slice(0, 10);
+        }
+
+        function bindSuggestionInput(input, panel, options) {
+          options = options || {};
+          if (!input || !panel) return;
+          var items = [];
+          var active = -1;
+          var timer = null;
+          var seq = 0;
+          var cache = {};
+
+          input.setAttribute('aria-autocomplete', 'list');
+          input.setAttribute('aria-controls', panel.id);
+          input.setAttribute('aria-expanded', 'false');
+          panel.setAttribute('role', 'listbox');
+
+          function close() {
+            panel.hidden = true;
+            panel.innerHTML = '';
+            input.setAttribute('aria-expanded', 'false');
+            input.removeAttribute('aria-activedescendant');
+            items = [];
+            active = -1;
+          }
+
+          function render() {
+            panel.innerHTML = '';
+            var fragment = document.createDocumentFragment();
+            items.forEach(function (word, index) {
+              var button = document.createElement('button');
+              button.type = 'button';
+              button.className = 'suggest-item' + (index === active ? ' active' : '');
+              button.id = panel.id + '-item-' + index;
+              button.setAttribute('role', 'option');
+              button.setAttribute('aria-selected', index === active ? 'true' : 'false');
+              button.textContent = word;
+              button.addEventListener('mousedown', function (event) {
+                event.preventDefault();
+              });
+              button.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                pick(index);
+              });
+              fragment.appendChild(button);
+            });
+            panel.appendChild(fragment);
+            panel.hidden = !items.length;
+            input.setAttribute('aria-expanded', items.length ? 'true' : 'false');
+            if (active >= 0 && items[active]) {
+              input.setAttribute('aria-activedescendant', panel.id + '-item-' + active);
+              var activeNode = panel.querySelector('.suggest-item.active');
+              if (activeNode && activeNode.scrollIntoView) {
+                activeNode.scrollIntoView({ block: 'nearest' });
+              }
+            } else {
+              input.removeAttribute('aria-activedescendant');
+            }
+          }
+
+          function pick(index) {
+            var word = items[index];
+            if (!word) return;
+            input.value = word;
+            close();
+            if (options.onPick) options.onPick(word);
+          }
+
+          function showItems(list) {
+            items = list;
+            active = -1;
+            if (!items.length) {
+              close();
+              return;
+            }
+            render();
+          }
+
+          function schedule() {
+            if (timer) {
+              clearTimeout(timer);
+              timer = null;
+            }
+            seq += 1;
+            var keyword = input.value.trim();
+            if (!keyword) {
+              close();
+              return;
+            }
+            if (suggestApiUnavailable) return;
+            var source = currentSearchSource();
+            var cacheKey = source + '|' + keyword;
+            if (cache[cacheKey]) {
+              showItems(cache[cacheKey].slice());
+              return;
+            }
+            var requestSeq = seq;
+            timer = setTimeout(function () {
+              timer = null;
+              var query =
+                '/api/suggest?keyword=' +
+                encodeURIComponent(keyword) +
+                '&keywords=' +
+                encodeURIComponent(keyword) +
+                '&source=' +
+                encodeURIComponent(source);
+              api(query)
+                .then(function (data) {
+                  if (requestSeq !== seq) return;
+                  if (hasErrorCode(data)) {
+                    throw new Error(readResponseMessage(data, '获取搜索联想失败'));
+                  }
+                  var list = normalizeSuggestions(data);
+                  cache[cacheKey] = list;
+                  if (input.value.trim() !== keyword) return;
+                  showItems(list);
+                })
+                .catch(function (error) {
+                  if (requestSeq !== seq) return;
+                  close();
+                  if (error && error.status === 404) {
+                    if (!suggestApiUnavailable) {
+                      suggestApiUnavailable = true;
+                      toast('搜索联想接口尚未就绪，请更新桌面端后重试', 'error');
+                    }
+                  }
+                  diag('suggest failed: ' + (error && error.message ? error.message : ''));
+                });
+            }, 250);
+          }
+
+          input.addEventListener('input', schedule);
+          input.addEventListener('focus', function () {
+            if (input.value.trim()) schedule();
+          });
+          input.addEventListener('keydown', function (event) {
+            if (event.isComposing || event.keyCode === 229) return;
+            var open = !panel.hidden && items.length > 0;
+            if (event.key === 'ArrowDown') {
+              if (!open) return;
+              event.preventDefault();
+              event.stopPropagation();
+              active = active < items.length - 1 ? active + 1 : 0;
+              render();
+            } else if (event.key === 'ArrowUp') {
+              if (!open) return;
+              event.preventDefault();
+              event.stopPropagation();
+              active = active > 0 ? active - 1 : items.length - 1;
+              render();
+            } else if (event.key === 'Enter') {
+              if (open && active >= 0) {
+                event.preventDefault();
+                event.stopPropagation();
+                pick(active);
+                return;
+              }
+              if (open) close();
+              if (options.onEnter) {
+                event.preventDefault();
+                event.stopPropagation();
+                options.onEnter(input.value.trim());
+              }
+            } else if (event.key === 'Escape') {
+              if (open) {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+              }
+            }
+          });
+          input.addEventListener('blur', function () {
+            window.setTimeout(function () {
+              if (document.activeElement !== input) close();
+            }, 120);
+          });
+
+          suggestionControllers.push({ close: close });
+        }
+
+        function initSearchFeatures() {
+          syncSourceSelects();
+          if (el.topSourceSelect) {
+            el.topSourceSelect.addEventListener('change', function () {
+              applySearchSource(this.value, el.topSearchInput);
+            });
+          }
+          if (el.homeSourceSelect) {
+            el.homeSourceSelect.addEventListener('change', function () {
+              applySearchSource(this.value, el.homeSearchInput);
+            });
+          }
+          if (el.searchSource) {
+            el.searchSource.addEventListener('change', function () {
+              applySearchSource(this.value, el.searchInput);
+            });
+          }
+          bindSuggestionInput(el.topSearchInput, el.topSuggest, {
+            onPick: function (word) {
+              submitGlobalSearch(word);
+            }
+          });
+          bindSuggestionInput(el.homeSearchInput, el.homeSuggest, {
+            onPick: function (word) {
+              submitGlobalSearch(word);
+            }
+          });
+          bindSuggestionInput(el.searchInput, el.searchSuggest, {
+            onPick: function (word) {
+              el.searchInput.value = word;
+              doSearch(true);
+            },
+            onEnter: function (word) {
+              if (word) doSearch(true);
+              else el.searchInput.focus();
+            }
+          });
         }
 
         // ==================== 推荐 ====================
@@ -6411,7 +7411,7 @@
             card.className = 'rec-card';
             card.tabIndex = 0;
             card.setAttribute('role', 'button');
-            card.title = '点歌：' + song.name;
+            card.title = '点歌：' + (songNameOf(song) || '未知歌曲');
 
             var coverWrap = document.createElement('div');
             coverWrap.className = 'rec-cover';
@@ -6419,7 +7419,7 @@
             var img = document.createElement('img');
             img.loading = 'lazy';
             img.alt = '';
-            setImage(img, song.picUrl);
+            setImage(img, songCoverOf(song));
 
             var playBtn = document.createElement('button');
             playBtn.type = 'button';
@@ -6437,11 +7437,11 @@
 
             var name = document.createElement('div');
             name.className = 'rec-name';
-            name.textContent = song.name || '未知歌曲';
+            name.textContent = songNameOf(song) || '未知歌曲';
 
             var artist = document.createElement('div');
             artist.className = 'rec-artist';
-            artist.textContent = song.artist || '未知歌手';
+            artist.textContent = songArtist(song) || '未知歌手';
 
             card.appendChild(coverWrap);
             card.appendChild(name);
@@ -6930,7 +7930,14 @@
 
           var signature = JSON.stringify(
             list.map(function (song) {
-              return [song.id, song.name, song.artist, song.requester, song.current];
+              return [
+                song.id,
+                song.name,
+                song.artist,
+                song.requester,
+                song.current,
+                songSource(song)
+              ];
             })
           );
           if (!force && signature === lastQueueSignature) return;
@@ -6966,17 +7973,23 @@
             cover.className = 'q-cover';
             cover.loading = 'lazy';
             cover.alt = '';
-            setImage(cover, song.picUrl);
+            setImage(cover, songCoverOf(song));
 
             var meta = document.createElement('div');
             meta.className = 'q-meta';
+            var titleLine = document.createElement('div');
+            titleLine.className = 'q-title-line';
             var name = document.createElement('div');
             name.className = 'q-name';
-            name.textContent = song.name || '未知歌曲';
+            name.textContent = songNameOf(song) || '未知歌曲';
+            titleLine.appendChild(name);
+            var sourceTag = createSourceTag(songSource(song));
+            if (sourceTag) titleLine.appendChild(sourceTag);
             var sub = document.createElement('div');
             sub.className = 'q-sub';
-            sub.textContent = (song.artist || '未知歌手') + (song.current ? ' · 正在播放' : '');
-            meta.appendChild(name);
+            sub.textContent =
+              (songArtist(song) || '未知歌手') + (song.current ? ' · 正在播放' : '');
+            meta.appendChild(titleLine);
             meta.appendChild(sub);
 
             var requester = document.createElement('span');
@@ -7024,17 +8037,23 @@
             cover.className = 'hq-cover';
             cover.loading = 'lazy';
             cover.alt = '';
-            setImage(cover, song.picUrl);
+            setImage(cover, songCoverOf(song));
 
             var meta = document.createElement('span');
             meta.className = 'hq-meta';
+            var titleLine = document.createElement('span');
+            titleLine.className = 'hq-title-line';
             var name = document.createElement('span');
             name.className = 'hq-name';
-            name.textContent = song.name || '未知歌曲';
+            name.textContent = songNameOf(song) || '未知歌曲';
+            titleLine.appendChild(name);
+            var sourceTag = createSourceTag(songSource(song));
+            if (sourceTag) titleLine.appendChild(sourceTag);
             var sub = document.createElement('span');
             sub.className = 'hq-sub';
-            sub.textContent = (song.artist || '未知歌手') + (song.current ? ' · 正在播放' : '');
-            meta.appendChild(name);
+            sub.textContent =
+              (songArtist(song) || '未知歌手') + (song.current ? ' · 正在播放' : '');
+            meta.appendChild(titleLine);
             meta.appendChild(sub);
 
             var requester = document.createElement('span');
@@ -8195,18 +9214,357 @@
           el.authError.hidden = !message;
         }
 
+        var qrLogin = {
+          session: 0,
+          key: '',
+          qrUrl: '',
+          intervalMs: 2000,
+          expiresMs: 180000
+        };
+
+        function stopQrLogin() {
+          qrLogin.session += 1;
+          if (qrLogin.pollTimer) {
+            clearTimeout(qrLogin.pollTimer);
+            qrLogin.pollTimer = null;
+          }
+          if (qrLogin.expiryTimer) {
+            clearTimeout(qrLogin.expiryTimer);
+            qrLogin.expiryTimer = null;
+          }
+        }
+
+        function setQrStatus(text, isError) {
+          if (!el.qrLoginStatus) return;
+          el.qrLoginStatus.textContent = text || '';
+          el.qrLoginStatus.classList.toggle('error', !!isError);
+        }
+
+        function setQrOverlay(visible) {
+          if (!el.qrLoginOverlay) return;
+          el.qrLoginOverlay.hidden = !visible;
+        }
+
+        function qrInfoOf(data) {
+          if (!data || typeof data !== 'object') return {};
+          if (data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
+            var nested = data.data;
+            if (
+              'key' in nested ||
+              'qr_url' in nested ||
+              'qrUrl' in nested ||
+              'status' in nested ||
+              'state' in nested ||
+              'expires_in' in nested ||
+              'interval' in nested ||
+              'confirmed' in nested ||
+              'logged_in' in nested ||
+              'loggedIn' in nested ||
+              'user' in nested
+            ) {
+              return nested;
+            }
+          }
+          return data;
+        }
+
+        function qrStatusOf(data) {
+          var info = qrInfoOf(data);
+          var value = info.status || info.state || (data && (data.status || data.state)) || '';
+          return String(value || '')
+            .trim()
+            .toLowerCase();
+        }
+
+        function qrIsConfirmed(data, status) {
+          if (
+            [
+              'confirmed',
+              'confirm',
+              'success',
+              'authorized',
+              'authorised',
+              'done',
+              'logged_in',
+              'login_ok'
+            ].indexOf(status) >= 0
+          ) {
+            return true;
+          }
+          var info = qrInfoOf(data);
+          if (
+            info.confirmed === true ||
+            info.logged_in === true ||
+            info.loggedIn === true ||
+            info.authorized === true
+          ) {
+            return true;
+          }
+          if (data && (data.confirmed === true || data.logged_in === true)) return true;
+          if (!status && info.user && typeof info.user === 'object') return true;
+          return false;
+        }
+
+        function qrIsExpired(status) {
+          return (
+            [
+              'expired',
+              'expire',
+              'timeout',
+              'timed_out',
+              'invalid',
+              'cancelled',
+              'canceled',
+              'not_found',
+              'notfound',
+              '404',
+              '410'
+            ].indexOf(status) >= 0
+          );
+        }
+
+        function readableQrError(error, fallback) {
+          var message = (error && error.message) || fallback || '扫码登录失败';
+          if (
+            error &&
+            error.status === 404 &&
+            (!error.message ||
+              error.message === '请求失败（HTTP 404）' ||
+              /^请求失败/.test(error.message))
+          ) {
+            return '扫码登录接口尚未就绪，请更新桌面端后重试';
+          }
+          return message;
+        }
+
+        function failQrLogin(message) {
+          stopQrLogin();
+          if (el.qrLoginRefreshBtn) el.qrLoginRefreshBtn.disabled = false;
+          setQrOverlay(false);
+          setQrStatus(message || '扫码登录失败', true);
+        }
+
+        function showQrExpired() {
+          stopQrLogin();
+          if (el.qrLoginRefreshBtn) el.qrLoginRefreshBtn.disabled = false;
+          setQrOverlay(true);
+          setQrStatus('二维码已过期，点击刷新', true);
+        }
+
+        function scheduleQrPoll(session) {
+          if (session !== qrLogin.session) return;
+          if (qrLogin.pollTimer) clearTimeout(qrLogin.pollTimer);
+          qrLogin.pollTimer = window.setTimeout(function () {
+            qrLogin.pollTimer = null;
+            if (session !== qrLogin.session) return;
+            void pollQrLogin(session);
+          }, qrLogin.intervalMs);
+        }
+
+        async function completeQrLogin() {
+          stopQrLogin();
+          setQrStatus('扫码成功，正在刷新账号…', false);
+          await loadMe(true);
+          if (state.account.user) {
+            toast('扫码登录成功');
+          } else {
+            if (el.qrLoginRefreshBtn) el.qrLoginRefreshBtn.disabled = false;
+            setQrOverlay(false);
+            setQrStatus(
+              state.account.hint || '扫码登录已确认，但获取账号信息失败，请重试',
+              true
+            );
+          }
+        }
+
+        async function pollQrLogin(session) {
+          if (session !== qrLogin.session || !qrLogin.key) return;
+          try {
+            var data = await authRequest(
+              '/api/auth/web/qr/poll?key=' + encodeURIComponent(qrLogin.key)
+            );
+            if (session !== qrLogin.session) return;
+            var status = qrStatusOf(data);
+            var message = readResponseMessage(data, '');
+            var failed = hasErrorCode(data);
+            if (qrIsConfirmed(data, status)) {
+              await completeQrLogin(session);
+              return;
+            }
+            if (
+              qrIsExpired(status) ||
+              (failed && /(过期|失效|取消|expire|timeout|not.?found)/i.test(message))
+            ) {
+              showQrExpired();
+              return;
+            }
+            if (failed && !status) {
+              failQrLogin(readableQrError({ message: message || '查询扫码状态失败' }));
+              return;
+            }
+            if (
+              failed &&
+              [
+                'pending',
+                'waiting',
+                'wait',
+                'unscanned',
+                'new',
+                'scanned',
+                'scanning',
+                'waiting_confirm',
+                'confirming',
+                'scanned_waiting'
+              ].indexOf(status) < 0
+            ) {
+              failQrLogin(message || '查询扫码状态失败');
+              return;
+            }
+            if (
+              status === 'scanned' ||
+              status === 'scanning' ||
+              status === 'waiting_confirm' ||
+              status === 'confirming' ||
+              status === 'scanned_waiting'
+            ) {
+              setQrStatus('已扫码，请在手机上确认登录', false);
+            } else {
+              setQrStatus(message || '等待手机扫码…', false);
+            }
+            scheduleQrPoll(session);
+          } catch (error) {
+            if (session !== qrLogin.session) return;
+            if (error && error.status >= 400 && error.status < 500) {
+              failQrLogin(readableQrError(error, '查询扫码状态失败'));
+              return;
+            }
+            setQrStatus(readableQrError(error, '查询扫码状态失败'), true);
+            scheduleQrPoll(session);
+          }
+        }
+
+        async function startQrLogin() {
+          stopQrLogin();
+          var session = qrLogin.session;
+          qrLogin.key = '';
+          qrLogin.qrUrl = '';
+          if (el.qrLoginRefreshBtn) el.qrLoginRefreshBtn.disabled = true;
+          setQrOverlay(false);
+          el.qrLoginImage.hidden = true;
+          el.qrLoginImage.onload = null;
+          el.qrLoginImage.onerror = null;
+          el.qrLoginImage.removeAttribute('src');
+          el.qrLoginKey.textContent = '';
+          el.qrLoginUrl.textContent = '';
+          setQrStatus('正在生成登录二维码…', false);
+          try {
+            var data = await authRequest('/api/auth/web/qr', { method: 'POST' });
+            if (session !== qrLogin.session) return;
+            if (hasErrorCode(data)) {
+              throw new Error(readResponseMessage(data, '获取登录二维码失败'));
+            }
+            var info = qrInfoOf(data);
+            var key = String(info.key || data.key || '').trim();
+            var qrUrl = String(
+              info.qr_url ||
+                info.qrUrl ||
+                info.url ||
+                data.qr_url ||
+                data.qrUrl ||
+                ''
+            ).trim();
+            if (!key) throw new Error(readResponseMessage(data, '未获取到登录 key'));
+            if (!qrUrl) qrUrl = 'yunyin://web-login?key=' + encodeURIComponent(key);
+            var expiresIn = Number(
+              info.expires_in !== undefined ? info.expires_in : data.expires_in
+            );
+            if (!Number.isFinite(expiresIn) || expiresIn <= 0) expiresIn = 180;
+            var expiryMs = expiresIn > 100000 ? expiresIn : expiresIn * 1000;
+            var intervalValue = Number(
+              info.interval !== undefined ? info.interval : data.interval
+            );
+            if (!Number.isFinite(intervalValue) || intervalValue <= 0) intervalValue = 2;
+            var intervalMs = intervalValue > 60 ? intervalValue : intervalValue * 1000;
+            qrLogin.key = key;
+            qrLogin.qrUrl = qrUrl;
+            qrLogin.intervalMs = Math.max(500, intervalMs);
+            qrLogin.expiresMs = Math.max(1000, expiryMs);
+            el.qrLoginKey.textContent = key;
+            el.qrLoginUrl.textContent = qrUrl;
+            var image = el.qrLoginImage;
+            image.onload = function () {
+              if (session !== qrLogin.session) return;
+              image.hidden = false;
+              if (el.qrLoginOverlay.hidden) setQrStatus('等待手机扫码…', false);
+            };
+            image.onerror = function () {
+              if (session !== qrLogin.session) return;
+              image.hidden = true;
+              setQrStatus('二维码图片生成失败，请复制上方二维码内容', true);
+            };
+            image.src = '/api/qr?text=' + encodeURIComponent(qrUrl);
+            if (el.qrLoginRefreshBtn) el.qrLoginRefreshBtn.disabled = false;
+            setQrStatus('等待手机扫码…', false);
+            qrLogin.expiryTimer = window.setTimeout(function () {
+              if (session !== qrLogin.session) return;
+              qrLogin.expiryTimer = null;
+              showQrExpired();
+            }, qrLogin.expiresMs);
+            scheduleQrPoll(session);
+          } catch (error) {
+            if (session !== qrLogin.session) return;
+            qrLogin.key = '';
+            qrLogin.qrUrl = '';
+            if (el.qrLoginRefreshBtn) el.qrLoginRefreshBtn.disabled = false;
+            setQrOverlay(false);
+            setQrStatus(readableQrError(error, '获取登录二维码失败'), true);
+          }
+        }
+
+        function initQrLoginControls() {
+          if (el.qrLoginRefreshBtn) {
+            el.qrLoginRefreshBtn.addEventListener('click', function () {
+              void startQrLogin();
+            });
+          }
+          if (el.qrLoginOverlay) {
+            el.qrLoginOverlay.addEventListener('click', function () {
+              void startQrLogin();
+            });
+          }
+        }
+
         function setAuthMode(mode) {
-          state.account.mode = mode === 'register' ? 'register' : 'login';
-          var isRegister = state.account.mode === 'register';
-          el.authTabLogin.classList.toggle('active', !isRegister);
+          var next = mode === 'register' ? 'register' : mode === 'qr' ? 'qr' : 'login';
+          state.account.mode = next;
+          var isRegister = next === 'register';
+          var isQr = next === 'qr';
+          el.authTabLogin.classList.toggle('active', next === 'login');
           el.authTabRegister.classList.toggle('active', isRegister);
-          el.loginForm.hidden = isRegister;
+          el.authTabQr.classList.toggle('active', isQr);
+          el.authTabLogin.setAttribute('aria-selected', next === 'login' ? 'true' : 'false');
+          el.authTabRegister.setAttribute('aria-selected', isRegister ? 'true' : 'false');
+          el.authTabQr.setAttribute('aria-selected', isQr ? 'true' : 'false');
+          el.loginForm.hidden = next !== 'login';
           el.registerForm.hidden = !isRegister;
-          el.loginTitle.textContent = isRegister ? '注册沄音账号' : '登录沄音账号';
-          el.loginSubtitle.textContent = isRegister
-            ? '创建一个账号，注册成功后聊天室会显示你的昵称与头像。'
-            : '登录后聊天室会显示你的昵称与头像；不登录也可以点歌。';
+          el.qrLoginPanel.hidden = !isQr;
+          el.loginTip.hidden = isQr;
+          if (isRegister) {
+            el.loginTitle.textContent = '注册沄音账号';
+            el.loginSubtitle.textContent = '使用邮箱验证码创建账号，注册成功后聊天室会显示你的昵称与头像。';
+          } else if (isQr) {
+            el.loginTitle.textContent = '扫码登录';
+            el.loginSubtitle.textContent = '用手机 App 扫描二维码登录网页端，无需输入密码。';
+          } else {
+            el.loginTitle.textContent = '登录沄音账号';
+            el.loginSubtitle.textContent = '登录后聊天室会显示你的昵称与头像；不登录也可以点歌。';
+          }
           showAuthError('');
+          if (isQr) {
+            void startQrLogin();
+          } else {
+            stopQrLogin();
+          }
         }
 
         function setAuthBusy(busy) {
@@ -8271,7 +9629,7 @@
         function openLoginModal(mode) {
           closeSidebar();
           showAuthError('');
-          if (mode === 'login' || mode === 'register') setAuthMode(mode);
+          if (mode === 'login' || mode === 'register' || mode === 'qr') setAuthMode(mode);
           el.loginModal.hidden = false;
           syncBodyModalOpen();
           window.setTimeout(function () {
@@ -8287,6 +9645,7 @@
 
         function closeLoginModal() {
           el.loginModal.hidden = true;
+          stopQrLogin();
           el.loginPassword.value = '';
           el.registerPassword.value = '';
           syncBodyModalOpen();
@@ -8328,6 +9687,95 @@
           }
         }
 
+        var registerCodeTimer = null;
+        var registerCodeRemaining = 0;
+        var registerCodeSending = false;
+
+        function setRegisterCodeStatus(text, isError) {
+          if (!el.registerCodeStatus) return;
+          el.registerCodeStatus.textContent = text || '';
+          el.registerCodeStatus.hidden = !text;
+          el.registerCodeStatus.classList.toggle('error', !!isError);
+        }
+
+        function startRegisterCodeCountdown(seconds) {
+          if (registerCodeTimer) {
+            clearInterval(registerCodeTimer);
+            registerCodeTimer = null;
+          }
+          registerCodeRemaining = Math.max(1, Math.ceil(Number(seconds) || 60));
+          el.sendRegisterCodeBtn.disabled = true;
+          el.sendRegisterCodeBtn.textContent = registerCodeRemaining + 's';
+          registerCodeTimer = setInterval(function () {
+            registerCodeRemaining -= 1;
+            if (registerCodeRemaining <= 0) {
+              clearInterval(registerCodeTimer);
+              registerCodeTimer = null;
+              registerCodeRemaining = 0;
+              el.sendRegisterCodeBtn.disabled = false;
+              el.sendRegisterCodeBtn.textContent = '发送验证码';
+            } else {
+              el.sendRegisterCodeBtn.textContent = registerCodeRemaining + 's';
+            }
+          }, 1000);
+        }
+
+        function readableEmailCodeError(error) {
+          var message = (error && error.message) || '发送验证码失败';
+          if (
+            error &&
+            error.status === 404 &&
+            (!error.message ||
+              error.message === '请求失败（HTTP 404）' ||
+              /^请求失败/.test(error.message))
+          ) {
+            return '发送验证码接口尚未就绪，请更新桌面端后重试';
+          }
+          return message;
+        }
+
+        async function sendRegisterEmailCode() {
+          if (registerCodeSending || registerCodeRemaining > 0) return;
+          var email = (el.registerEmail.value || '').trim();
+          if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setRegisterCodeStatus('请输入有效的邮箱地址', true);
+            el.registerEmail.focus();
+            return;
+          }
+          registerCodeSending = true;
+          el.sendRegisterCodeBtn.disabled = true;
+          el.sendRegisterCodeBtn.textContent = '发送中…';
+          setRegisterCodeStatus('正在发送验证码…', false);
+          try {
+            var data = await authRequest('/api/auth/email/code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: email })
+            });
+            if (hasErrorCode(data)) {
+              throw new Error(readResponseMessage(data, '发送验证码失败'));
+            }
+            var message = readResponseMessage(data, '验证码已发送，请查收邮箱');
+            setRegisterCodeStatus(message, false);
+            startRegisterCodeCountdown(60);
+            toast('验证码已发送');
+            try {
+              el.registerEmailCode.focus();
+            } catch (error) {
+              /* 忽略聚焦失败 */
+            }
+          } catch (error) {
+            var readable = readableEmailCodeError(error);
+            setRegisterCodeStatus(readable, true);
+            toast(readable, 'error');
+            registerCodeRemaining = 0;
+            el.sendRegisterCodeBtn.disabled = false;
+            el.sendRegisterCodeBtn.textContent = '发送验证码';
+          } finally {
+            registerCodeSending = false;
+          }
+        }
+
         async function handleRegister(event) {
           if (event) event.preventDefault();
           if (state.account.busy) return;
@@ -8335,24 +9783,44 @@
           var username = (el.registerUsername.value || '').trim();
           var password = el.registerPassword.value || '';
           var email = (el.registerEmail.value || '').trim();
-          if (!username || !password) {
-            showAuthError('请输入用户名和密码');
+          var code = (el.registerEmailCode.value || '').trim();
+          if (!username) {
+            showAuthError('请输入用户名');
+            return;
+          }
+          if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            showAuthError('请输入有效的邮箱地址');
+            return;
+          }
+          if (!code) {
+            showAuthError('请输入邮箱验证码');
+            return;
+          }
+          if (!password) {
+            showAuthError('请设置密码');
             return;
           }
           setAuthBusy(true);
           try {
-            var payload = { username: username, password: password };
-            if (email) payload.email = email;
             var data = await authRequest('/api/auth/register', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
+              body: JSON.stringify({
+                username: username,
+                email: email,
+                code: code,
+                password: password
+              })
             });
-            if (hasErrorCode(data)) throw new Error(data.message || '注册失败');
+            if (hasErrorCode(data)) {
+              throw new Error(readResponseMessage(data, '注册失败'));
+            }
             applyUserFromResponse(data);
             await loadMe(true);
             el.registerPassword.value = '';
+            el.registerEmailCode.value = '';
             if (state.account.user) {
+              setRegisterCodeStatus('');
               closeLoginModal();
               toast('注册成功，已自动登录');
             } else {
@@ -8489,6 +9957,13 @@
           el.authTabRegister.addEventListener('click', function () {
             setAuthMode('register');
           });
+          el.authTabQr.addEventListener('click', function () {
+            setAuthMode('qr');
+          });
+          el.sendRegisterCodeBtn.addEventListener('click', function () {
+            void sendRegisterEmailCode();
+          });
+          initQrLoginControls();
           el.loginForm.addEventListener('submit', handleLogin);
           el.registerForm.addEventListener('submit', handleRegister);
           el.openLoginBtn.addEventListener('click', function () {
@@ -9477,12 +10952,6 @@
           el.searchBtn.addEventListener('click', function () {
             doSearch(true);
           });
-          el.searchInput.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              doSearch(true);
-            }
-          });
           el.searchPrevBtn.addEventListener('click', function () {
             goSearchPage((state.search.page || 1) - 1);
           });
@@ -9538,6 +11007,7 @@
           applyAppearance();
           bindNavigation();
           bindEvents();
+          initSearchFeatures();
           initAccountControls();
           initChatControls();
           initFeedbackControls();
@@ -9581,6 +11051,7 @@
       })();
 
     </script>
+
   <script>
 (() => {
   document.addEventListener('error', (e) => {
@@ -9592,5 +11063,5 @@
   }, true);
 })();
 </script>
-</body>
+  </body>
 </html>

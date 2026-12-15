@@ -13,6 +13,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,
+    email TEXT,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'member',
     status TEXT NOT NULL DEFAULT 'active',
@@ -168,7 +169,38 @@ CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id);
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at);
 """
 
-SCHEMA = SCHEMA + DEVICE_TABLES + FEEDBACK_TABLES
+# 注册邮箱验证码：只存 hash；purpose 预留（当前仅 register）。
+EMAIL_TABLES = """
+CREATE TABLE IF NOT EXISTS email_codes (
+    email TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    purpose TEXT NOT NULL DEFAULT 'register',
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_email_codes_email ON email_codes(email, purpose);
+CREATE INDEX IF NOT EXISTS idx_email_codes_expires ON email_codes(expires_at);
+"""
+
+# users.email 唯一索引：必须在 email 列补上之后再建（见 _migrate）。
+EMAIL_UNIQUE_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email)"
+
+# 手机扫码登录网页端：一次性 key，状态 pending / confirmed / used / expired。
+WEB_LOGIN_TABLES = """
+CREATE TABLE IF NOT EXISTS web_login_codes (
+    key TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'pending',
+    user_id INTEGER,
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    confirmed_at INTEGER NOT NULL DEFAULT 0,
+    used_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_web_login_codes_expires ON web_login_codes(expires_at);
+"""
+
+SCHEMA = SCHEMA + DEVICE_TABLES + FEEDBACK_TABLES + EMAIL_TABLES + WEB_LOGIN_TABLES
 
 _path: Path | None = None
 
@@ -231,7 +263,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # v5: 意见反馈
     if version < 5:
         conn.executescript(FEEDBACK_TABLES)
-    conn.execute("PRAGMA user_version = 5")
+    # v6: 邮箱注册（users.email 可空 + 唯一索引 + 验证码表）
+    _ensure_column(conn, "users", "email", "email TEXT")
+    if version < 6:
+        conn.executescript(EMAIL_TABLES)
+    conn.execute(EMAIL_UNIQUE_INDEX)
+    # v7: 手机扫码登录网页端
+    if version < 7:
+        conn.executescript(WEB_LOGIN_TABLES)
+    conn.execute("PRAGMA user_version = 7")
 
 
 def _run_execute(sql: str, params: Sequence[Any]) -> int:

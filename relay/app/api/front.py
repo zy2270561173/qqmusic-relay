@@ -13,6 +13,7 @@ from ..config import ROOT, get_settings
 from ..errors import BadRequest, NotFound, RateLimited, Unauthorized
 from ..models import (
     AvatarBase64Body,
+    EmailCodeBody,
     LoginBody,
     PasswordBody,
     PlaylistCreateBody,
@@ -26,7 +27,7 @@ from ..models import (
 from ..relay.bili import bili
 from ..relay.qq import relay
 from ..security import create_session, delete_session, login_guard, rate_limiter, verify_password
-from ..services import avatars, request_log, user_library
+from ..services import avatars, email_codes, request_log, user_library
 from ..services import settings as settings_service
 from ..services import users
 from .deps import SESSION_COOKIE, client_ip, member_auth, session_user
@@ -88,16 +89,42 @@ async def login(body: LoginBody, request: Request, response: Response) -> dict[s
     return {"code": 0, "data": users.public_view(user)}
 
 
+@router.post("/register/email/code")
+async def send_register_email_code(body: EmailCodeBody, request: Request) -> dict[str, Any]:
+    """注册前获取邮箱验证码（6 位数字，5 分钟有效，一次性）。"""
+    await email_codes.send_register_code(body.email, client_ip(request))
+    return {"code": 0, "data": {"success": True}}
+
+
 @router.post("/register")
 @router.post("/auth/register")
 async def register(body: RegisterBody, request: Request, response: Response) -> dict[str, Any]:
-    """Web 自助注册：创建成员并直接登录（写 qr_session Cookie）。"""
+    """Web 自助注册：邮箱验证码校验后创建成员并自动登录（写 Cookie）。"""
     ip = client_ip(request)
     if not rate_limiter.allow(f"register:{ip}", REGISTER_LIMIT_PER_MIN):
         raise RateLimited("注册过于频繁，请稍后再试")
+
+    email = email_codes.normalize_email(body.email)
+    code = (body.code or "").strip()
+    if not email or not code:
+        raise BadRequest("注册需要邮箱验证码，请先获取")
+    if not email_codes.is_valid_email(email):
+        raise BadRequest("邮箱格式不正确")
+
     username = body.username.strip()
     try:
-        user, _token = await users.create_user(username, body.password, "member")
+        users.validate_credentials(username, body.password)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    if await users.get_by_username(username) is not None:
+        raise BadRequest("用户名已存在")
+    if await users.get_by_email(email) is not None:
+        raise BadRequest("该邮箱已被注册")
+    if not await email_codes.verify_register_code(email, code):
+        raise BadRequest("邮箱验证码错误或已过期，请重新获取")
+
+    try:
+        user, _token = await users.create_user(username, body.password, "member", email=email)
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     nickname = body.nickname.strip()[:32]

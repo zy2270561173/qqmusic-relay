@@ -314,17 +314,45 @@ async function handleLogin(req: Request, res: Response): Promise<void> {
   }
 }
 
+async function handleEmailCode(req: Request, res: Response): Promise<void> {
+  const email = String(req.body?.email ?? '').trim();
+  if (!email) {
+    sendFailure(res, 400, '请输入邮箱');
+    return;
+  }
+  try {
+    const result = await callRelay('POST', '/api/register/email/code', {
+      body: { email }
+    });
+    if (result.payload !== null && result.payload !== undefined) {
+      res.status(result.status || 200).json(result.payload);
+      return;
+    }
+    sendFailure(
+      res,
+      result.status >= 400 ? result.status : 502,
+      result.status >= 400 ? '发送验证码失败' : '中转未返回验证码结果'
+    );
+  } catch (error) {
+    if (error instanceof RelayAuthError) {
+      sendFailure(res, error.status, error.message);
+    } else {
+      sendFailure(res, 503, error instanceof Error ? error.message : '发送验证码失败');
+    }
+  }
+}
+
 async function handleRegister(req: Request, res: Response): Promise<void> {
   const username = String(req.body?.username ?? '').trim();
   const password = String(req.body?.password ?? '');
   const email = String(req.body?.email ?? '').trim();
+  const code = String(req.body?.code ?? '').trim();
   if (!username || !password) {
     sendFailure(res, 400, '请输入用户名和密码');
     return;
   }
   try {
-    const body: Record<string, string> = { username, password };
-    if (email) body.email = email;
+    const body: Record<string, string> = { username, password, email, code };
     const result = await callRelay('POST', '/api/register', { body });
     const failure = getRelayFailure(result);
     if (failure) {
@@ -481,14 +509,116 @@ async function handleAvatarUpdate(
   }
 }
 
+function extractRelayData(payload: any): Record<string, any> {
+  if (payload?.data && typeof payload.data === 'object') return payload.data;
+  return payload && typeof payload === 'object' ? payload : {};
+}
+
+function sendQrFailure(res: Response, status: string, message: string, httpStatus = 200): void {
+  res.status(httpStatus).json({ success: false, status: status || 'error', message });
+}
+
+async function handleWebQrCreate(_req: Request, res: Response): Promise<void> {
+  try {
+    const result = await callRelay('POST', '/api/auth/web/qr', { body: {} });
+    const failure = getRelayFailure(result);
+    if (failure) {
+      sendQrFailure(res, 'error', failure.message, failure.status);
+      return;
+    }
+    const data = extractRelayData(result.payload);
+    const key = firstString(data.key, result.payload?.key);
+    const qrUrl = firstString(data.qr_url, data.url, result.payload?.qr_url);
+    if (!key || !qrUrl) {
+      sendQrFailure(res, 'error', '中转未返回二维码信息', 502);
+      return;
+    }
+    const expiresIn = Number(data.expires_in ?? result.payload?.expires_in) || 0;
+    const interval = Number(data.interval ?? result.payload?.interval) || 0;
+    const qr = { key, qr_url: qrUrl, expires_in: expiresIn, interval };
+    res.json({ success: true, code: 0, ...qr, data: qr });
+  } catch (error) {
+    sendQrFailure(
+      res,
+      'error',
+      error instanceof Error ? error.message : '生成扫码登录二维码失败',
+      error instanceof RelayAuthError ? error.status : 503
+    );
+  }
+}
+
+async function handleWebQrPoll(req: Request, res: Response): Promise<void> {
+  const key = String(req.query.key ?? '').trim();
+  if (!key) {
+    sendQrFailure(res, 'error', '缺少 key', 400);
+    return;
+  }
+  try {
+    const result = await callRelay(
+      'GET',
+      `/api/auth/web/qr/poll?key=${encodeURIComponent(key)}`
+    );
+    const failure = getRelayFailure(result);
+    const data = extractRelayData(result.payload);
+    const status = (
+      firstString(data.status, result.payload?.status, result.payload?.data?.status) || 'error'
+    ).toLowerCase();
+    if (status === 'confirmed') {
+      const relayCookie = toRelayCookieHeader(result.setCookies);
+      if (!relayCookie) {
+        sendQrFailure(res, 'error', '扫码成功但中转未返回会话 Cookie', 502);
+        return;
+      }
+      let user = extractUser(result.payload);
+      if (data.user && typeof data.user === 'object') {
+        user = { ...user, ...sanitizeUser(data.user) };
+      }
+      if (!hasUserIdentity(user)) {
+        user = { ...user, ...(await fetchMeUser(relayCookie)) };
+      }
+      const { id } = createSession(relayCookie, user);
+      setSessionCookie(res, id);
+      sendUserSuccess(res, user, { status: 'confirmed' });
+      return;
+    }
+    if (failure) {
+      // relay 对不存在/已使用的 key 会返回 HTTP 404；把状态码作为 status 一并转发
+      sendQrFailure(res, status === 'error' ? String(failure.status || 'error') : status, failure.message);
+      return;
+    }
+    const message =
+      firstString(data.message, result.payload?.message, result.payload?.msg) || '';
+    sendQrFailure(res, status, message);
+  } catch (error) {
+    sendQrFailure(
+      res,
+      'error',
+      error instanceof Error ? error.message : '查询扫码状态失败',
+      error instanceof RelayAuthError ? error.status : 503
+    );
+  }
+}
+
 /** 注册 /api/auth/* 同源代理路由（供远程控制服务器与 QQ 中转适配层复用） */
 export function registerWebAuthRoutes(appInstance: Application): void {
   appInstance.post('/api/auth/login', (req, res) => {
     void handleLogin(req, res);
   });
 
+  appInstance.post('/api/auth/web/qr', (req, res) => {
+    void handleWebQrCreate(req, res);
+  });
+
+  appInstance.get('/api/auth/web/qr/poll', (req, res) => {
+    void handleWebQrPoll(req, res);
+  });
+
   appInstance.post('/api/auth/register', (req, res) => {
     void handleRegister(req, res);
+  });
+
+  appInstance.post('/api/auth/email/code', (req, res) => {
+    void handleEmailCode(req, res);
   });
 
   appInstance.get('/api/auth/me', (req, res) => {

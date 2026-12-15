@@ -66,6 +66,7 @@ Token 类型：
 | GET | `/v1/search` | 搜索（歌曲/歌手/专辑/歌单/MV/歌词/用户） |
 | GET | `/v1/search/hotkey` | 热搜词 |
 | GET | `/v1/search/complete` | 搜索补全 |
+| GET | `/v1/suggest` | 多音源搜索联想（QQ / 网易云 / 酷狗 / B 站 / 聚合） |
 | GET | `/v1/song/{mid}` | 歌曲详情 |
 | POST | `/v1/song/batch` | 批量歌曲详情 |
 | GET | `/v1/song/{mid}/url` | 播放地址（自动降档，需要 QQ 授权） |
@@ -113,11 +114,15 @@ Token 类型：
 | POST | `/api/feedback` | 提交意见反馈（公开或登录） |
 | GET | `/api/feedback/mine` | 登录用户查看自己的反馈 |
 | POST | `/api/login` | Web 登录（别名 `/api/auth/login`） |
-| POST | `/api/register` | Web 注册并登录 |
+| POST | `/api/register/email/code` | 注册：发送邮箱验证码 |
+| POST | `/api/register` | Web 注册并登录（邮箱验证码） |
 | GET | `/api/me` | 当前用户（别名 `/api/auth/me`） |
 | POST | `/api/logout` | 退出登录（别名 `/api/auth/logout`） |
 | POST | `/api/me/avatar` | JSON base64 上传头像 |
 | POST | `/api/me/qq-avatar` | 使用 QQ 头像 |
+| POST | `/api/auth/web/qr` | 手机扫码登录网页端：生成一次性 key |
+| POST | `/api/auth/web/qr/confirm` | 手机扫码登录网页端：手机确认 |
+| GET | `/api/auth/web/qr/poll` | 手机扫码登录网页端：轮询并领取 Cookie 会话 |
 
 ---
 
@@ -164,6 +169,33 @@ curl -H "X-API-Token: $TOKEN" "http://127.0.0.1:10890/v1/search/hotkey"
 ### GET /v1/search/complete?keyword=...
 
 补全建议，返回上游原始数据。
+
+### GET /v1/suggest?keyword=&source=&limit=
+
+多音源搜索联想，需要 API Token。`source` 可选 `qq` / `netease` / `kugou` / `bilibili` / `aggregate`（默认 `aggregate`）；`limit` 默认 8，范围 1~50。
+
+```bash
+curl -H "X-API-Token: $TOKEN" "http://127.0.0.1:10890/v1/suggest?keyword=晴天&source=aggregate&limit=8"
+```
+
+```json
+{
+  "code": 0,
+  "data": {
+    "suggestions": [
+      { "text": "晴天", "source": "qq", "type": "song" },
+      { "text": "周杰伦", "source": "qq", "type": "artist" },
+      { "text": "叶惠美", "source": "netease", "type": "album" }
+    ]
+  }
+}
+```
+
+- `type`：`song` / `artist` / `album` / `video`
+- 各源：QQ 用 QQ 建议接口（失败时回退普通搜索取歌名 / 歌手名）；网易云、酷狗用各自原生客户端搜索（需管理台已绑定）；B 站用 `bili.search`
+- 结果按 keyword「前缀 > 包含 > 其他」排序，按 (文本, 类型) 去重
+- 任一音源未绑定 / 上游失败 / 超时都会被忽略，整体仍返回 200（该源为空），不会因为单个源报错
+- `source` 非法返回 400；`keyword` 为空返回空数组
 
 ---
 
@@ -770,13 +802,41 @@ Web 端（如 `http://<ip>:31888` 的本地页面 / 桌面外壳）通过 Cookie
 | 方法 | 路径 | 别名 | 说明 |
 |---|---|---|---|
 | POST | `/api/login` | `/api/auth/login` | `{username,password}`，成功后写 Cookie，返回用户公开信息 |
-| POST | `/api/register` | `/api/auth/register` | `{username,password,nickname?}`，创建成员并自动登录 |
+| POST | `/api/register/email/code` | — | `{email}`，发送注册邮箱验证码（公开） |
+| POST | `/api/register` | `/api/auth/register` | `{username,password,email,code,nickname?}`，邮箱验证码校验后创建成员并自动登录 |
 | GET | `/api/me` | `/api/auth/me` | 返回 `{user, usage, qq, bili}`；`/api/me` 同时把 `user` 字段平铺到顶层便于 Web 直接读取，且兼容成员 Token |
 | POST | `/api/logout` | `/api/auth/logout` | 清除会话与 Cookie |
 
-- 注册：用户名 3~32 位（字母、数字、下划线、短横线或中文），密码至少 8 位，角色固定为成员；用户名已存在返回 400；按 IP 限流（10 次/分钟）
+- 用户对象包含 `email` 字段（管理员创建或历史账号未设置时为空字符串）
 - `/api/me` 的 `data.user.avatar_url` 始终有值（没有上传头像时指向默认 SVG）；`data.avatar_url` 等平铺字段等价可用
 - 会话 Cookie：`qr_session`，`HttpOnly`、`SameSite=Lax`、`Path=/`，有效期默认 72 小时（`RELAY_SESSION_TTL`）
+
+#### 注册（邮箱验证码）
+
+1. `POST /api/register/email/code`，body `{ "email": "you@example.com" }`
+
+   - 校验邮箱格式（不合法返回 400）
+   - 按邮箱与 IP 分别限流：1 次/分钟、10 次/小时（超限返回 429）
+   - 需要管理台已配置 SMTP（`smtp_host`）；未配置返回 503（`SMTP 未配置，无法发送邮箱验证码`），发信失败同样返回 503
+   - 生成 6 位数字验证码，5 分钟有效、一次性；数据库只保存绑定邮箱与用途的 sha256（表 `email_codes`）
+   - 邮件主题「沄音注册验证码」；发送成功返回 `{"code":0,"data":{"success":true}}`
+
+2. `POST /api/register`（或 `/api/auth/register`），body：
+
+```json
+{
+  "username": "yourname",
+  "password": "yourpassword",
+  "email": "you@example.com",
+  "code": "123456",
+  "nickname": "可选"
+}
+```
+
+   - 缺少 `email` 或 `code` → 400，提示需要邮箱验证码
+   - 用户名 3~32 位（字母、数字、下划线、短横线或中文）、密码至少 8 位、邮箱格式正确、验证码正确且未过期未使用、用户名与邮箱均未被注册
+   - 成功后写入 `email`（统一小写存储，唯一）并标记验证码已使用，自动登录并写 `qr_session` Cookie
+   - 校验失败均返回 400；注册接口按 IP 限流（10 次/分钟）
 
 ### 头像
 
@@ -801,3 +861,63 @@ Web 端（如 `http://<ip>:31888` 的本地页面 / 桌面外壳）通过 Cookie
 - `null`（`file://` 桌面外壳）
 
 允许方法 `GET/POST/PUT/PATCH/DELETE/OPTIONS/HEAD`，允许所有请求头，暴露 `content-range`、`accept-ranges`、`content-length`、`x-response-time`。
+
+---
+
+## 17. 手机扫码登录网页端
+
+网页端不想输入账号密码时：网页申请一次性 key 并展示二维码 `yunyin://web-login?key=<key>` → 手机 App（已登录）确认 → 网页轮询，`confirmed` 时拿到正式 `qr_session` Cookie。key 5 分钟有效、一次性；表 `web_login_codes`（v7 迁移）。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/api/auth/web/qr` | 公开（按 IP 限流 10 次/分钟） | 生成一次性登录 key |
+| POST | `/api/auth/web/qr/confirm` | 登录会话或成员 / 设备 Token | 手机确认 key |
+| GET | `/api/auth/web/qr/poll?key=` | 公开 | 网页轮询；confirmed 时写 Cookie |
+
+### POST /api/auth/web/qr
+
+```json
+{
+  "code": 0,
+  "data": {
+    "key": "<32 位随机串>",
+    "qr_url": "yunyin://web-login?key=<key>",
+    "expires_in": 300,
+    "interval": 2
+  }
+}
+```
+
+### POST /api/auth/web/qr/confirm
+
+需登录（`qr_session` Cookie 或成员 / 设备 Token）。body `{ "key": "..." }`：
+
+```json
+{ "code": 0, "data": { "success": true } }
+```
+
+- key 不存在 → 404；已确认 / 已使用 / 已过期 → 400
+- 确认后状态直接为 `confirmed` 并绑定当前账号（不经过 `scanned`）
+
+### GET /api/auth/web/qr/poll?key=...
+
+| status | 含义 |
+|---|---|
+| `pending` | 等待手机确认 |
+| `scanned` | 预留状态（当前实现确认即 `confirmed`，不会出现） |
+| `confirmed` | 已确认：响应带 `Set-Cookie: qr_session=...` 并返回 `{status, user}`；key 同时标记 used |
+| `expired` | key 已过期 |
+
+```json
+{
+  "code": 0,
+  "data": {
+    "status": "confirmed",
+    "user": { "id": 1, "username": "member", "email": "", "nickname": "" }
+  }
+}
+```
+
+- 只有第一次 poll 会创建会话并写 Cookie；key 标记 used 后再次 poll 返回 404，不会再次登录
+- Cookie 属性与 `/api/login` 相同：`qr_session`、`HttpOnly`、`SameSite=Lax`、`Path=/`，有效期 `RELAY_SESSION_TTL`（默认 72 小时）
+- 未知 key 返回 404；过期 key 的 poll 返回 `status:"expired"`，confirm 返回 400

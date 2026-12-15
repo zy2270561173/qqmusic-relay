@@ -343,6 +343,29 @@ class AuthRepository(
             }.recoverCatching { throw it.toFriendlyTvError() }
         }
 
+    /**
+     * 网页端扫码登录确认：`POST /api/auth/web/qr/confirm {key}`（当前账号 Token）。
+     * 不调用电视的 device confirm；key 过期/已用按后端 message 提示。
+     */
+    suspend fun confirmWebLogin(key: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val normalized = key.trim()
+            if (normalized.length < 8) error("请输入至少 8 位的网页登录 key")
+            val payload = buildJsonObject { put("key", normalized) }
+                .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+            val root = service.confirmWebLogin(payload) as? JsonObject
+                ?: error("返回格式错误")
+            val data = root["data"] as? JsonObject
+            val success = data?.str("success")?.toBoolean()
+                ?: root.str("success")?.toBoolean()
+                ?: (root.str("code") == "0")
+            if (!success) {
+                error(root.str("message", "msg") ?: "确认失败，请检查网页上的登录二维码")
+            }
+            Unit
+        }.recoverCatching { throw it.toFriendlyTvError() }
+    }
+
     /** 当前账号已登录的电视设备（接口不存在时返回空列表）。 */
     suspend fun tvDevices(): Result<List<TvDevice>> = withContext(Dispatchers.IO) {
         runCatching {
@@ -376,10 +399,18 @@ class AuthRepository(
     }
 
     private fun Throwable.toFriendlyTvError(): Throwable = when (this) {
-        is HttpException -> when (code()) {
-            401, 403 -> IOException("登录状态已失效，请重新登录后再试")
-            404 -> IOException("中转后端版本过旧，暂不支持电视扫码登录")
-            else -> IOException("确认失败（HTTP ${code()}）")
+        is HttpException -> {
+            val backendMessage = runCatching {
+                val text = response()?.errorBody()?.string().orEmpty()
+                val obj = QqJson.obj(text) ?: return@runCatching ""
+                obj.str("message", "msg").orEmpty()
+            }.getOrNull()
+            when {
+                !backendMessage.isNullOrBlank() -> IOException(backendMessage)
+                code() == 401 || code() == 403 -> IOException("登录状态已失效，请重新登录后再试")
+                code() == 404 -> IOException("中转后端版本过旧，暂不支持扫码登录")
+                else -> IOException("确认失败（HTTP ${code()}）")
+            }
         }
 
         is SocketTimeoutException -> IOException("网络超时，请稍后重试")
@@ -481,4 +512,19 @@ fun extractTvLoginCode(raw: String): String? {
         text
     }.uppercase()
     return candidate.takeIf { it.matches(Regex("[A-Z0-9]{8}")) }
+}
+
+/** 是否网页登录二维码。 */
+fun isWebLoginQr(raw: String): Boolean = raw.contains("web-login", ignoreCase = true)
+
+/** 从网页登录二维码/纯文本提取 key（8 位以上，字母数字/下划线/中划线）。 */
+fun extractWebLoginKey(raw: String): String? {
+    val text = raw.trim()
+    if (text.isEmpty()) return null
+    val candidate = if (text.contains("key=")) {
+        text.substringAfter("key=").substringBefore("&").substringBefore("#").trim()
+    } else {
+        text
+    }
+    return candidate.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,}")) }
 }

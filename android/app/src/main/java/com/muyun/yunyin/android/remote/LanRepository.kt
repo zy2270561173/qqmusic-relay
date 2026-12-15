@@ -154,6 +154,12 @@ class LanRepository private constructor(private val context: Context) {
 
     /** 当前登录账号的昵称（没有则用户名），作为点歌人。 */
     fun requesterName(): String {
+        // 优先当前登录成员的昵称 / 用户名；未登录用访客名「手机用户」
+        val authUser = runCatching {
+            (ServiceLocator.auth.state.value as? com.muyun.yunyin.android.api.AuthState.LoggedIn)?.user
+        }.getOrNull()
+        val fromAuth = authUser?.nickname?.ifBlank { authUser.username }.orEmpty()
+        if (fromAuth.isNotBlank()) return fromAuth
         val settings = runCatching { ServiceLocator.settings.current }.getOrNull()
             ?: return "手机用户"
         return settings.nickname.ifBlank { settings.authUsername }.ifBlank { "手机用户" }

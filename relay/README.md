@@ -263,7 +263,7 @@ python scripts/smoke.py --token <token> --admin-password <密码>
 
 ## 已知限制
 
-- 支持 Web 端账号密码自助注册（`POST /api/register`），成员也可由管理员在管理台创建。
+- 支持 Web 端邮箱验证码自助注册（`POST /api/register/email/code` + `POST /api/register`），成员也可由管理员在管理台创建。
 - 单 QQ 账号、单 B 站账号；不做账号池与计费。
 - 歌词/接口结构随 QQ 音乐上游变化，原样透传意味着上游改字段这里也变。
 - B 站播放地址有时效，需按返回的 `expire` 及时使用。

@@ -18,6 +18,7 @@ from ..relay.bili import bili
 from ..relay.lyric import fetch_lyric
 from ..relay.qq import relay, to_relay_error
 from ..services import settings as settings_service
+from ..services import suggest as suggest_service
 from ..services.cache import cache
 from ..services.ntp import ntp
 from .deps import api_auth
@@ -177,6 +178,23 @@ async def complete(
         return await _raw(relay.client.search.complete(keyword))
 
     return _json(await _cached(f"search:complete:{keyword}", build, 120))
+
+
+@router.get("/suggest")
+async def suggest(
+    keyword: str = Query(..., min_length=1, description="搜索关键词"),
+    source: str = Query("aggregate", description="qq / netease / kugou / bilibili / aggregate"),
+    limit: int = Query(8, ge=1, le=50),
+    _: dict = Depends(api_auth),
+) -> JSONResponse:
+    """多音源搜索联想；单源失败返回空，不报错。"""
+    kind = (source or "aggregate").strip().lower()
+    if kind != suggest_service.AGGREGATE and kind not in suggest_service.SOURCES:
+        raise BadRequest(
+            f"source 只支持：{', '.join(suggest_service.SOURCES)} / {suggest_service.AGGREGATE}"
+        )
+    suggestions = await suggest_service.collect(kind, keyword, limit)
+    return _json({"code": 0, "data": {"suggestions": suggestions}})
 
 
 # ---------------------------------------------------------------- 歌曲

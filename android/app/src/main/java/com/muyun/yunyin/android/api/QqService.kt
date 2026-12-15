@@ -27,6 +27,34 @@ interface QqService {
         @Query("num") num: Int = 20
     ): JsonElement
 
+    @GET("v1/netease/search")
+    suspend fun neteaseSearch(
+        @Query("keyword") keyword: String,
+        @Query("page") page: Int = 1,
+        @Query("num") num: Int = 30
+    ): JsonElement
+
+    @GET("v1/kugou/search")
+    suspend fun kugouSearch(
+        @Query("keyword") keyword: String,
+        @Query("page") page: Int = 1,
+        @Query("num") num: Int = 30
+    ): JsonElement
+
+    @GET("v1/bili/search")
+    suspend fun biliSearch(
+        @Query("keyword") keyword: String,
+        @Query("page") page: Int = 1,
+        @Query("num") num: Int = 30
+    ): JsonElement
+
+    @GET("v1/suggest")
+    suspend fun suggest(
+        @Query("keyword") keyword: String,
+        @Query("source") source: String? = null,
+        @Query("limit") limit: Int = 8
+    ): JsonElement
+
     @GET("v1/search/hotkey")
     suspend fun hotKey(): JsonElement
 
@@ -149,6 +177,10 @@ interface QqService {
     /** 电视扫码确认登录（需要账号 Cookie/Token，不要用电视设备 Token） */
     @POST("api/auth/device/confirm")
     suspend fun confirmDeviceLogin(@Body body: RequestBody): JsonElement
+
+    /** 网页端扫码登录确认（使用当前登录成员 Token） */
+    @POST("api/auth/web/qr/confirm")
+    suspend fun confirmWebLogin(@Body body: RequestBody): JsonElement
 
     /** 当前账号已登录的电视设备列表 */
     @GET("api/auth/device/tokens")

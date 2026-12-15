@@ -37,6 +37,16 @@ class RegisterBody(BaseModel):
     username: str
     password: str
     nickname: str = ""
+    email: str = ""
+    code: str = ""
+
+
+class EmailCodeBody(BaseModel):
+    email: str
+
+
+class WebQrConfirmBody(BaseModel):
+    key: str
 
 
 class AvatarBase64Body(BaseModel):

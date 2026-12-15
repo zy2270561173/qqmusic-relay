@@ -27,6 +27,7 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
         "username": row["username"],
+        "email": row.get("email") or "",
         "nickname": row.get("nickname") or "",
         "role": row["role"],
         "status": row["status"],
@@ -74,6 +75,14 @@ async def get_by_username(username: str) -> dict[str, Any] | None:
     return await db.fetchone("SELECT * FROM users WHERE username = ?", (username,))
 
 
+async def get_by_email(email: str) -> dict[str, Any] | None:
+    """按邮箱查用户（邮箱统一小写存储；空值不查）。"""
+    email = (email or "").strip().lower()
+    if not email:
+        return None
+    return await db.fetchone("SELECT * FROM users WHERE email = ?", (email,))
+
+
 async def get_by_id(user_id: int) -> dict[str, Any] | None:
     return await db.fetchone("SELECT * FROM users WHERE id = ?", (user_id,))
 
@@ -90,24 +99,49 @@ async def authenticate(username: str, password: str) -> dict[str, Any] | None:
     return row
 
 
-async def create_user(username: str, password: str, role: str = "member") -> tuple[dict[str, Any], str]:
-    """创建成员，返回 (用户视图, 明文 API Token)。"""
-    username = username.strip()
-    if not USERNAME_RE.match(username):
+def validate_credentials(username: str, password: str) -> None:
+    """校验用户名 / 密码规则，非法抛 ValueError（建号与注册共用）。"""
+    if not USERNAME_RE.match((username or "").strip()):
         raise ValueError("用户名需为 3~32 位字母、数字、下划线、短横线或中文")
-    if len(password) < 8:
+    if len(password or "") < 8:
         raise ValueError("密码至少 8 位")
+
+
+async def create_user(
+    username: str,
+    password: str,
+    role: str = "member",
+    email: str = "",
+) -> tuple[dict[str, Any], str]:
+    """创建成员，返回 (用户视图, 明文 API Token)。
+
+    email 可空；非空时统一小写存储，并受 users.email 唯一索引约束。
+    """
+    username = username.strip()
+    validate_credentials(username, password)
     if role not in {"admin", "member"}:
         raise ValueError("非法角色")
+    email_value = (email or "").strip().lower() or None
     token = new_token(32)
     now = int(time.time())
     try:
         user_id = await db.execute(
-            "INSERT INTO users (username, password_hash, role, status, api_token_hash, api_token_prefix, created_at) "
-            "VALUES (?, ?, ?, 'active', ?, ?, ?)",
-            (username, hash_password(password), role, sha256_hex(token), _prefix(token), now),
+            "INSERT INTO users (username, email, password_hash, role, status, api_token_hash, "
+            "api_token_prefix, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)",
+            (
+                username,
+                email_value,
+                hash_password(password),
+                role,
+                sha256_hex(token),
+                _prefix(token),
+                now,
+            ),
         )
     except Exception as exc:  # sqlite3.IntegrityError
+        message = str(exc).lower()
+        if "email" in message:
+            raise ValueError("该邮箱已被注册") from exc
         raise ValueError("用户名已存在") from exc
     row = await get_by_id(user_id)
     assert row is not None

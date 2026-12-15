@@ -6,6 +6,7 @@ interface IParams {
   type: number;
   limit?: number;
   offset?: number;
+  source?: string;
 }
 // 搜索内容
 export const getSearch = (params: IParams) => {
@@ -81,6 +82,49 @@ export const getSearchSuggestions = async (keyword: string) => {
     return [];
   } catch (error) {
     console.error('[API] getSearchSuggestions: 请求失败，错误信息:', error);
+    return [];
+  }
+};
+
+export interface SearchSuggestion {
+  text: string;
+  source: string;
+  type: string;
+}
+
+/**
+ * 统一搜索联想：桌面适配层 /suggest（aggregate 在适配层聚合多源）
+ * 当前曲库为内嵌网易云服务、没有 /suggest 时退回旧的搜索建议接口。
+ */
+export const getSuggestions = async (
+  keyword: string,
+  source = 'aggregate',
+  limit = 8
+): Promise<SearchSuggestion[]> => {
+  if (!keyword || !keyword.trim()) return [];
+  try {
+    const { data } = await request.get<any>('/suggest', {
+      params: { keyword, source, limit }
+    });
+    const list =
+      data?.suggestions ?? data?.data?.suggestions ?? data?.result?.suggestions;
+    if (Array.isArray(list)) {
+      return list
+        .slice(0, limit)
+        .map((item: any) => ({
+          text: String(item?.text ?? item?.keyword ?? item?.name ?? '').trim(),
+          source: String(item?.source || source),
+          type: String(item?.type ?? 'song')
+        }))
+        .filter((item: SearchSuggestion) => item.text);
+    }
+  } catch (error) {
+    console.warn('[API] getSuggestions: /suggest 不可用，尝试旧接口', error);
+  }
+  try {
+    const legacy = await getSearchSuggestions(keyword);
+    return legacy.slice(0, limit).map((text) => ({ text, source: 'qq', type: 'song' }));
+  } catch {
     return [];
   }
 };

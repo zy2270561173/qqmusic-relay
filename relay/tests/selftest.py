@@ -1,5 +1,6 @@
 """离线自检：不联网，覆盖密码、白名单、缓存、WBI、歌词判断、SQLite 建表、
-电视扫码登录、公告、意见反馈、Web 注册登录与头像、B 站分P/音频流、多音源代理。
+电视扫码登录、公告、意见反馈、Web 注册登录与头像、B 站分P/音频流、多音源代理、
+邮箱验证码注册、搜索联想与手机扫码登录网页端。
 
 用法：
     python tests/selftest.py
@@ -10,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import sys
 import tempfile
 import time
@@ -42,6 +44,32 @@ def _insert_user(username: str, password: str, role: str = "member") -> dict:
         return row
 
     return asyncio.run(run())
+
+
+def _request_email_code(client, email: str, ip: str) -> str:
+    """走正式接口申请注册验证码；mock 邮件发送并从正文取出 6 位验证码。"""
+    from unittest.mock import AsyncMock, patch
+
+    from app.services import email_codes
+    from app.services import settings as settings_service
+
+    asyncio.run(settings_service.set_many({"smtp_host": "smtp.example.com"}))
+    fake = AsyncMock(return_value=(True, ""))
+    with patch.object(email_codes.mailer, "send_mail", fake):
+        resp = client.post(
+            "/api/register/email/code",
+            json={"email": email},
+            headers={"x-forwarded-for": ip},
+        )
+    if resp.status_code != 200:
+        raise AssertionError(resp.text)
+    if not resp.json()["data"]["success"]:
+        raise AssertionError(resp.text)
+    body = fake.await_args.args[1]
+    match = re.search(r"\b(\d{6})\b", body)
+    if match is None:
+        raise AssertionError("验证码邮件正文未找到 6 位验证码")
+    return match.group(1)
 
 
 class PasswordTests(unittest.TestCase):
@@ -115,7 +143,15 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(row["username"], "u")
 
                 version = await db.fetchone("PRAGMA user_version")
-                self.assertEqual(version["user_version"], 5)
+                self.assertEqual(version["user_version"], 7)
+                user_columns = {
+                    item["name"] for item in await db.fetchall("PRAGMA table_info(users)")
+                }
+                self.assertIn("email", user_columns)
+                user_indexes = {
+                    item["name"] for item in await db.fetchall("PRAGMA index_list(users)")
+                }
+                self.assertIn("idx_users_email", user_indexes)
                 columns = {
                     item["name"]
                     for item in await db.fetchall("PRAGMA table_info(device_codes)")
@@ -160,6 +196,22 @@ class DatabaseTests(unittest.TestCase):
                         "created_at",
                         "updated_at",
                     }.issubset(feedback_columns)
+                )
+                email_code_columns = {
+                    item["name"] for item in await db.fetchall("PRAGMA table_info(email_codes)")
+                }
+                self.assertEqual(
+                    email_code_columns,
+                    {"email", "code_hash", "purpose", "expires_at", "used", "created_at"},
+                )
+                web_qr_columns = {
+                    item["name"]
+                    for item in await db.fetchall("PRAGMA table_info(web_login_codes)")
+                }
+                self.assertTrue(
+                    {"key", "status", "user_id", "expires_at", "created_at"}.issubset(
+                        web_qr_columns
+                    )
                 )
 
         asyncio.run(run())
@@ -620,31 +672,44 @@ class WebAccountTests(unittest.TestCase):
             ):
                 client = TestClient(app)
                 try:
-                    # 注册并自动登录
+                    # 注册并自动登录（先申请邮箱验证码）
+                    email = "webtester@example.com"
+                    code = _request_email_code(client, email, "10.9.2.1")
                     reg = client.post(
                         "/api/register",
                         json={
                             "username": "webtester",
                             "password": "webpass123",
                             "nickname": "Web用户",
+                            "email": email,
+                            "code": code,
                         },
                         headers={"x-forwarded-for": "10.9.2.1"},
                     )
                     self.assertEqual(reg.status_code, 200, reg.text)
                     user = reg.json()["data"]
                     self.assertEqual(user["username"], "webtester")
+                    self.assertEqual(user["email"], email)
                     self.assertEqual(user["nickname"], "Web用户")
                     self.assertEqual(user["role"], "member")
                     self.assertTrue(user["avatar_url"])
                     user_id = user["id"]
 
-                    # 重复注册 → 400
+                    # 重复用户名 → 400（换邮箱与新验证码）
+                    other_email = "webtester2@example.com"
+                    other_code = _request_email_code(client, other_email, "10.9.2.2")
                     dup = client.post(
-                        "/api/register",
-                        json={"username": "webtester", "password": "webpass123"},
+                        "/api/auth/register",
+                        json={
+                            "username": "webtester",
+                            "password": "webpass123",
+                            "email": other_email,
+                            "code": other_code,
+                        },
                         headers={"x-forwarded-for": "10.9.2.2"},
                     )
                     self.assertEqual(dup.status_code, 400, dup.text)
+                    self.assertIn("用户名", dup.json()["message"])
 
                     # /api/me（别名）返回 user + avatar_url
                     me = client.get("/api/me")
@@ -1499,6 +1564,614 @@ class MultiSourceProxyTests(unittest.TestCase):
                     self.assertEqual(blocked.status_code, 404, blocked.text)
                     blocked_kugou = client.get("/v1/kugou/login")
                     self.assertEqual(blocked_kugou.status_code, 404, blocked_kugou.text)
+            finally:
+                client.close()
+
+
+class EmailRegisterTests(unittest.TestCase):
+    """邮箱验证码注册：发码 / 限流 / 错误码 / 过期 / 复用 / 成功 / 重复。"""
+
+    def test_send_code_smtp_and_hash(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import email_codes
+        from app.services import settings as settings_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "email-code.db")
+            db.init_schema()
+            client = TestClient(app)
+            try:
+                # 未配置 SMTP → 503 明确提示
+                no_smtp = client.post(
+                    "/api/register/email/code",
+                    json={"email": "a@example.com"},
+                    headers={"x-forwarded-for": "10.10.0.1"},
+                )
+                self.assertEqual(no_smtp.status_code, 503, no_smtp.text)
+                self.assertIn("SMTP", no_smtp.json()["message"])
+
+                # 邮箱格式错误 → 400
+                bad = client.post(
+                    "/api/register/email/code",
+                    json={"email": "not-an-email"},
+                    headers={"x-forwarded-for": "10.10.0.2"},
+                )
+                self.assertEqual(bad.status_code, 400, bad.text)
+
+                # 配置 SMTP + mock 发信
+                asyncio.run(settings_service.set_many({"smtp_host": "smtp.example.com"}))
+                fake = AsyncMock(return_value=(True, ""))
+                with patch.object(email_codes.mailer, "send_mail", fake):
+                    ok = client.post(
+                        "/api/register/email/code",
+                        json={"email": "a@example.com"},
+                        headers={"x-forwarded-for": "10.10.0.3"},
+                    )
+                self.assertEqual(ok.status_code, 200, ok.text)
+                self.assertTrue(ok.json()["data"]["success"])
+                self.assertEqual(fake.await_count, 1)
+                args, kwargs = fake.await_args
+                self.assertEqual(args[0], "沄音注册验证码")
+                self.assertEqual(kwargs.get("to"), ["a@example.com"])
+                match = re.search(r"\b(\d{6})\b", args[1])
+                self.assertIsNotNone(match)
+                code = match.group(1)
+                row = asyncio.run(
+                    db.fetchone(
+                        "SELECT * FROM email_codes WHERE email = ? ORDER BY created_at DESC LIMIT 1",
+                        ("a@example.com",),
+                    )
+                )
+                self.assertIsNotNone(row)
+                self.assertEqual(row["purpose"], "register")
+                self.assertEqual(int(row["used"]), 0)
+                self.assertEqual(
+                    row["code_hash"], email_codes._hash_code("a@example.com", code)
+                )
+                self.assertNotEqual(row["code_hash"], code)
+                self.assertNotIn(code, row["code_hash"])
+                self.assertGreater(int(row["expires_at"]), int(time.time()))
+            finally:
+                client.close()
+
+    def test_rate_limits_per_email_and_ip(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import email_codes
+        from app.services import settings as settings_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "email-limit.db")
+            db.init_schema()
+            asyncio.run(settings_service.set_many({"smtp_host": "smtp.example.com"}))
+            fake = AsyncMock(return_value=(True, ""))
+            client = TestClient(app)
+            try:
+                with patch.object(email_codes.mailer, "send_mail", fake):
+                    first = client.post(
+                        "/api/register/email/code",
+                        json={"email": "limit@example.com"},
+                        headers={"x-forwarded-for": "10.10.1.1"},
+                    )
+                    self.assertEqual(first.status_code, 200, first.text)
+
+                    # 同邮箱同 IP 立即重复 → 429（1 次/分钟）
+                    again = client.post(
+                        "/api/register/email/code",
+                        json={"email": "limit@example.com"},
+                        headers={"x-forwarded-for": "10.10.1.1"},
+                    )
+                    self.assertEqual(again.status_code, 429, again.text)
+
+                    # 换邮箱、同 IP → 429（IP 限流）
+                    other_email = client.post(
+                        "/api/register/email/code",
+                        json={"email": "another@example.com"},
+                        headers={"x-forwarded-for": "10.10.1.1"},
+                    )
+                    self.assertEqual(other_email.status_code, 429, other_email.text)
+
+                    # 同邮箱、换 IP → 429（邮箱限流）
+                    other_ip = client.post(
+                        "/api/register/email/code",
+                        json={"email": "limit@example.com"},
+                        headers={"x-forwarded-for": "10.10.1.2"},
+                    )
+                    self.assertEqual(other_ip.status_code, 429, other_ip.text)
+                self.assertEqual(fake.await_count, 1)
+            finally:
+                client.close()
+
+    def test_register_validation_expired_and_reuse(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import email_codes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "email-register.db")
+            db.init_schema()
+            client = TestClient(app)
+            try:
+                # 缺 email / code → 400，提示需要邮箱验证码
+                missing = client.post(
+                    "/api/register",
+                    json={"username": "nouser", "password": "pass12345"},
+                    headers={"x-forwarded-for": "10.10.2.1"},
+                )
+                self.assertEqual(missing.status_code, 400, missing.text)
+                self.assertIn("邮箱验证码", missing.json()["message"])
+                only_email = client.post(
+                    "/api/register",
+                    json={
+                        "username": "nouser",
+                        "password": "pass12345",
+                        "email": "nouser@example.com",
+                    },
+                    headers={"x-forwarded-for": "10.10.2.1"},
+                )
+                self.assertEqual(only_email.status_code, 400, only_email.text)
+                bad_email = client.post(
+                    "/api/register",
+                    json={
+                        "username": "nouser",
+                        "password": "pass12345",
+                        "email": "bad",
+                        "code": "123456",
+                    },
+                    headers={"x-forwarded-for": "10.10.2.1"},
+                )
+                self.assertEqual(bad_email.status_code, 400, bad_email.text)
+                bad_password = client.post(
+                    "/api/register",
+                    json={
+                        "username": "nouser",
+                        "password": "short",
+                        "email": "nouser@example.com",
+                        "code": "123456",
+                    },
+                    headers={"x-forwarded-for": "10.10.2.1"},
+                )
+                self.assertEqual(bad_password.status_code, 400, bad_password.text)
+
+                # 验证码错误 → 400
+                code = _request_email_code(client, "reg1@example.com", "10.10.2.2")
+                wrong = "000000" if code != "000000" else "111111"
+                wrong_resp = client.post(
+                    "/api/register",
+                    json={
+                        "username": "reg1user",
+                        "password": "pass12345",
+                        "email": "reg1@example.com",
+                        "code": wrong,
+                    },
+                    headers={"x-forwarded-for": "10.10.2.2"},
+                )
+                self.assertEqual(wrong_resp.status_code, 400, wrong_resp.text)
+
+                # 过期验证码 → 400
+                asyncio.run(
+                    db.execute(
+                        "UPDATE email_codes SET expires_at = ? WHERE email = ?",
+                        (int(time.time()) - 1, "reg1@example.com"),
+                    )
+                )
+                expired = client.post(
+                    "/api/register",
+                    json={
+                        "username": "reg1user",
+                        "password": "pass12345",
+                        "email": "reg1@example.com",
+                        "code": code,
+                    },
+                    headers={"x-forwarded-for": "10.10.2.2"},
+                )
+                self.assertEqual(expired.status_code, 400, expired.text)
+
+                # 正常注册并自动登录
+                code2 = _request_email_code(client, "reg2@example.com", "10.10.2.3")
+                ok = client.post(
+                    "/api/register",
+                    json={
+                        "username": "reg2user",
+                        "password": "pass12345",
+                        "email": "reg2@example.com",
+                        "code": code2,
+                    },
+                    headers={"x-forwarded-for": "10.10.2.3"},
+                )
+                self.assertEqual(ok.status_code, 200, ok.text)
+                user = ok.json()["data"]
+                self.assertEqual(user["username"], "reg2user")
+                self.assertEqual(user["email"], "reg2@example.com")
+                me = client.get("/api/me")
+                self.assertEqual(me.status_code, 200, me.text)
+                self.assertEqual(me.json()["data"]["user"]["email"], "reg2@example.com")
+
+                # 验证码一次性：再次校验失败；数据库已标记 used
+                self.assertFalse(
+                    asyncio.run(email_codes.verify_register_code("reg2@example.com", code2))
+                )
+                used_row = asyncio.run(
+                    db.fetchone(
+                        "SELECT used FROM email_codes WHERE email = ? AND code_hash = ?",
+                        ("reg2@example.com", email_codes._hash_code("reg2@example.com", code2)),
+                    )
+                )
+                self.assertEqual(int(used_row["used"]), 1)
+
+                # 邮箱重复 → 400
+                dup_email = client.post(
+                    "/api/register",
+                    json={
+                        "username": "reg3user",
+                        "password": "pass12345",
+                        "email": "reg2@example.com",
+                        "code": code2,
+                    },
+                    headers={"x-forwarded-for": "10.10.2.4"},
+                )
+                self.assertEqual(dup_email.status_code, 400, dup_email.text)
+                self.assertIn("邮箱", dup_email.json()["message"])
+
+                # 用户名重复（新邮箱 + 新验证码）→ 400
+                code3 = _request_email_code(client, "reg3@example.com", "10.10.2.5")
+                dup_name = client.post(
+                    "/api/register",
+                    json={
+                        "username": "reg2user",
+                        "password": "pass12345",
+                        "email": "reg3@example.com",
+                        "code": code3,
+                    },
+                    headers={"x-forwarded-for": "10.10.2.5"},
+                )
+                self.assertEqual(dup_name.status_code, 400, dup_name.text)
+                self.assertIn("用户名", dup_name.json()["message"])
+
+                # 邮箱统一小写存储
+                code4 = _request_email_code(client, "reg4@example.com", "10.10.2.6")
+                ok4 = client.post(
+                    "/api/register",
+                    json={
+                        "username": "reg4user",
+                        "password": "pass12345",
+                        "email": " REG4@Example.com ",
+                        "code": code4,
+                    },
+                    headers={"x-forwarded-for": "10.10.2.6"},
+                )
+                self.assertEqual(ok4.status_code, 200, ok4.text)
+                self.assertEqual(ok4.json()["data"]["email"], "reg4@example.com")
+            finally:
+                client.close()
+
+
+class WebQrLoginTests(unittest.TestCase):
+    """手机扫码登录网页端：生成 → pending → confirm → poll 拿 Cookie → 二次失败。"""
+
+    def test_web_qr_login_flow(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "web-qr.db")
+            db.init_schema()
+            user_row = _insert_user("qruser", "qrpass123", "member")
+            web = TestClient(app)
+            phone = TestClient(app)
+            try:
+                created = web.post(
+                    "/api/auth/web/qr", headers={"x-forwarded-for": "10.11.0.1"}
+                )
+                self.assertEqual(created.status_code, 200, created.text)
+                info = created.json()["data"]
+                key = info["key"]
+                self.assertEqual(len(key), 32)
+                self.assertEqual(info["qr_url"], f"yunyin://web-login?key={key}")
+                self.assertEqual(info["expires_in"], 300)
+                self.assertEqual(info["interval"], 2)
+
+                pending = web.get("/api/auth/web/qr/poll", params={"key": key})
+                self.assertEqual(pending.status_code, 200, pending.text)
+                self.assertEqual(pending.json()["data"]["status"], "pending")
+                self.assertIsNone(pending.headers.get("set-cookie"))
+
+                # 未登录 confirm → 401
+                anonymous = phone.post("/api/auth/web/qr/confirm", json={"key": key})
+                self.assertEqual(anonymous.status_code, 401, anonymous.text)
+
+                # 手机登录后确认；重复确认 → 400
+                login = phone.post(
+                    "/api/login", json={"username": "qruser", "password": "qrpass123"}
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+                confirmed = phone.post("/api/auth/web/qr/confirm", json={"key": key})
+                self.assertEqual(confirmed.status_code, 200, confirmed.text)
+                self.assertTrue(confirmed.json()["data"]["success"])
+                again = phone.post("/api/auth/web/qr/confirm", json={"key": key})
+                self.assertEqual(again.status_code, 400, again.text)
+
+                # 网页轮询：confirmed，拿到 Set-Cookie qr_session 与 user
+                polled = web.get("/api/auth/web/qr/poll", params={"key": key})
+                self.assertEqual(polled.status_code, 200, polled.text)
+                body = polled.json()["data"]
+                self.assertEqual(body["status"], "confirmed")
+                self.assertEqual(body["user"]["id"], user_row["id"])
+                self.assertEqual(body["user"]["username"], "qruser")
+                self.assertIn("qr_session=", polled.headers.get("set-cookie", ""))
+                self.assertIsNotNone(web.cookies.get("qr_session"))
+                me = web.get("/api/me")
+                self.assertEqual(me.status_code, 200, me.text)
+                self.assertEqual(me.json()["data"]["user"]["username"], "qruser")
+
+                # 二次 poll 不再登录（新客户端不带之前的 Cookie）
+                second = TestClient(app)
+                try:
+                    again_poll = second.get("/api/auth/web/qr/poll", params={"key": key})
+                    self.assertEqual(again_poll.status_code, 404, again_poll.text)
+                    self.assertIsNone(second.cookies.get("qr_session"))
+                    self.assertEqual(second.get("/api/me").status_code, 401)
+                finally:
+                    second.close()
+
+                # 不存在 / 过期
+                missing = phone.get("/api/auth/web/qr/poll", params={"key": "doesnotexist"})
+                self.assertEqual(missing.status_code, 404, missing.text)
+                missing_confirm = phone.post(
+                    "/api/auth/web/qr/confirm", json={"key": "doesnotexist"}
+                )
+                self.assertEqual(missing_confirm.status_code, 404, missing_confirm.text)
+
+                now = int(time.time())
+                expired_key = "expiredkey1234567890123456789012"
+                asyncio.run(
+                    db.execute(
+                        "INSERT INTO web_login_codes (key, status, expires_at, created_at) "
+                        "VALUES (?, 'pending', ?, ?)",
+                        (expired_key, now - 1, now),
+                    )
+                )
+                expired_poll = phone.get(
+                    "/api/auth/web/qr/poll", params={"key": expired_key}
+                )
+                self.assertEqual(expired_poll.status_code, 200, expired_poll.text)
+                self.assertEqual(expired_poll.json()["data"]["status"], "expired")
+                expired_confirm = phone.post(
+                    "/api/auth/web/qr/confirm", json={"key": expired_key}
+                )
+                self.assertEqual(expired_confirm.status_code, 400, expired_confirm.text)
+            finally:
+                web.close()
+                phone.close()
+
+
+class SuggestTests(unittest.TestCase):
+    """搜索联想：解析、聚合排序去重、单源失败降级与接口。"""
+
+    def test_parsers(self) -> None:
+        from types import SimpleNamespace
+
+        from app.services import suggest
+
+        quick = SimpleNamespace(
+            song=SimpleNamespace(itemlist=[SimpleNamespace(name="晴天")]),
+            singer=SimpleNamespace(itemlist=[SimpleNamespace(name="周杰伦")]),
+            album=SimpleNamespace(itemlist=[SimpleNamespace(name="叶惠美")]),
+            mv=SimpleNamespace(itemlist=[SimpleNamespace(name="晴天 MV")]),
+        )
+        self.assertEqual(
+            [(i["text"], i["type"], i["source"]) for i in suggest.parse_qq_quick(quick)],
+            [
+                ("晴天", "song", "qq"),
+                ("周杰伦", "artist", "qq"),
+                ("叶惠美", "album", "qq"),
+                ("晴天 MV", "video", "qq"),
+            ],
+        )
+        qq_search = suggest.parse_qq_search(
+            {
+                "data": {
+                    "body": {
+                        "item_song": [{"name": "稻香", "singer": [{"name": "周杰伦"}]}],
+                        "item_singer": [{"name": "五月天"}],
+                    }
+                }
+            }
+        )
+        self.assertEqual(
+            [(i["text"], i["type"]) for i in qq_search],
+            [("稻香", "song"), ("周杰伦", "artist"), ("五月天", "artist")],
+        )
+        netease = suggest.parse_netease_search(
+            {
+                "result": {
+                    "songs": [
+                        {"name": "晴天", "ar": [{"name": "周杰伦"}], "al": {"name": "叶惠美"}}
+                    ]
+                }
+            }
+        )
+        self.assertEqual(
+            [(i["text"], i["type"]) for i in netease],
+            [("晴天", "song"), ("周杰伦", "artist"), ("叶惠美", "album")],
+        )
+        kugou = suggest.parse_kugou_search(
+            {
+                "data": {
+                    "info": [
+                        {
+                            "song_name": "稻香",
+                            "singer_name": "周杰伦、费玉清",
+                            "album_name": "魔杰座",
+                        }
+                    ]
+                }
+            }
+        )
+        self.assertEqual(
+            [(i["text"], i["type"]) for i in kugou],
+            [
+                ("稻香", "song"),
+                ("周杰伦", "artist"),
+                ("费玉清", "artist"),
+                ("魔杰座", "album"),
+            ],
+        )
+        bili = suggest.parse_bilibili_search({"results": [{"title": "<em>晴天</em> 翻唱"}]})
+        self.assertEqual(
+            bili, [{"text": "晴天 翻唱", "source": "bilibili", "type": "video"}]
+        )
+
+    def test_collect_orders_dedupes_and_degrades(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from app.services import suggest
+
+        async def run() -> None:
+            with (
+                patch.object(
+                    suggest,
+                    "suggest_qq",
+                    new=AsyncMock(
+                        return_value=[
+                            {"text": "晴天", "source": "qq", "type": "song"},
+                            {"text": "周杰伦", "source": "qq", "type": "artist"},
+                        ]
+                    ),
+                ),
+                patch.object(
+                    suggest,
+                    "suggest_netease",
+                    new=AsyncMock(
+                        return_value=[
+                            {"text": "晴天", "source": "netease", "type": "song"},
+                            {"text": "情非得已", "source": "netease", "type": "song"},
+                        ]
+                    ),
+                ),
+                patch.object(
+                    suggest,
+                    "suggest_kugou",
+                    new=AsyncMock(side_effect=RuntimeError("boom")),
+                ),
+                patch.object(
+                    suggest,
+                    "suggest_bilibili",
+                    new=AsyncMock(
+                        return_value=[
+                            {"text": "晴天现场", "source": "bilibili", "type": "video"}
+                        ]
+                    ),
+                ),
+            ):
+                items = await suggest.collect("aggregate", "晴天", 5)
+            self.assertEqual(
+                [i["text"] for i in items], ["晴天", "晴天现场", "周杰伦", "情非得已"]
+            )
+            self.assertEqual(len({i["text"] for i in items}), len(items))
+            # 同文本去重保留先出现的 qq
+            self.assertEqual(items[0]["source"], "qq")
+
+        asyncio.run(run())
+
+    def test_endpoint(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import settings as settings_service
+        from app.services import suggest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "suggest.db")
+            db.init_schema()
+            client = TestClient(app)
+            try:
+                # 默认需要 API Token
+                denied = client.get("/v1/suggest", params={"keyword": "晴天"})
+                self.assertEqual(denied.status_code, 401, denied.text)
+
+                asyncio.run(settings_service.set_many({"api_auth": False}))
+                with (
+                    patch.object(
+                        suggest,
+                        "suggest_qq",
+                        new=AsyncMock(
+                            return_value=[
+                                {"text": "晴天", "source": "qq", "type": "song"},
+                                {"text": "周杰伦", "source": "qq", "type": "artist"},
+                            ]
+                        ),
+                    ),
+                    patch.object(
+                        suggest,
+                        "suggest_netease",
+                        new=AsyncMock(
+                            return_value=[
+                                {"text": "晴天", "source": "netease", "type": "song"},
+                                {"text": "稻香", "source": "netease", "type": "song"},
+                            ]
+                        ),
+                    ),
+                    patch.object(
+                        suggest,
+                        "suggest_kugou",
+                        new=AsyncMock(side_effect=RuntimeError("boom")),
+                    ),
+                    patch.object(
+                        suggest,
+                        "suggest_bilibili",
+                        new=AsyncMock(
+                            return_value=[
+                                {"text": "晴天现场", "source": "bilibili", "type": "video"}
+                            ]
+                        ),
+                    ),
+                ):
+                    resp = client.get(
+                        "/v1/suggest",
+                        params={"keyword": "晴天", "source": "aggregate", "limit": 3},
+                    )
+                    self.assertEqual(resp.status_code, 200, resp.text)
+                    payload = resp.json()
+                    self.assertEqual(payload["code"], 0)
+                    suggestions = payload["data"]["suggestions"]
+                    self.assertEqual(len(suggestions), 3)
+                    for item in suggestions:
+                        self.assertEqual(set(item), {"text", "source", "type"})
+                        self.assertIn(item["type"], {"song", "artist", "album", "video"})
+                    self.assertEqual(suggestions[0]["text"], "晴天")
+
+                    qq_only = client.get(
+                        "/v1/suggest", params={"keyword": "晴天", "source": "qq", "limit": 5}
+                    )
+                    self.assertEqual(qq_only.status_code, 200, qq_only.text)
+                    self.assertEqual(
+                        [i["source"] for i in qq_only.json()["data"]["suggestions"]],
+                        ["qq", "qq"],
+                    )
+
+                    bad = client.get(
+                        "/v1/suggest", params={"keyword": "晴天", "source": "bad"}
+                    )
+                    self.assertEqual(bad.status_code, 400, bad.text)
+
+                    # kugou 源抛错 → 200 + 空列表，不报 500
+                    failing = client.get(
+                        "/v1/suggest", params={"keyword": "zzz", "source": "kugou"}
+                    )
+                    self.assertEqual(failing.status_code, 200, failing.text)
+                    self.assertEqual(failing.json()["data"]["suggestions"], [])
             finally:
                 client.close()
 

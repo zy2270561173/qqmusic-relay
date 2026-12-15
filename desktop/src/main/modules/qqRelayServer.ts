@@ -678,6 +678,264 @@ function bilibiliStreamUrl(req: express.Request, bvid: string, cid: string): str
   return `${req.protocol}://${host}/bili/audio/stream?${query.toString()}`;
 }
 
+// ---------------------------------------------------------------- 统一搜索 / 聚合 / 联想
+
+type UnifiedSearchSource = 'qq' | 'netease' | 'kugou' | 'bilibili' | 'aggregate';
+
+interface UnifiedSearchResult {
+  songs: any[];
+  hasMore: boolean;
+  songCount: number;
+}
+
+interface SearchSuggestion {
+  text: string;
+  source: string;
+  type: string;
+}
+
+function normalizeUnifiedSource(value: unknown): UnifiedSearchSource {
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  if (text === 'qq' || text === 'netease' || text === 'kugou' || text === 'bilibili' || text === 'aggregate') {
+    return text;
+  }
+  if (text === 'bili' || text === 'b站') return 'bilibili';
+  return 'aggregate';
+}
+
+function withSearchSource(songs: any[], source: string): any[] {
+  return songs.map((song) => ({ ...(song || {}), source: (song && song.source) || source }));
+}
+
+async function searchQqSongs(
+  keyword: string,
+  limit: number,
+  page: number
+): Promise<UnifiedSearchResult> {
+  const data = await relay('/v1/search', { keyword, type: 'song', num: limit, page });
+  const lists = findDeep(data, 'item_song') || [];
+  const songs = withSearchSource(
+    (Array.isArray(lists) ? lists : []).map((item: any) => toNcmSong(item)),
+    'qq'
+  );
+  return { songs, hasMore: songs.length >= limit, songCount: songs.length };
+}
+
+async function searchNeteaseSongs(
+  keyword: string,
+  limit: number,
+  offset: number,
+  type = 1
+): Promise<UnifiedSearchResult> {
+  const data = await relay('/v1/netease/search', { keywords: keyword, limit, offset, type });
+  const raw = findDeep(data, 'songs');
+  const songs = withSearchSource(
+    (Array.isArray(raw) ? raw : []).map((item: any) => toNcmNeteaseSong(item)),
+    'netease'
+  );
+  return {
+    songs,
+    hasMore: songs.length >= limit,
+    songCount: Number(findDeep(data, 'songCount')) || songs.length
+  };
+}
+
+async function searchKugouSongs(
+  keyword: string,
+  page: number,
+  pagesize: number
+): Promise<UnifiedSearchResult> {
+  const data = await relay('/v1/kugou/search', { keywords: keyword, page, pagesize });
+  const raw = findDeep(data, 'info');
+  const songs = withSearchSource(
+    (Array.isArray(raw) ? raw : []).map((item: any) => toNcmKugouSong(item)),
+    'kugou'
+  );
+  return {
+    songs,
+    hasMore: songs.length >= pagesize,
+    songCount: Number(findDeep(data, 'total')) || songs.length
+  };
+}
+
+async function searchBiliSongs(
+  keyword: string,
+  page: number,
+  pageSize: number
+): Promise<UnifiedSearchResult> {
+  const data = await relay('/v1/bili/search', { keyword, page, page_size: pageSize });
+  const raw = findDeep(data, 'results');
+  const list = Array.isArray(raw) ? raw : [];
+  // 单P直接用 bvid 作为 id；分P/合集展开成每 P 一首（bvid_cid）
+  const chunks = await Promise.all(
+    list.map(async (item: any) => {
+      const bvid = String(item?.bvid || '');
+      if (!bvid) return [];
+      const pageCount = Number(item.pages || 1);
+      if (pageCount > 1) {
+        try {
+          const detailData = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
+          const detail = findDeep(detailData, 'data') || detailData?.data || {};
+          const pages = Array.isArray(detail.pages) ? detail.pages : [];
+          if (pages.length) {
+            return pages.map((pageItem: any) => toNcmBiliSong({ ...item, ...detail, bvid }, pageItem));
+          }
+        } catch {
+          /* 详情失败时退回一条视频，播放时再解析 cid */
+        }
+      }
+      return [toNcmBiliSong({ ...item, bvid }, null)];
+    })
+  );
+  const songs = withSearchSource(chunks.flat(), 'bilibili');
+  return { songs, hasMore: songs.length >= pageSize, songCount: songs.length };
+}
+
+function normalizeSongText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+}
+
+function songArtistText(song: any): string {
+  const artists = Array.isArray(song?.ar) ? song.ar : Array.isArray(song?.artists) ? song.artists : [];
+  return artists
+    .map((artist: any) => normalizeSongText(artist?.name))
+    .filter(Boolean)
+    .join('/');
+}
+
+/** 聚合去重：id 命中优先；没有 id 或跨源重复时再按「歌名 + 歌手」兜底 */
+function dedupeAggregateSongs(songs: any[]): any[] {
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const result: any[] = [];
+  for (const song of songs) {
+    if (!song || typeof song !== 'object') continue;
+    const id = song.id;
+    const idKey = id !== undefined && id !== null && String(id) !== '' ? String(id) : '';
+    const name = normalizeSongText(song.name);
+    const artist = songArtistText(song);
+    const nameKey = name ? `${name}|${artist}` : '';
+    if ((idKey && seenIds.has(idKey)) || (nameKey && seenNames.has(nameKey))) continue;
+    if (idKey) seenIds.add(idKey);
+    if (nameKey) seenNames.add(nameKey);
+    result.push(song);
+  }
+  return result;
+}
+
+async function aggregateSearchSongs(
+  keyword: string,
+  limit: number,
+  offset: number,
+  page: number
+): Promise<UnifiedSearchResult> {
+  const tasks = [
+    searchQqSongs(keyword, limit, page),
+    searchNeteaseSongs(keyword, limit, offset, 1),
+    searchKugouSongs(keyword, page, Math.min(limit, 100)),
+    searchBiliSongs(keyword, page, Math.min(limit, 50))
+  ];
+  const settled = await Promise.allSettled(tasks);
+  const songs: any[] = [];
+  let hasMore = false;
+  for (const item of settled) {
+    if (item.status !== 'fulfilled') continue;
+    songs.push(...item.value.songs);
+    hasMore = hasMore || item.value.hasMore;
+  }
+  const merged = dedupeAggregateSongs(songs);
+  return { songs: merged, hasMore, songCount: merged.length };
+}
+
+/** 从各种 relay 建议响应形状里提取 {text,source,type} 列表 */
+function extractSuggestionItems(data: any, defaultSource: string): SearchSuggestion[] {
+  const candidates: unknown[] = [];
+  const push = (value: unknown) => {
+    if (value !== undefined && value !== null) candidates.push(value);
+  };
+  push(data?.suggestions);
+  push(data?.data?.suggestions);
+  push(data?.data?.data?.suggestions);
+  push(data?.result?.suggestions);
+  push(data?.result?.allMatch);
+  push(data?.data?.result?.allMatch);
+  push(data?.items);
+  push(data?.data?.items);
+  push(data?.suggestion);
+  push(data?.data?.suggestion);
+  for (const key of ['suggestions', 'allMatch', 'items', 'suggestion']) {
+    push(findDeep(data, key));
+  }
+  let list: any[] = [];
+  for (const candidate of candidates) {
+    if (Array.isArray(candidate)) {
+      list = candidate;
+      break;
+    }
+  }
+  const result: SearchSuggestion[] = [];
+  for (const item of list) {
+    if (typeof item === 'string') {
+      const text = stripEm(item);
+      if (text) result.push({ text, source: defaultSource, type: 'song' });
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const text = stripEm(
+      item.text ?? item.keyword ?? item.name ?? item.query ?? item.searchWord ?? item.value ?? item.word ?? ''
+    );
+    if (!text) continue;
+    const rawType = typeof item.type === 'string' && item.type.trim() ? item.type.trim() : '';
+    result.push({
+      text,
+      source: String(item.source || defaultSource),
+      type: rawType || 'song'
+    });
+  }
+  return result;
+}
+
+function dedupeSuggestions(items: SearchSuggestion[], limit: number): SearchSuggestion[] {
+  const seen = new Set<string>();
+  const result: SearchSuggestion[] = [];
+  for (const item of items) {
+    const key = `${normalizeSongText(item.text)}|${item.type}`;
+    if (!normalizeSongText(item.text) || seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+async function fetchRelaySuggestions(
+  keyword: string,
+  source: string,
+  limit: number
+): Promise<SearchSuggestion[]> {
+  let items: SearchSuggestion[] = [];
+  try {
+    const data = await relay('/v1/suggest', { keyword, source, limit });
+    items = extractSuggestionItems(data, source);
+  } catch (error) {
+    void error;
+  }
+  if (!items.length && (source === 'qq' || source === 'aggregate')) {
+    // relay 尚未提供 /v1/suggest（或 QQ 音乐联想单独失败）时，退回旧补全接口
+    try {
+      const data = await relay('/v1/search/complete', { keyword });
+      items = extractSuggestionItems(data, 'qq');
+    } catch {
+      /* 忽略 */
+    }
+  }
+  return dedupeSuggestions(items, limit);
+}
+
 function setupRoutes(appInstance: express.Application) {
   appInstance.use(cors());
   appInstance.use(express.json({ limit: '8mb' }));
@@ -819,12 +1077,45 @@ function setupRoutes(appInstance: express.Application) {
       const limit = Math.min(Number(req.query.limit || 30), 50);
       const offset = Number(req.query.offset || 0);
       const page = Math.max(1, Math.floor(offset / Math.max(limit, 1)) + 1);
+      const source = normalizeUnifiedSource(req.query.source);
 
       if (type === 1 || type === 0) {
-        const data = await relay('/v1/search', { keyword: keywords, type: 'song', num: limit, page });
-        const lists = findDeep(data, 'item_song') || [];
-        const songs = lists.map(toNcmSong);
-        res.json({ code: 200, result: { songs, songCount: songs.length, hasMore: songs.length >= limit } });
+        if (!keywords.trim()) {
+          res.json({
+            code: 200,
+            source,
+            result: { songs: [], songCount: 0, hasMore: false }
+          });
+          return;
+        }
+        if (source === 'qq') {
+          const result = await searchQqSongs(keywords, limit, page);
+          res.json({ code: 200, source: 'qq', result });
+          return;
+        }
+        if (source === 'netease') {
+          const result = await searchNeteaseSongs(keywords, limit, offset, 1);
+          res.json({ code: 200, source: 'netease', result });
+          return;
+        }
+        if (source === 'kugou') {
+          const result = await searchKugouSongs(keywords, page, Math.min(limit, 100));
+          res.json({ code: 200, source: 'kugou', result });
+          return;
+        }
+        if (source === 'bilibili') {
+          const result = await searchBiliSongs(keywords, page, Math.min(limit, 50));
+          res.json({ code: 200, source: 'bilibili', result });
+          return;
+        }
+        const result = await aggregateSearchSongs(keywords, limit, offset, page);
+        res.json({ code: 200, source: 'aggregate', result });
+        return;
+      }
+
+      // 非歌曲类型目前只有 QQ 源支持；显式选择其他源时返回空结果
+      if (source !== 'qq' && source !== 'aggregate') {
+        res.json({ code: 200, source, result: {} });
         return;
       }
       if (type === 10) {
@@ -930,6 +1221,24 @@ function setupRoutes(appInstance: express.Application) {
     })
   );
 
+  // 统一搜索联想：转发 relay /v1/suggest；aggregate 轮询合并多源并去重
+  appInstance.get(
+    '/suggest',
+    handle(async (req, res) => {
+      const keyword = String(req.query.keyword || req.query.keywords || '').trim();
+      const source = normalizeUnifiedSource(req.query.source);
+      const rawLimit = Math.floor(Number(req.query.limit || 8));
+      const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 8, 1), 20);
+      if (!keyword) {
+        res.json({ code: 200, source, suggestions: [] });
+        return;
+      }
+      // relay /v1/suggest 自身支持 source=aggregate；桌面端统一转发并去重
+      const suggestions = await fetchRelaySuggestions(keyword, source, limit);
+      res.json({ code: 200, source, suggestions });
+    })
+  );
+
   // ---------------------------------------------------------------- 多音源：B 站 / 网易云 / 酷狗
   appInstance.get(
     '/bili/search',
@@ -944,38 +1253,8 @@ function setupRoutes(appInstance: express.Application) {
         Math.max(Number(req.query.page_size || req.query.limit || 20) || 20, 1),
         50
       );
-      const data = await relay('/v1/bili/search', { keyword, page, page_size: pageSize });
-      const raw = findDeep(data, 'results');
-      const list = Array.isArray(raw) ? raw : [];
-      // 单P直接用 bvid 作为 id；分P/合集展开成每 P 一首（bvid_cid）
-      const chunks = await Promise.all(
-        list.map(async (item: any) => {
-          const bvid = String(item?.bvid || '');
-          if (!bvid) return [];
-          const pageCount = Number(item.pages || 1);
-          if (pageCount > 1) {
-            try {
-              const detailData = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
-              const detail = findDeep(detailData, 'data') || detailData?.data || {};
-              const pages = Array.isArray(detail.pages) ? detail.pages : [];
-              if (pages.length) {
-                return pages.map((page: any) =>
-                  toNcmBiliSong({ ...item, ...detail, bvid }, page)
-                );
-              }
-            } catch {
-              /* 详情失败时退回一条视频，播放时再解析 cid */
-            }
-          }
-          return [toNcmBiliSong({ ...item, bvid }, null)];
-        })
-      );
-      const songs = chunks.flat();
-      res.json({
-        code: 200,
-        source: 'bilibili',
-        result: { songs, songCount: songs.length, hasMore: songs.length >= pageSize }
-      });
+      const result = await searchBiliSongs(keyword, page, pageSize);
+      res.json({ code: 200, source: 'bilibili', result });
     })
   );
 
@@ -1053,18 +1332,8 @@ function setupRoutes(appInstance: express.Application) {
       const limit = Math.min(Number(req.query.limit || 30) || 30, 100);
       const offset = Math.max(Number(req.query.offset || 0) || 0, 0);
       const type = Number(req.query.type || 1) || 1;
-      const data = await relay('/v1/netease/search', { keywords, limit, offset, type });
-      const raw = findDeep(data, 'songs');
-      const songs = (Array.isArray(raw) ? raw : []).map(toNcmNeteaseSong);
-      res.json({
-        code: 200,
-        source: 'netease',
-        result: {
-          songs,
-          songCount: Number(findDeep(data, 'songCount')) || songs.length,
-          hasMore: songs.length >= limit
-        }
-      });
+      const result = await searchNeteaseSongs(keywords, limit, offset, type);
+      res.json({ code: 200, source: 'netease', result });
     })
   );
 
@@ -1138,18 +1407,8 @@ function setupRoutes(appInstance: express.Application) {
         Math.max(Number(req.query.pagesize || req.query.limit || 30) || 30, 1),
         100
       );
-      const data = await relay('/v1/kugou/search', { keywords, page, pagesize });
-      const raw = findDeep(data, 'info');
-      const songs = (Array.isArray(raw) ? raw : []).map(toNcmKugouSong);
-      res.json({
-        code: 200,
-        source: 'kugou',
-        result: {
-          songs,
-          songCount: Number(findDeep(data, 'total')) || songs.length,
-          hasMore: songs.length >= pagesize
-        }
-      });
+      const result = await searchKugouSongs(keywords, page, pagesize);
+      res.json({ code: 200, source: 'kugou', result });
     })
   );
 

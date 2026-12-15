@@ -26,8 +26,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muyun.yunyin.android.api.MusicRepository
+import com.muyun.yunyin.android.api.SearchSource
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.model.Album
 import com.muyun.yunyin.android.model.Artist
@@ -79,6 +85,7 @@ import com.muyun.yunyin.android.ui.components.SongRow
 import com.muyun.yunyin.android.ui.components.rememberLoad
 import android.widget.Toast
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class SearchBundle(
@@ -107,6 +114,8 @@ fun SearchScreen(
     var input by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(SearchType.SONG) }
+    var source by remember { mutableStateOf(SearchSource.AGGREGATE) }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var refreshKey by remember { mutableStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -119,8 +128,23 @@ fun SearchScreen(
         if (trimmed.isEmpty()) return
         input = trimmed
         submitted = trimmed
+        suggestions = emptyList()
         ServiceLocator.musicStore.addSearchHistory(trimmed)
         keyboard?.hide()
+    }
+
+    // 联想词：输入防抖 250ms；失败/断网静默忽略
+    LaunchedEffect(input, source, submitted) {
+        if (input.isBlank() || input.trim() == submitted) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(250)
+        ServiceLocator.repository.suggest(input.trim(), source, 8)
+            .onSuccess { list ->
+                if (input.isNotBlank() && input.trim() != submitted) suggestions = list
+            }
+            .onFailure { suggestions = emptyList() }
     }
 
     Column(
@@ -134,6 +158,50 @@ fun SearchScreen(
             onSearch = { submit(input) },
             onClear = { input = "" }
         )
+
+        SourceSelector(
+            selected = source,
+            onSelect = { next ->
+                source = next
+                suggestions = emptyList()
+                if (submitted.isNotBlank()) refreshKey++
+            }
+        )
+
+        if (input.isNotBlank() && input.trim() != submitted && suggestions.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LocalYunExtra.current.glass)
+            ) {
+                suggestions.forEach { suggestion ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { submit(suggestion) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = LocalYunExtra.current.textFaint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
 
         // 已连接设备：小胶囊直达「已点队列」
         val connectedDevice = (lanState as? LanState.Connected)?.host?.name
@@ -169,8 +237,8 @@ fun SearchScreen(
                 lanConnected = lanState is LanState.Connected
             )
         } else {
-            val state = rememberLoad(submitted + "|" + type.name + "|" + refreshKey) {
-                loadSearch(type, submitted)
+            val state = rememberLoad(submitted + "|" + type.name + "|" + source.id + "|" + refreshKey) {
+                loadSearch(type, submitted, source)
             }
             when (val current = state) {
                 is LoadState.Loading -> LoadingState()
@@ -181,6 +249,7 @@ fun SearchScreen(
                 is LoadState.Success -> SearchResultList(
                     type = type,
                     keyword = submitted,
+                    source = source,
                     bundle = current.data,
                     onOpenArtist = onOpenArtist,
                     onOpenAlbum = onOpenAlbum,
@@ -193,10 +262,14 @@ fun SearchScreen(
     }
 }
 
-private suspend fun loadSearch(type: SearchType, keyword: String): Result<SearchBundle> {
+private suspend fun loadSearch(
+    type: SearchType,
+    keyword: String,
+    source: SearchSource = SearchSource.AGGREGATE
+): Result<SearchBundle> {
     val repo: MusicRepository = ServiceLocator.repository
     return when (type) {
-        SearchType.SONG -> repo.searchSongs(keyword).map { SearchBundle(songs = it) }
+        SearchType.SONG -> repo.searchSongsBySource(keyword, source).map { SearchBundle(songs = it) }
         SearchType.SINGER -> repo.searchArtists(keyword).map { SearchBundle(artists = it) }
         SearchType.ALBUM -> repo.searchAlbums(keyword).map { SearchBundle(albums = it) }
         SearchType.SONGLIST -> repo.searchPlaylists(keyword).map { SearchBundle(playlists = it) }
@@ -538,6 +611,7 @@ private fun FlowRowChips(items: List<String>, onPick: (String) -> Unit) {
 private fun SearchResultList(
     type: SearchType,
     keyword: String,
+    source: SearchSource,
     bundle: SearchBundle,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
@@ -562,7 +636,7 @@ private fun SearchResultList(
     LaunchedEffect(nearBottom, type, keyword) {
         if (!nearBottom || type != SearchType.SONG || loadingMore || endReached || songs.isEmpty()) return@LaunchedEffect
         loadingMore = true
-        ServiceLocator.repository.searchSongs(keyword, page + 1)
+        ServiceLocator.repository.searchSongsBySource(keyword, source, page + 1)
             .onSuccess { more ->
                 if (more.isEmpty() || more.size < 30) endReached = true
                 if (more.isNotEmpty()) {
@@ -600,7 +674,7 @@ private fun SearchResultList(
     ) {
         when (type) {
             SearchType.SONG -> {
-                items(songs.withIndex().toList(), key = { it.value.mid }) { indexed ->
+                items(songs.withIndex().toList(), key = { "${it.value.source}|${it.value.mid}|${it.index}" }) { indexed ->
                     SongRow(
                         song = indexed.value,
                         onClick = {
@@ -666,6 +740,60 @@ private fun SearchResultList(
                     if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceSelector(
+    selected: SearchSource,
+    onSelect: (SearchSource) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "来源",
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalYunExtra.current.textFaint
+        )
+        Spacer(Modifier.width(8.dp))
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                    .clickable { expanded = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = selected.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                SearchSource.entries.forEach { item ->
+                    DropdownMenuItem(
+                        text = { Text(item.label) },
+                        onClick = {
+                            expanded = false
+                            onSelect(item)
+                        }
+                    )
+                }
             }
         }
     }

@@ -284,6 +284,11 @@ const page = ref(0);
 const hasMore = ref(true);
 const isLoadingMore = ref(false);
 const currentKeyword = computed(() => (route.query.keyword as string) || '');
+const SEARCH_SOURCES = ['aggregate', 'qq', 'netease', 'kugou', 'bilibili'];
+const currentSource = computed(() => {
+  const value = String(route.query.source || searchStore.searchSource || 'aggregate');
+  return SEARCH_SOURCES.includes(value) ? value : 'aggregate';
+});
 
 const titleElRef = ref<HTMLElement | null>(null);
 useScrollTitle(currentKeyword, titleElRef);
@@ -378,7 +383,8 @@ const loadSearch = async (isLoadMore = false) => {
       keywords,
       type,
       limit: ITEMS_PER_PAGE,
-      offset: page.value * ITEMS_PER_PAGE
+      offset: page.value * ITEMS_PER_PAGE,
+      source: currentSource.value
     });
 
     const songs = data.result.songs || [];
@@ -447,7 +453,8 @@ const handleTypeChange = (type: number) => {
     path: '/search-result',
     query: {
       ...route.query,
-      type
+      type,
+      source: currentSource.value
     }
   });
 };
@@ -478,17 +485,23 @@ onMounted(() => {
   if (route.query.type) {
     searchStore.searchType = Number(route.query.type);
   }
+  if (route.query.source && SEARCH_SOURCES.includes(String(route.query.source))) {
+    searchStore.searchSource = String(route.query.source) as typeof searchStore.searchSource;
+  }
   if (currentKeyword.value) {
     loadSearch();
   }
 });
 
 watch(
-  () => [route.query.keyword, route.query.type],
+  () => [route.query.keyword, route.query.type, route.query.source],
   () => {
     if (route.name === 'searchResult') {
       if (route.query.type) {
         searchStore.searchType = Number(route.query.type);
+      }
+      if (route.query.source && SEARCH_SOURCES.includes(String(route.query.source))) {
+        searchStore.searchSource = String(route.query.source) as typeof searchStore.searchSource;
       }
       loadSearch();
     }

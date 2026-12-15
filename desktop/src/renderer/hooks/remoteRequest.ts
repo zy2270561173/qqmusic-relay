@@ -19,6 +19,7 @@ export interface RemoteQueueItem {
   artist: string;
   picUrl: string;
   requester: string;
+  source?: string;
   current: boolean;
 }
 
@@ -42,7 +43,7 @@ function toSongResult(song: any, fallbackRequester = ''): SongResult {
     } as SongResult['al'],
     dt: song.duration || 0,
     duration: song.duration || 0,
-    source: 'qq',
+    source: song.source || 'qq',
     count: 0,
     // 点歌人：单曲上的 requester 优先，其次用整批请求的 requester
     requestedBy: String(song.requester || fallbackRequester || '').trim() || DEFAULT_REQUESTER
@@ -84,6 +85,7 @@ function buildQueueSnapshot(playList: SongResult[], playListIndex: number): Remo
       .join(' / '),
     picUrl: song.picUrl || '',
     requester: song.requestedBy || '',
+    source: song.source || 'qq',
     current: index === playListIndex
   }));
 }

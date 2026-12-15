@@ -12,6 +12,9 @@ import com.muyun.yunyin.android.model.SearchType
 import com.muyun.yunyin.android.model.Song
 import com.muyun.yunyin.android.model.TopList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -120,6 +123,64 @@ class MusicRepository(
             "list",
             "tracks"
         )
+    }
+
+    /**
+     * 按来源搜索歌曲：QQ 走现有 `/v1/search`，其余源走各自的 relay 接口；
+     * 聚合模式并发请求各源，QQ 优先，按 id / 歌名+歌手去重，保留 source。
+     */
+    suspend fun searchSongsBySource(
+        keyword: String,
+        source: SearchSource,
+        page: Int = 1,
+        num: Int = 30
+    ): Result<List<Song>> {
+        if (source != SearchSource.AGGREGATE) {
+            return searchSingleSource(keyword, source, page, num)
+                .map { list -> list.map { it.copy(source = source.id) } }
+        }
+        return coroutineScope {
+            val sources = listOf(
+                SearchSource.QQ, SearchSource.NETEASE, SearchSource.KUGOU, SearchSource.BILI
+            )
+            val deferred = sources.map { src ->
+                async {
+                    runCatching {
+                        searchSingleSource(keyword, src, page, num).getOrThrow()
+                            .map { it.copy(source = src.id) }
+                    }.getOrElse { emptyList() }
+                }
+            }
+            val merged = mergeAggregated(deferred.awaitAll())
+            if (merged.isEmpty()) {
+                Result.failure(ApiException("搜索失败，请检查网络或中转后端"))
+            } else {
+                Result.success(merged)
+            }
+        }
+    }
+
+    private suspend fun searchSingleSource(
+        keyword: String,
+        source: SearchSource,
+        page: Int,
+        num: Int
+    ): Result<List<Song>> = when (source) {
+        SearchSource.AGGREGATE, SearchSource.QQ -> searchSongs(keyword, page, num)
+        SearchSource.NETEASE -> call {
+            parseSourceSongs(service.neteaseSearch(keyword, page, num), "netease")
+        }
+        SearchSource.KUGOU -> call {
+            parseSourceSongs(service.kugouSearch(keyword, page, num), "kugou")
+        }
+        SearchSource.BILI -> call {
+            parseSourceSongs(service.biliSearch(keyword, page, num), "bili")
+        }
+    }
+
+    /** 搜索联想词（失败静默由 UI 处理）。 */
+    suspend fun suggest(keyword: String, source: SearchSource, limit: Int = 8): Result<List<String>> = call {
+        parseSuggestions(service.suggest(keyword, source.suggestParam, limit))
     }
 
     suspend fun searchArtists(keyword: String, page: Int = 1, num: Int = 20): Result<List<Artist>> = call {
