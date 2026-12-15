@@ -18,6 +18,8 @@ from .api import admin, device, front, public, site, sponsor
 from .config import get_settings
 from .errors import RelayError, ServiceUnavailable
 from .relay.bili import bili
+from .relay.kugou import kugou
+from .relay.netease import netease
 from .relay.qq import relay
 from .services import request_log
 from .services import settings as settings_service
@@ -79,6 +81,8 @@ async def lifespan(app: FastAPI):
 
     await relay.start()
     await bili.start()
+    await netease.start()
+    await kugou.start()
 
     ntp_task = asyncio.create_task(ntp.run_forever(), name="relay-ntp")
     await scheduler.start()
@@ -90,6 +94,8 @@ async def lifespan(app: FastAPI):
         ntp_task.cancel()
         await relay.close()
         await bili.close()
+        await netease.close()
+        await kugou.close()
 
 
 def _source(path: str) -> str:

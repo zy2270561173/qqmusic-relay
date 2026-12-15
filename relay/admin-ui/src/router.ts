@@ -6,6 +6,16 @@ const routes = [
   { path: '/', component: () => import('./views/OverviewView.vue') },
   { path: '/qq', component: () => import('./views/QqView.vue') },
   { path: '/bili', component: () => import('./views/BiliView.vue') },
+  {
+    path: '/netease',
+    component: () => import('./views/MusicSourceView.vue'),
+    props: { kind: 'netease' },
+  },
+  {
+    path: '/kugou',
+    component: () => import('./views/MusicSourceView.vue'),
+    props: { kind: 'kugou' },
+  },
   { path: '/users', component: () => import('./views/UsersView.vue') },
   { path: '/tokens', component: () => import('./views/TokensView.vue') },
   { path: '/announcement', component: () => import('./views/AnnouncementView.vue') },

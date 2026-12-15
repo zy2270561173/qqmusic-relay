@@ -13,7 +13,7 @@
 - 凭证托管：管理员扫码授权（QQ 扫码 / QQ 音乐客户端 MQTT 扫码），自动刷新、定时检查、过期邮件提醒。
 - 成员体系：成员可由管理员创建或 Web 端自助注册，登录前台个人中心，查看自己的 API Token、调用量、QQ 授权状态、B 站全局账号资料。
 - B 站视频源：全局 B 站账号扫码绑定，MV 支持 `source=qq|bilibili` 切源；B 站搜索 / 详情 / 播放地址（直出官方 CDN）；资料按 BAC 接口字段展示；支持音频流（听视频）、分P/合集与 Range 流代理。
-- 多音源代理：网易云（NeteaseCloudMusicApi）、酷狗概念版（KuGouMusicApi）白名单转发，base 与开关由管理台设置，未配置 503。
+- 多音源：网易云（weapi 加密 + 扫码 Cookie）、酷狗概念版（Android/Web 签名 + 扫码 token）内置原生直连；管理台扫码绑定，会话持久化到 `data/*_session.json`；可选外部 base 回退。
 - 两套 Vue3 前端：前台站（落地页 + 对接文档 + 登录/个人中心 + 自定义 404）、管理台（Notion 风格）。
 - 内置 NTP 校时；SQLite 持久化；单进程部署，端口 10890。
 
@@ -99,8 +99,8 @@ qqmusic-relay/
 │  │  ├─ lyric.py         # XML/LRC 提取
 │  │  ├─ bili.py          # B 站客户端（登录/资料/搜索/播放/音频流/WBI）
 │  │  ├─ proxy.py        # 第三方接口通用代理（白名单 + base 校验）
-│  │  ├─ netease.py      # 网易云音源白名单
-│  │  ├─ kugou.py        # 酷狗概念版音源白名单
+│  │  ├─ netease.py      # 网易云原生客户端（weapi / 扫码 / 会话）
+│  │  ├─ kugou.py        # 酷狗概念版原生客户端（签名 / 扫码 / 会话）
 │  │  └─ allowlist.py     # 通用 CGI 白名单
 │  ├─ services/
 │  │  ├─ users.py
@@ -216,8 +216,8 @@ Token 两种：全局 Token（管理台生成/轮换）、成员 Token（每个�
 | GET | `/v1/bili/audio/stream` | `bvid`, `cid`；补 Referer 的音频流代理，支持 Range |
 | GET | `/v1/bili/image` | `url=`，白名单图片代理（头像/封面补 Referer） |
 | GET | `/v1/bili/me` | 全局 B 站账号资料（按 nav/card 字段） |
-| GET | `/v1/netease/{path}` | 网易云白名单代理（search/song/url/lyric/playlist/detail/toplist） |
-| GET | `/v1/kugou/{path}` | 酷狗概念版白名单代理（search/song/url/lyric/playlist/rank） |
+| GET | `/v1/netease/{path}` | 网易云原生直连（search/song/url/lyric/playlist/detail/toplist），可选外部 base 回退 |
+| GET | `/v1/kugou/{path}` | 酷狗概念版原生直连（search/song/url/lyric/playlist/rank），可选外部 base 回退 |
 | POST | `/v1/cgi` | `{ "module", "method", "param" }` 通用透传（白名单） |
 
 返回示例（原样透传）：
@@ -246,6 +246,8 @@ Token 两种：全局 Token（管理台生成/轮换）、成员 Token（每个�
 | 概览 | `GET /overview`（请求量、错误率、缓存命中、QQ/B 站状态、NTP 偏差） |
 | QQ 授权 | `GET /qq/status`、`POST /qq/qrcode`（type=qq\|mobile）、`GET /qq/qrcode/{sid}`、`POST /qq/refresh`、`POST /qq/unbind` |
 | B 站 | `GET /bili/status`、`POST /bili/qrcode`、`GET /bili/qrcode/{sid}`、`POST /bili/unbind` |
+| 网易云 | `GET /netease/status`、`POST /netease/qr`、`GET /netease/qr/poll?key=`、`POST /netease/unbind` |
+| 酷狗 | `GET /kugou/status`、`POST /kugou/qr`、`GET /kugou/qr/poll?key=`、`POST /kugou/unbind` |
 | 成员 | `GET/POST /users`、`PUT /users/{id}`、`PUT /users/{id}/password`、`PUT /users/{id}/status`、`POST /users/{id}/token`（重置） |
 | Token | `GET /tokens`、`POST /tokens/global/rotate` |
 | 设置 | `GET /settings`、`PUT /settings` |
@@ -443,3 +445,11 @@ Notion 风格令牌（米纸 `#f7f6f3`、墨色 `#37352f`、hover `#efedea`、1p
 - 网易云 / 酷狗：新增设置 `netease_api_base`、`netease_enabled`、`kugou_api_base`、`kugou_enabled`；`/v1/netease/*`、`/v1/kugou/*` 白名单代理自部署的 NeteaseCloudMusicApi / KuGouMusicApi（酷狗需 `platform=lite`）。base 为空或禁用返回 503；白名单外 404；上游 `token` 不转发。
 - 管理台设置页新增多音源配置；`tests/selftest.py` 新增 B 站分P/音频 mock、网易云/酷狗 503 与 mock 代理、白名单用例。
 - 桌面适配层 `desktop/src/main/modules/qqRelayServer.ts` 新增 `/bili/*`、`/netease/*`、`/kugou/*`，映射为 NCM 风格歌曲（`source` 为 bilibili / netease / kugou）；`/song/url` 对 B 站歌曲返回音频流地址，普通歌曲保持 QQ 优先、必要时回退 B 站。
+
+## 20. 0.7.0 多音源原生直连
+
+- 网易云：`app/relay/netease.py` 实现 weapi（AES-CBC 两次 + RSA 无填充）、扫码登录（unikey → 801/802/803）、搜索 `/weapi/search/get`、取链 `/weapi/song/enhance/player/url/v1`、歌词 `/weapi/song/lyric`、歌单 `/weapi/v3/playlist/detail`、榜单 `/weapi/toplist`；Cookie 持久化 `data/netease_session.json`。
+- 酷狗：`app/relay/kugou.py` 实现概念版（lite）Android/Web 签名、设备注册 dfid、扫码（`/v2/qrcode` → `/v2/get_userinfo_qrcode` 0/1/2/4）、搜索、取链（v5/url + signKey）、歌词（含 KRC 解码）、歌单与榜单；token/userid/设备指纹持久化 `data/kugou_session.json`。
+- 管理台新增「网易云」「酷狗」扫码绑定页面及 `/admin/api/{netease,kugou}/{status,qr,qr/poll,unbind}` 接口。
+- `/v1/netease/*`、`/v1/kugou/*` 优先原生；未绑定返回 503；`netease_api_base` / `kugou_api_base` 保留为可选外部代理回退。
+- 自检新增 weapi 向量、网易云/酷狗扫码 pending→confirmed mock、原生搜索与取链 mock、未绑定 503 与外部回退用例。

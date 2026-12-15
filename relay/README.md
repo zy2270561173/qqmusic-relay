@@ -7,7 +7,7 @@ QQ 音乐中转后端：把 QQ 音乐的数据**原样**交给调用方。
 - 音质探测与自动降档：取地址失败按 master → flac → 320 → 128 逐级回退。
 - 凭证托管：管理员扫码授权（QQ 扫码 / QQ 音乐客户端 MQTT 扫码），定时检查、自动刷新、邮件提醒。
 - B 站视频源：全局 B 站账号扫码绑定，MV 支持 `source=qq|bilibili` 切源，播放地址直出官方 CDN；支持「听视频」——DASH 最高码率音频流 + 服务端补 Referer 的 Range 流代理，分P/合集按页面展开。
-- 多音源：网易云（NeteaseCloudMusicApi）、酷狗概念版（KuGouMusicApi）白名单代理；base 与服务开关在管理台系统设置中配置，未配置返回 503，需自行部署对应开源服务。
+- 多音源：网易云（weapi）、酷狗概念版（platform=lite）**内置原生直连**；管理台扫码绑定，会话持久化在 `data/netease_session.json` / `data/kugou_session.json`，无需部署外部服务；仍需保留可选的外部 base 回退。
 - 两套 Vue3 前端（Notion 风格）：前台站 + 管理台，构建产物由后端直接托管。
 - 内置 NTP 校时、SQLite、请求日志、限流、Token 鉴权、自定义 404。
 
@@ -174,34 +174,44 @@ curl -X POST -H "X-API-Token: $TOKEN" -H "Content-Type: application/json" \
 
 ---
 
-## 多音源：网易云 / 酷狗概念版
+## 多音源：网易云 / 酷狗概念版（原生直连）
 
-relay 不内置抓取第三方音乐站点，而是**代理你自行部署的开源 API 服务**，统一走白名单路径。
+relay 内置了网易云（weapi 加密）与酷狗概念版（Android/Web 签名）客户端，**不再需要部署外部 NeteaseCloudMusicApi / KuGouMusicApi**。
 
-### 部署
+### 管理台扫码绑定
 
-1. **网易云**：部署 [Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)（Node，默认监听 3000）。
-2. **酷狗概念版**：部署 [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)，按 README 将 `.env` 的 `platform` 设为 `lite`（概念版），默认 3000 端口，可用 `PORT` 修改。
+管理台左侧新增「网易云」「酷狗」页面：
 
-### 管理台配置
+1. 打开对应页面 → 「扫码绑定」→ 用手机 App 扫码确认。
+2. 网易云二维码内容为 `https://music.163.com/login?codekey=<unikey>`；酷狗为 `https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=<key>`。
+3. 登录成功后：
+   - 网易云 Cookie 保存到 `data/netease_session.json`；
+   - 酷狗 token/userid/设备指纹保存到 `data/kugou_session.json`。
+4. 管理台接口：`/admin/api/netease/status|qr|qr/poll|unbind`、`/admin/api/kugou/status|qr|qr/poll|unbind`（均需管理员登录）。
+
+未绑定时 `/v1/netease/*`、`/v1/kugou/*` 返回 **503**；扫码成功后无需重启，立即生效。
+
+### 设置项
 
 管理台 → **系统设置 → 多音源**：
 
 | 设置项 | 默认 | 说明 |
 |---|---|---|
-| `netease_api_base` | 空 | 例：`http://127.0.0.1:3000` |
 | `netease_enabled` | `true` | 网易云音源开关 |
-| `kugou_api_base` | 空 | 例：`http://127.0.0.1:3001` |
 | `kugou_enabled` | `true` | 酷狗音源开关 |
+| `netease_api_base` | 空 | 可选外部代理回退；留空只用内置直连 |
+| `kugou_api_base` | 空 | 可选外部代理回退；留空只用内置直连 |
 
-`base` 留空或开关关闭时，对应 `/v1/netease/*`、`/v1/kugou/*` 接口返回 **503**。也支持通过管理 API `PUT /admin/api/settings` 写入这些键。
+即使填写 base，relay 仍优先尝试原生直连；只有原生未绑定/请求失败时才回退外部服务（酷狗外部服务需 `platform=lite`）。
 
-### 代理路径
+### 接口路径
 
 - 网易云：`/v1/netease/search`、`/v1/netease/song/url`、`/v1/netease/lyric`、`/v1/netease/playlist/detail`、`/v1/netease/toplist`
 - 酷狗：`/v1/kugou/search`、`/v1/kugou/song/url`、`/v1/kugou/lyric`、`/v1/kugou/playlist/detail`、`/v1/kugou/playlist/track/all`、`/v1/kugou/rank/list`、`/v1/kugou/rank/audio`
 
-详细参数与上游映射见 [docs/API.md](docs/API.md) 7.1 节。所有请求需 `api_auth`（Token / 登录会话）；路径受白名单限制，中转自身的 `token` 参数不会转发给上游。两个第三方服务请勿直接暴露公网。
+详细参数、扫码状态与管理台接口见 [docs/API.md](docs/API.md) 7.1 节。所有请求需 `api_auth`（Token / 登录会话）。
+
+> 原生直连使用非官方协议，仅限个人学习研究；账号风控、接口变动与合规风险自负。
 
 ---
 

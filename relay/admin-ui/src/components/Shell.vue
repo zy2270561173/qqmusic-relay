@@ -12,6 +12,8 @@ const items = [
   { path: '/', label: '概览', glyph: '◱' },
   { path: '/qq', label: 'QQ 授权', glyph: '♪' },
   { path: '/bili', label: 'B 站', glyph: '▶' },
+  { path: '/netease', label: '网易云', glyph: '☁' },
+  { path: '/kugou', label: '酷狗', glyph: '♬' },
   { path: '/users', label: '成员', glyph: '☺' },
   { path: '/tokens', label: 'Token', glyph: '⚿' },
   { path: '/announcement', label: '公告', glyph: '◈' },

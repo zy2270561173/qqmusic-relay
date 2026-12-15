@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import sys
 import tempfile
 import time
@@ -984,8 +985,431 @@ class BiliMediaTests(unittest.TestCase):
                 client.close()
 
 
+class NeteaseNativeTests(unittest.TestCase):
+    """网易云原生客户端：weapi 向量、扫码 pending→confirmed、搜索/取链 mock。"""
+
+    def test_weapi_vector(self) -> None:
+        from app.relay.netease import weapi_encrypt
+
+        payload = {
+            "s": "晴天",
+            "type": 1,
+            "limit": 30,
+            "offset": 0,
+            "total": True,
+            "csrf_token": "",
+        }
+        result = weapi_encrypt(payload, secret_key="0123456789abcdef")
+        self.assertEqual(
+            result["params"],
+            "/6VzyqxiY4GeAKvcAu0k7VVVcmw87z+Ug8lBHZYq3fLc63FaEQ3K6pnBzqw+5ACpgnL/6/"
+            "uWK6AcRD4Ey2cTxZwdh11Y3VAW9gK+LApj+9tHDE2XGwumJHJ5gLVRbOlULwM+K9rM1jwoWki5f3RfKA==",
+        )
+        self.assertEqual(
+            result["encSecKey"],
+            "35701388baf89fed412e11269b9c76625d095ecaf17f03fa018abe19ea2d38b949debf242ee39a71"
+            "ca1f6cda71b1b86a45aa909ee27f7e78e267d34e732f0de948206c3340a788d0003372183e2f753c"
+            "1f78b66ac23d134ac1fc9b993156520ea826b8aa89a962d4491b4b8d7e08738e1da9b07aa39bf4a"
+            "7ef0b1c210728cd52",
+        )
+        self.assertEqual(len(result["encSecKey"]), 256)
+
+    def test_qr_pending_then_confirmed_mock(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import httpx
+
+        import app.relay.netease as netease_module
+        from app.relay.netease import NeteaseClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+
+            class Handler:
+                def __init__(self) -> None:
+                    self.poll_calls = 0
+                    self.paths: list[str] = []
+
+                def __call__(self, request: httpx.Request) -> httpx.Response:
+                    path = request.url.path
+                    self.paths.append(path)
+                    if path == "/api/login/qrcode/unikey":
+                        return httpx.Response(200, json={"code": 200, "unikey": "test-key"})
+                    if path == "/api/login/qrcode/client/login":
+                        self.poll_calls += 1
+                        if self.poll_calls == 1:
+                            return httpx.Response(200, json={"code": 801, "message": "等待扫码"})
+                        return httpx.Response(
+                            200,
+                            json={"code": 803, "message": "登录成功"},
+                            headers={"set-cookie": "MUSIC_U=abc; Path=/; Domain=.music.163.com"},
+                        )
+                    if path == "/weapi/nuser/account/get":
+                        return httpx.Response(
+                            200,
+                            json={
+                                "code": 200,
+                                "profile": {
+                                    "userId": 42,
+                                    "nickname": "测试用户",
+                                    "avatarUrl": "https://example.com/a.png",
+                                },
+                            },
+                        )
+                    return httpx.Response(404, json={"code": 404})
+
+            handler = Handler()
+
+            async def run() -> None:
+                with patch.object(
+                    netease_module, "get_settings", return_value=SimpleNamespace(data_dir=Path(tmp))
+                ):
+                    client = NeteaseClient()
+                    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                    try:
+                        qr = await client.create_qr()
+                        self.assertEqual(qr["key"], "test-key")
+                        self.assertEqual(qr["qr_url"], "https://music.163.com/login?codekey=test-key")
+                        self.assertGreater(qr["expires_in"], 0)
+
+                        first = await client.poll_qr(qr["key"])
+                        self.assertEqual(first["status"], "pending")
+                        second = await client.poll_qr(qr["key"])
+                        self.assertEqual(second["status"], "confirmed", second)
+                        self.assertEqual(second["nickname"], "测试用户")
+                        self.assertEqual(second["avatar"], "https://example.com/a.png")
+                        self.assertTrue(client._bound)
+
+                        session_path = Path(tmp) / "netease_session.json"
+                        self.assertTrue(session_path.is_file())
+                        session = json.loads(session_path.read_text(encoding="utf-8"))
+                        self.assertTrue(session["bound"])
+                        self.assertEqual(session["cookies"].get("MUSIC_U"), "abc")
+
+                        restored = NeteaseClient()
+                        restored._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                        try:
+                            restored._load_session()
+                            self.assertTrue(restored._bound)
+                            self.assertEqual(restored._profile.get("nickname"), "测试用户")
+                        finally:
+                            await restored.close()
+                    finally:
+                        await client.close()
+
+            asyncio.run(run())
+
+    def test_native_search_and_song_url_mock(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import httpx
+
+        import app.relay.netease as netease_module
+        from app.relay.netease import NeteaseClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths: list[str] = []
+            forms: list[str] = []
+
+            def handler(request: httpx.Request) -> httpx.Response:
+                path = request.url.path
+                paths.append(path)
+                if "params=" in request.content.decode("utf-8", "replace"):
+                    forms.append(request.content.decode("utf-8", "replace"))
+                if path == "/weapi/search/get":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "code": 200,
+                            "result": {"songs": [{"id": 1, "name": "晴天"}], "songCount": 1},
+                        },
+                    )
+                if path == "/weapi/song/enhance/player/url/v1":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "code": 200,
+                            "data": [{"id": 1, "url": "https://cdn.example/a.mp3", "br": 320000}],
+                        },
+                    )
+                return httpx.Response(404, json={"code": 404})
+
+            async def run() -> None:
+                with patch.object(
+                    netease_module, "get_settings", return_value=SimpleNamespace(data_dir=Path(tmp))
+                ):
+                    client = NeteaseClient()
+                    client._bound = True
+                    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                    try:
+                        search = await client.search({"keywords": "晴天", "limit": 5})
+                        self.assertEqual(search["result"]["songs"][0]["name"], "晴天")
+                        url = await client.song_url({"id": "1", "level": "standard"})
+                        self.assertEqual(url["data"][0]["url"], "https://cdn.example/a.mp3")
+                        self.assertIn("/weapi/search/get", paths)
+                        self.assertIn("/weapi/song/enhance/player/url/v1", paths)
+                        self.assertTrue(any("params=" in form and "encSecKey=" in form for form in forms))
+                    finally:
+                        await client.close()
+
+            asyncio.run(run())
+
+
+class KugouNativeTests(unittest.TestCase):
+    """酷狗概念版原生客户端：扫码 pending→confirmed、搜索/取链 mock。"""
+
+    def test_qr_pending_then_confirmed_mock(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import httpx
+
+        import app.relay.kugou as kugou_module
+        from app.relay.kugou import KugouClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+
+            class Handler:
+                def __init__(self) -> None:
+                    self.poll_calls = 0
+                    self.paths: list[str] = []
+
+                def __call__(self, request: httpx.Request) -> httpx.Response:
+                    path = request.url.path
+                    self.paths.append(path)
+                    if path == "/v2/qrcode":
+                        return httpx.Response(
+                            200,
+                            json={"status": 1, "data": {"qrcode": "KGKEY", "qrcode_img": ""}},
+                        )
+                    if path == "/v2/get_userinfo_qrcode":
+                        self.poll_calls += 1
+                        if self.poll_calls == 1:
+                            return httpx.Response(200, json={"status": 1, "data": {"status": 1}})
+                        return httpx.Response(
+                            200,
+                            json={
+                                "status": 1,
+                                "data": {"status": 4, "token": "tok123", "userid": "888"},
+                            },
+                        )
+                    if path == "/v3/get_my_info":
+                        return httpx.Response(
+                            200,
+                            json={
+                                "status": 1,
+                                "data": {
+                                    "nickname": "酷狗用户",
+                                    "pic": "https://example.com/kg.png",
+                                    "userid": 888,
+                                },
+                            },
+                        )
+                    return httpx.Response(404, json={"status": 0, "msg": "not found"})
+
+            handler = Handler()
+
+            async def run() -> None:
+                with patch.object(
+                    kugou_module, "get_settings", return_value=SimpleNamespace(data_dir=Path(tmp))
+                ):
+                    client = KugouClient()
+                    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                    client._dfid_registered = True
+                    client._dfid = "test-dfid"
+                    try:
+                        qr = await client.create_qr()
+                        self.assertEqual(qr["key"], "KGKEY")
+                        self.assertEqual(
+                            qr["qr_url"],
+                            "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=KGKEY",
+                        )
+                        self.assertGreater(qr["expires_in"], 0)
+
+                        first = await client.poll_qr(qr["key"])
+                        self.assertEqual(first["status"], "pending")
+                        second = await client.poll_qr(qr["key"])
+                        self.assertEqual(second["status"], "confirmed", second)
+                        self.assertEqual(second["nickname"], "酷狗用户")
+                        self.assertTrue(client._bound)
+
+                        session_path = Path(tmp) / "kugou_session.json"
+                        self.assertTrue(session_path.is_file())
+                        session = json.loads(session_path.read_text(encoding="utf-8"))
+                        self.assertTrue(session["bound"])
+                        self.assertEqual(session["token"], "tok123")
+                        self.assertEqual(session["userid"], "888")
+
+                        restored = KugouClient()
+                        restored._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                        try:
+                            restored._load_session()
+                            self.assertTrue(restored._bound)
+                            self.assertEqual(restored._token, "tok123")
+                        finally:
+                            await restored.close()
+                    finally:
+                        await client.close()
+
+            asyncio.run(run())
+
+    def test_native_search_and_song_url_mock(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import httpx
+
+        import app.relay.kugou as kugou_module
+        from app.relay.kugou import KugouClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths: list[str] = []
+            queries: list[dict] = []
+
+            def handler(request: httpx.Request) -> httpx.Response:
+                paths.append(request.url.path)
+                queries.append(dict(request.url.params))
+                if request.url.path == "/v2/search/song":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "status": 1,
+                            "data": {
+                                "total": 1,
+                                "lists": [
+                                    {
+                                        "FileHash": "H1",
+                                        "FileName": "A - B",
+                                        "SingerName": "A",
+                                        "SongName": "B",
+                                        "Duration": 120,
+                                        "AlbumName": "专辑",
+                                        "AlbumID": 7,
+                                    }
+                                ],
+                            },
+                        },
+                    )
+                if request.url.path == "/v5/url":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "status": 1,
+                            "data": [{"url": "https://cdn.example/kg.mp3", "br": 128}],
+                        },
+                    )
+                return httpx.Response(404, json={"status": 0, "msg": "not found"})
+
+            async def run() -> None:
+                with patch.object(
+                    kugou_module, "get_settings", return_value=SimpleNamespace(data_dir=Path(tmp))
+                ):
+                    client = KugouClient()
+                    client._bound = True
+                    client._token = "tok123"
+                    client._userid = "888"
+                    client._dfid = "test-dfid"
+                    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                    try:
+                        search = await client.search({"keywords": "A", "pagesize": 5})
+                        info = search["data"]["info"][0]
+                        self.assertEqual(info["hash"], "H1")
+                        self.assertEqual(info["song_name"], "B")
+                        self.assertEqual(info["singer_name"], "A")
+                        self.assertEqual(info["album_name"], "专辑")
+                        url = await client.song_url({"hash": "H1"})
+                        self.assertEqual(url["data"][0]["url"], "https://cdn.example/kg.mp3")
+                        self.assertIn("/v2/search/song", paths)
+                        self.assertIn("/v5/url", paths)
+                        self.assertEqual(queries[0].get("keyword"), "A")
+                        self.assertEqual(queries[0].get("clientver"), "201")
+                        self.assertEqual(queries[1].get("hash"), "h1")
+                        self.assertIn("signature", queries[1])
+                        self.assertIn("key", queries[1])
+                    finally:
+                        await client.close()
+
+            asyncio.run(run())
+
+
+class MultiSourceAdminTests(unittest.TestCase):
+    """管理台扫码接口：路由、鉴权与返回包装。"""
+
+    def test_admin_status_qr_poll_unbind_endpoints(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.relay.kugou import kugou
+        from app.relay.netease import netease
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "multi-admin.db")
+            db.init_schema()
+            _insert_user("admin", "adminpass123", "admin")
+            client = TestClient(app)
+            try:
+                denied = client.get("/admin/api/netease/status")
+                self.assertEqual(denied.status_code, 401, denied.text)
+                login = client.post(
+                    "/admin/api/auth/login",
+                    json={"username": "admin", "password": "adminpass123"},
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+
+                with (
+                    patch.object(netease, "status", new=AsyncMock(return_value={"bound": False, "nickname": ""})),
+                    patch.object(
+                        netease,
+                        "create_qr",
+                        new=AsyncMock(return_value={"key": "nk", "qr_url": "https://example.com/n", "expires_in": 300}),
+                    ),
+                    patch.object(
+                        netease,
+                        "poll_qr",
+                        new=AsyncMock(return_value={"status": "pending", "message": "等待扫码"}),
+                    ),
+                    patch.object(netease, "unbind", new=AsyncMock(return_value={"bound": False})),
+                    patch.object(kugou, "status", new=AsyncMock(return_value={"bound": False, "nickname": ""})),
+                    patch.object(
+                        kugou,
+                        "create_qr",
+                        new=AsyncMock(return_value={"key": "kk", "qr_url": "https://example.com/k", "expires_in": 300}),
+                    ),
+                    patch.object(
+                        kugou,
+                        "poll_qr",
+                        new=AsyncMock(return_value={"status": "pending", "message": "等待扫码"}),
+                    ),
+                    patch.object(kugou, "unbind", new=AsyncMock(return_value={"bound": False})),
+                ):
+                    for source, key in (("netease", "nk"), ("kugou", "kk")):
+                        status = client.get(f"/admin/api/{source}/status")
+                        self.assertEqual(status.status_code, 200, status.text)
+                        self.assertFalse(status.json()["data"]["bound"])
+
+                        qr = client.post(f"/admin/api/{source}/qr")
+                        self.assertEqual(qr.status_code, 200, qr.text)
+                        self.assertEqual(qr.json()["data"]["key"], key)
+
+                        poll = client.get(f"/admin/api/{source}/qr/poll", params={"key": key})
+                        self.assertEqual(poll.status_code, 200, poll.text)
+                        self.assertEqual(poll.json()["data"]["status"], "pending")
+
+                        missing = client.get(f"/admin/api/{source}/qr/poll")
+                        self.assertEqual(missing.status_code, 400, missing.text)
+
+                        unbind = client.post(f"/admin/api/{source}/unbind")
+                        self.assertEqual(unbind.status_code, 200, unbind.text)
+                        self.assertFalse(unbind.json()["data"]["bound"])
+            finally:
+                client.close()
+
+
 class MultiSourceProxyTests(unittest.TestCase):
-    """多音源：未配置 503、白名单与 mock 代理。"""
+    """多音源：未绑定 503、白名单与外部 base 回退 mock。"""
 
     def _prepare(self, tmp: str) -> None:
         from app.services import settings as settings_service
@@ -994,7 +1418,7 @@ class MultiSourceProxyTests(unittest.TestCase):
         db.init_schema()
         asyncio.run(settings_service.ensure_defaults())
 
-    def test_unconfigured_returns_503(self) -> None:
+    def test_unbound_returns_503(self) -> None:
         from fastapi.testclient import TestClient
 
         from app.main import app
@@ -1017,10 +1441,10 @@ class MultiSourceProxyTests(unittest.TestCase):
             try:
                 netease = client.get("/v1/netease/search", params={"keywords": "晴天"})
                 self.assertEqual(netease.status_code, 503, netease.text)
-                self.assertIn("未配置", netease.json()["message"])
+                self.assertIn("尚未绑定", netease.json()["message"])
                 kugou = client.get("/v1/kugou/search", params={"keywords": "晴天"})
                 self.assertEqual(kugou.status_code, 503, kugou.text)
-                self.assertIn("未配置", kugou.json()["message"])
+                self.assertIn("尚未绑定", kugou.json()["message"])
             finally:
                 client.close()
 

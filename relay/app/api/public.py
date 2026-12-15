@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from qqmusic_api.core.request import CgiRequest
@@ -703,15 +704,22 @@ def _upstream_response(response: Any) -> Response:
     return Response(content=response.content, media_type=content_type)
 
 
+def _proxy_result(result: Any) -> Response:
+    """原生实现返回 dict；外部代理回退返回 httpx.Response。"""
+    if isinstance(result, httpx.Response):
+        return _upstream_response(result)
+    return _json(result)
+
+
 @router.get("/netease/{path:path}")
 async def netease_proxy(
     path: str,
     request: Request,
     _: dict = Depends(api_auth),
 ) -> Response:
-    """白名单代理 NeteaseCloudMusicApi（base 未配置返回 503）。"""
-    response = await netease_relay.proxy(path, _proxy_params(request))
-    return _upstream_response(response)
+    """网易云原生接口（未绑定返回 503）；配置了 base 时可选回退外部代理。"""
+    result = await netease_relay.proxy(path, _proxy_params(request))
+    return _proxy_result(result)
 
 
 @router.get("/kugou/{path:path}")
@@ -720,9 +728,9 @@ async def kugou_proxy(
     request: Request,
     _: dict = Depends(api_auth),
 ) -> Response:
-    """白名单代理 KuGouMusicApi（base 未配置返回 503）。"""
-    response = await kugou_relay.proxy(path, _proxy_params(request))
-    return _upstream_response(response)
+    """酷狗概念版原生接口（未绑定返回 503）；配置了 base 时可选回退外部代理。"""
+    result = await kugou_relay.proxy(path, _proxy_params(request))
+    return _proxy_result(result)
 
 
 # ---------------------------------------------------------------- 通用 CGI 透传

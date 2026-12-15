@@ -242,17 +242,17 @@ onMounted(load)
     <div class="section">
       <h2 class="h2">多音源（网易云 / 酷狗概念版）</h2>
       <p class="small muted" style="margin: 0 0 12px">
-        需自行部署 NeteaseCloudMusicApi / KuGouMusicApi（概念版需设置 platform=lite），把服务地址填成 base 后再启用。
-        留空时对应接口返回 503。
+        默认使用 relay 内置的网易云 / 酷狗概念版原生直连，在「网易云」「酷狗」页面扫码绑定即可，无需部署外部服务。
+        如需改用外部 NeteaseCloudMusicApi / KuGouMusicApi，可填写 base 作为回退（外部服务需启用，酷狗需 platform=lite）。
       </p>
       <div class="form-grid">
         <label class="field">
-          <span class="label">NeteaseCloudMusicApi base</span>
-          <input v-model="form.netease_api_base" class="input" placeholder="http://127.0.0.1:3000" />
+          <span class="label">NeteaseCloudMusicApi base（可选，留空使用内置直连）</span>
+          <input v-model="form.netease_api_base" class="input" placeholder="留空使用内置直连；或 http://127.0.0.1:3000" />
         </label>
         <label class="field">
-          <span class="label">KuGouMusicApi base</span>
-          <input v-model="form.kugou_api_base" class="input" placeholder="http://127.0.0.1:3001" />
+          <span class="label">KuGouMusicApi base（可选，留空使用内置直连）</span>
+          <input v-model="form.kugou_api_base" class="input" placeholder="留空使用内置直连；或 http://127.0.0.1:3001" />
         </label>
       </div>
       <div class="row" style="margin-top: 12px">

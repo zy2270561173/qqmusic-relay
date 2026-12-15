@@ -4,7 +4,7 @@ import QRCode from 'qrcode'
 import { api } from '../api'
 import { errorText, toast } from '../store'
 
-const props = defineProps<{ open: boolean; mode: 'qq' | 'mobile' | 'bili' }>()
+const props = defineProps<{ open: boolean; mode: 'qq' | 'mobile' | 'bili' | 'netease' | 'kugou' }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'done'): void }>()
 
 const image = ref('')
@@ -17,12 +17,16 @@ let sid = ''
 
 const title = computed(() => {
   if (props.mode === 'bili') return '扫描二维码绑定 B 站账号'
+  if (props.mode === 'netease') return '扫描二维码绑定网易云账号'
+  if (props.mode === 'kugou') return '扫描二维码绑定酷狗概念版'
   if (props.mode === 'mobile') return '用 QQ 音乐客户端扫码'
   return '用手机 QQ 扫码'
 })
 
 const hint = computed(() => {
   if (props.mode === 'bili') return '打开哔哩哔哩手机客户端 → 我的 → 扫一扫'
+  if (props.mode === 'netease') return '打开网易云音乐 App → 扫一扫'
+  if (props.mode === 'kugou') return '打开酷狗概念版 App → 扫一扫'
   if (props.mode === 'mobile') return '打开 QQ 音乐客户端 → 我的 → 扫一扫'
   return '打开手机 QQ → 扫一扫'
 })
@@ -65,6 +69,10 @@ async function start() {
       const data = await api.post<{ sid: string; url: string }>('/admin/api/bili/qrcode')
       sid = data.sid
       image.value = await QRCode.toDataURL(data.url, { margin: 1, width: 220 })
+    } else if (props.mode === 'netease' || props.mode === 'kugou') {
+      const data = await api.post<{ key: string; qr_url: string }>(`/admin/api/${props.mode}/qr`)
+      sid = data.key
+      image.value = await QRCode.toDataURL(data.qr_url, { margin: 1, width: 220 })
     } else {
       const data = await api.post<{ sid: string; image: string }>('/admin/api/qq/qrcode', { kind: props.mode })
       sid = data.sid
@@ -82,14 +90,33 @@ async function start() {
 async function poll() {
   if (!sid) return
   try {
-    const path =
-      props.mode === 'bili' ? `/admin/api/bili/qrcode/${sid}` : `/admin/api/qq/qrcode/${sid}`
-    const data = await api.get<{ state: string; message: string }>(path)
-    qrState.value = data.state
-    message.value = data.message
-    if (['done', 'expired', 'refused', 'error'].includes(data.state)) {
+    let state = ''
+    let msg = ''
+    if (props.mode === 'netease' || props.mode === 'kugou') {
+      const data = await api.get<{ status: string; message?: string }>(
+        `/admin/api/${props.mode}/qr/poll?key=${encodeURIComponent(sid)}`
+      )
+      const stateMap: Record<string, string> = {
+        pending: 'waiting',
+        scanned: 'scanned',
+        confirmed: 'done',
+        expired: 'expired',
+        error: 'error',
+      }
+      state = stateMap[data.status] || data.status
+      msg = data.message || ''
+    } else {
+      const path =
+        props.mode === 'bili' ? `/admin/api/bili/qrcode/${sid}` : `/admin/api/qq/qrcode/${sid}`
+      const data = await api.get<{ state: string; message: string }>(path)
+      state = data.state
+      msg = data.message
+    }
+    qrState.value = state
+    message.value = msg
+    if (['done', 'expired', 'refused', 'error'].includes(state)) {
       stop()
-      if (data.state === 'done') {
+      if (state === 'done') {
         toast('授权成功')
         emit('done')
       }

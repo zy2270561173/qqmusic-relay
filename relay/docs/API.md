@@ -93,8 +93,16 @@ Token 类型：
 | GET | `/v1/bili/audio/stream` | B 站音频流代理（补 Referer，支持 Range） |
 | GET | `/v1/bili/image` | B 站图片代理（头像/封面，补 Referer 防 403） |
 | GET | `/v1/bili/me` | 全局 B 站账号资料 |
-| GET | `/v1/netease/*` | 网易云音源白名单代理（需配置 `netease_api_base`） |
-| GET | `/v1/kugou/*` | 酷狗概念版音源白名单代理（需配置 `kugou_api_base`） |
+| GET | `/v1/netease/*` | 网易云原生直连（需管理台扫码绑定；可选外部 base 回退） |
+| GET | `/v1/kugou/*` | 酷狗概念版原生直连（需管理台扫码绑定；可选外部 base 回退） |
+| GET | `/admin/api/netease/status` | 网易云绑定状态 |
+| POST | `/admin/api/netease/qr` | 网易云扫码登录：生成二维码 |
+| GET | `/admin/api/netease/qr/poll?key=` | 网易云扫码登录：轮询状态 |
+| POST | `/admin/api/netease/unbind` | 网易云解绑 |
+| GET | `/admin/api/kugou/status` | 酷狗绑定状态 |
+| POST | `/admin/api/kugou/qr` | 酷狗扫码登录：生成二维码 |
+| GET | `/admin/api/kugou/qr/poll?key=` | 酷狗扫码登录：轮询状态 |
+| POST | `/admin/api/kugou/unbind` | 酷狗解绑 |
 | POST | `/v1/cgi` | 通用 CGI 透传（白名单） |
 | POST | `/api/auth/device/code` | 电视扫码登录：申请一次性登录码 |
 | POST | `/api/auth/device/confirm` | 电视扫码登录：手机确认登录码 |
@@ -431,49 +439,68 @@ QQ 音乐 MV / 音频地址同样直出官方 CDN，后端不做中转。
 
 ---
 
-## 7.1 多音源：网易云 / 酷狗概念版
+## 7.1 多音源：网易云 / 酷狗概念版（内置原生直连）
 
-这两个音源不内置抓取逻辑，而是**代理你自己部署的开源 API 服务**。需在管理台「系统设置 → 多音源」填写 base 并启用；base 留空或开关关闭时对应接口返回 503。
+这两个音源现在由 relay **内置原生客户端直连官方接口**，无需再部署外部 NeteaseCloudMusicApi / KuGouMusicApi。
+
+- 网易云：weapi 加密（AES-CBC 两次 + RSA 无填充），扫码登录后 Cookie 持久化到 `data/netease_session.json`。
+- 酷狗概念版：Android/Web 签名、二维码登录，token/userid/设备指纹持久化到 `data/kugou_session.json`。
+- 未绑定对应账号时，`/v1/netease/*`、`/v1/kugou/*` 返回 **503**，提示到管理台扫码绑定。
+- 管理台「网易云」「酷狗」页面提供扫码绑定、状态轮询与解绑；登录态仅保存在服务端，不会下发给客户端。
 
 | 设置项 | 默认 | 说明 |
 |---|---|---|
-| `netease_api_base` | 空 | NeteaseCloudMusicApi 的服务地址，例如 `http://127.0.0.1:3000` |
-| `netease_enabled` | `true` | 网易云音源开关；实际可用还要求 base 非空 |
-| `kugou_api_base` | 空 | KuGouMusicApi 的服务地址，例如 `http://127.0.0.1:3001` |
-| `kugou_enabled` | `true` | 酷狗音源开关；实际可用还要求 base 非空 |
+| `netease_enabled` | `true` | 网易云音源开关；关闭后 `/v1/netease/*` 返回 503 |
+| `kugou_enabled` | `true` | 酷狗音源开关；关闭后 `/v1/kugou/*` 返回 503 |
+| `netease_api_base` | 空 | **可选**。留空用内置直连；原生未绑定/失败时如填写了 base 则回退到外部代理 |
+| `kugou_api_base` | 空 | **可选**。留空用内置直连；原生未绑定/失败时如填写了 base 则回退到外部代理 |
 
-### 自行部署
+### 扫码登录（管理台接口，均需管理员会话）
 
-1. **网易云**：部署 [Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)（Node，默认 3000 端口）。在管理台填入 `http://<服务地址>:3000`。
-2. **酷狗概念版**：部署 [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)，按该项目 README 把 `.env` 的 `platform` 设为 `lite`（概念版）；默认 3000 端口，可在启动时改 `PORT`。在管理台填入对应地址。
-
-> 两个开源服务都需自行维护/升级；relay 只做服务端白名单转发，不接触也不保存它们的登录 Cookie。请勿把这两个服务直接暴露到公网。
-
-### relay 白名单路径
-
-所有路径都走 `api_auth`（Token / 会话），上游路径与查询参数原样转发；中转自身的 `token` 参数会被剥离，不会泄露给上游。
-
-| relay 路径 | 上游（NeteaseCloudMusicApi） | 常用参数 |
+| 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET /v1/netease/search` | `/search` | `keywords`、`limit`、`offset`、`type=1` |
-| `GET /v1/netease/song/url` | `/song/url` | `id` |
-| `GET /v1/netease/lyric` | `/lyric` | `id` |
-| `GET /v1/netease/playlist/detail` | `/playlist/detail` | `id` |
-| `GET /v1/netease/toplist` | `/toplist` | 无 |
+| GET | `/admin/api/netease/status` | 返回 `{bound, nickname?, avatar?, uid?, updated_at?}` |
+| POST | `/admin/api/netease/qr` | 返回 `{key, qr_url, expires_in}`，管理台渲染二维码 |
+| GET | `/admin/api/netease/qr/poll?key=` | 返回 `{status: pending\|scanned\|confirmed\|expired, message?, ...}`；confirmed 后保存 Cookie |
+| POST | `/admin/api/netease/unbind` | 清除本地会话并解绑 |
+| GET | `/admin/api/kugou/status` | 返回 `{bound, nickname?, avatar?, userid?, updated_at?}` |
+| POST | `/admin/api/kugou/qr` | 返回 `{key, qr_url, expires_in}` |
+| GET | `/admin/api/kugou/qr/poll?key=` | 同上；成功后保存 token/userid 与设备指纹 |
+| POST | `/admin/api/kugou/unbind` | 清除本地会话并解绑 |
 
-| relay 路径 | 上游（KuGouMusicApi） | 常用参数 |
+网易云二维码内容为 `https://music.163.com/login?codekey=<unikey>`；酷狗二维码内容为 `https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=<key>`。二维码有效期约 5 分钟。
+
+### relay 路径与原生上游
+
+所有路径都走 `api_auth`（Token / 会话）。
+
+| relay 路径 | 常用参数 | 网易云原生上游（weapi） |
 |---|---|---|
-| `GET /v1/kugou/search` | `/search` | `keywords`、`page`、`pagesize` |
-| `GET /v1/kugou/song/url` | `/song/url` | `hash`（也可传 `id`，relay 自动映射为 `hash`） |
-| `GET /v1/kugou/lyric` | `/lyric` | `id`、`accesskey` |
-| `GET /v1/kugou/playlist/detail` | `/playlist/detail` | `id`（自动映射为 `ids`） |
-| `GET /v1/kugou/playlist/track/all` | `/playlist/track/all` | `id`、`page`、`pagesize` |
-| `GET /v1/kugou/rank/list` | `/rank/list` | 无 |
-| `GET /v1/kugou/rank/audio` | `/rank/audio` | `rankid`（也可传 `rank_id`） |
+| `GET /v1/netease/search` | `keywords`、`limit`、`offset`、`type=1` | `/weapi/search/get` |
+| `GET /v1/netease/song/url` | `id`、`level?` | `/weapi/song/enhance/player/url/v1` |
+| `GET /v1/netease/lyric` | `id` | `/weapi/song/lyric` |
+| `GET /v1/netease/playlist/detail` | `id` | `/weapi/v3/playlist/detail` |
+| `GET /v1/netease/toplist` | 无 | `/weapi/toplist` |
 
-- 返回内容保持上游 JSON 原样，不做字段改名；白名单之外的路径返回 404。
+| relay 路径 | 常用参数 | 酷狗原生上游 |
+|---|---|---|
+| `GET /v1/kugou/search` | `keywords`、`page`、`pagesize` | `/v2/search/song` |
+| `GET /v1/kugou/song/url` | `hash`（也可传 `id`） | `/v5/url` |
+| `GET /v1/kugou/lyric` | `id`、`accesskey`、`fmt=krc\|lrc`、`decode=1` | `/download`（lyrics.kugou.com） |
+| `GET /v1/kugou/playlist/detail` | `id` / `ids` | `/v3/get_list_info` |
+| `GET /v1/kugou/playlist/track/all` | `id`、`page`、`pagesize` | `/pubsongs/v2/get_other_list_file_nofilt` |
+| `GET /v1/kugou/rank/list` | 无 | `/ocean/v6/rank/list` |
+| `GET /v1/kugou/rank/audio` | `rankid`（也可传 `rank_id`） | `/openapi/kmr/v2/rank/audio` |
+
+- 返回内容保持上游 JSON 结构，不做字段改名；白名单之外的路径返回 404。
 - 示例：`GET /v1/netease/search?keywords=周杰伦&limit=5&type=1`、`GET /v1/kugou/search?keywords=晴天`。
 - QQ 音乐原有接口与 B 站接口不受影响。
+
+### 可选外部代理回退
+
+如果确实希望继续使用外部 [NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) 或 [KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)（酷狗需 `platform=lite`），只需在管理台「系统设置 → 多音源」填写 `netease_api_base` / `kugou_api_base`。此时 relay 仍优先尝试内置原生直连；原生未绑定或请求失败时回退到外部 base。请勿把外部服务直接暴露公网。
+
+> 扫码登录与原生接口使用非官方协议，仅限个人学习研究，账号风控与合规风险自负。
 
 ## 8. 通用 CGI 透传
 

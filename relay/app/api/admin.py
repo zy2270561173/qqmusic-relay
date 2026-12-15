@@ -35,6 +35,8 @@ from ..models import (
     VipBody,
 )
 from ..relay.bili import bili
+from ..relay.kugou import kugou
+from ..relay.netease import netease
 from ..relay.qq import relay
 from ..security import create_session, delete_session, login_guard, verify_password
 from ..services import announcement as announcement_service
@@ -194,6 +196,56 @@ async def bili_refresh(_: dict = Depends(admin_user)) -> dict[str, Any]:
 async def bili_unbind(_: dict = Depends(admin_user)) -> dict[str, Any]:
     await bili.unbind()
     return {"code": 0, "data": await bili.status()}
+
+
+# ---------------------------------------------------------------- 网易云 / 酷狗 扫码绑定
+
+
+def _empty_qr_key(value: str) -> str:
+    key = str(value or "").strip()
+    if not key:
+        raise BadRequest("key 不能为空")
+    return key
+
+
+@router.get("/netease/status")
+async def netease_status(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await netease.status()}
+
+
+@router.post("/netease/qr")
+async def netease_qr(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await netease.create_qr()}
+
+
+@router.get("/netease/qr/poll")
+async def netease_qr_poll(key: str = Query(""), _: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await netease.poll_qr(_empty_qr_key(key))}
+
+
+@router.post("/netease/unbind")
+async def netease_unbind(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await netease.unbind()}
+
+
+@router.get("/kugou/status")
+async def kugou_status(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await kugou.status()}
+
+
+@router.post("/kugou/qr")
+async def kugou_qr(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await kugou.create_qr()}
+
+
+@router.get("/kugou/qr/poll")
+async def kugou_qr_poll(key: str = Query(""), _: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await kugou.poll_qr(_empty_qr_key(key))}
+
+
+@router.post("/kugou/unbind")
+async def kugou_unbind(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await kugou.unbind()}
 
 
 # ---------------------------------------------------------------- 成员
