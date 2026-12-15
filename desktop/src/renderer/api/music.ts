@@ -21,7 +21,11 @@ export const getMusicQualityDetail = (id: number) => {
 };
 
 // 根据音乐Id获取音乐播放URl
-export const getMusicUrl = async (id: number, isDownloaded: boolean = false) => {
+export const getMusicUrl = async (
+  id: number | string,
+  isDownloaded: boolean = false,
+  source?: string
+) => {
   const userStore = useUserStore();
   const settingStore = useSettingsStore();
   // 判断是否登录
@@ -48,6 +52,7 @@ export const getMusicUrl = async (id: number, isDownloaded: boolean = false) => 
   return await request.get('/song/url/v1', {
     params: {
       id,
+      source: source || undefined,
       level: settingStore.setData.musicQuality || 'higher',
       encodeType: settingStore.setData.musicQuality == 'lossless' ? 'aac' : 'flac'
     }

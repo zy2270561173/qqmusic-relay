@@ -1165,6 +1165,24 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
   });
 
   // 分享/扫码：生成当前远程页地址的二维码 PNG
+  // 内置占位图（封面/歌单/专辑/歌手/MV/头像）
+  app.get('/placeholder/:name', (req, res) => {
+    const name = String(req.params.name || '').toLowerCase();
+    if (!/^(cover|playlist|album|artist|mv|avatar)$/.test(name)) {
+      res.status(404).send('not found');
+      return;
+    }
+    const dir = electronApp.isPackaged
+      ? path.join(process.resourcesPath, 'placeholders')
+      : path.join(process.cwd(), 'resources', 'placeholders');
+    const file = path.join(dir, `${name}.svg`);
+    if (!fs.existsSync(file)) {
+      res.status(404).send('not found');
+      return;
+    }
+    res.type('image/svg+xml').sendFile(file);
+  });
+
   app.get('/api/qr', async (req, res) => {
     const text = String(req.query.text || '')
       .trim()

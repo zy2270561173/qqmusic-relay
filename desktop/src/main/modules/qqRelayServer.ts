@@ -1279,6 +1279,41 @@ function setupRoutes(appInstance: express.Application) {
         };
       };
 
+      // 网易云 / 酷狗：显式 source 时走各自上游
+      if (source === 'netease' || source === 'kugou') {
+        try {
+          const data =
+            source === 'netease'
+              ? await relay('/v1/netease/song/url', { id })
+              : await relay('/v1/kugou/song/url', { hash: id, quality });
+          const raw = findDeep(data, 'data');
+          const first = (Array.isArray(raw) ? raw[0] : raw) || {};
+          const url = String(first.url || findDeep(data, 'url') || '');
+          res.json({
+            code: 200,
+            data: [
+              {
+                id,
+                url: url || null,
+                br: Number(first.br || 0) || 0,
+                size: Number(first.size || 0) || 0,
+                code: url ? 200 : 404,
+                level,
+                encodeType: /\.flac(\?|$)/i.test(url) ? 'flac' : 'mp3',
+                freeTrialInfo: null,
+                urlSource: source,
+                source
+              }
+            ]
+          });
+          return;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          res.json({ code: 200, data: [{ id, url: null, code: 404, source, message }] });
+          return;
+        }
+      }
+
       // 明确指定 B 站源：只走 B 站（支持 bvid / bvid_cid）
       if (source === 'bilibili') {
         if (!biliRef) {

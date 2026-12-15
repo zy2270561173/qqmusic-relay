@@ -9581,5 +9581,16 @@
       })();
 
     </script>
-  </body>
+  <script>
+(() => {
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (img && img.tagName === 'IMG' && !img.dataset.fallback) {
+      img.dataset.fallback = '1';
+      img.src = '/placeholder/cover';
+    }
+  }, true);
+})();
+</script>
+</body>
 </html>

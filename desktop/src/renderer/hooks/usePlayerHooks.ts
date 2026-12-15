@@ -157,7 +157,9 @@ export const getSongUrl = async (
     }
 
     // 正常获取URL流程
-    const { data } = await getMusicUrl(numericId, isDownloaded);
+    const nonQqSource = songData?.source && !['qq', 'netease'].includes(String(songData.source));
+    const playId = nonQqSource ? (songData.id as any) : numericId;
+    const { data } = await getMusicUrl(playId, isDownloaded, songData?.source);
 
     // 验证请求
     if (requestId && !playbackRequestManager.isRequestValid(requestId)) {

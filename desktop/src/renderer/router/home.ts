@@ -22,6 +22,16 @@ const layoutRouter = [
     component: () => import('@/views/search/index.vue')
   },
   {
+    path: '/multi-source',
+    name: 'multiSource',
+    meta: {
+      title: '多音源',
+      icon: 'ri-global-line',
+      keepAlive: true
+    },
+    component: () => import('@/views/multiSource/index.vue')
+  },
+  {
     path: '/list',
     name: 'list',
     meta: {
