@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import html
 import json
+import re
 import urllib.parse
-from typing import Any
+from typing import Any, AsyncIterator
 from uuid import uuid4
 
 import httpx
@@ -38,6 +41,45 @@ def _mixin_key(raw: str) -> str:
 
 def _filter_value(value: Any) -> str:
     return "".join(char for char in str(value) if char not in "!'()*")
+
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_text(value: Any) -> str:
+    """去掉搜索高亮标签并反转义 HTML 实体。"""
+    text = html.unescape(_HTML_TAG_RE.sub("", str(value or "")))
+    return text.strip()
+
+
+def _cover_url(value: Any) -> str:
+    text = str(value or "").strip()
+    if text.startswith("//"):
+        return "https:" + text
+    if text.startswith("http://"):
+        return "https://" + text[len("http://") :]
+    return text
+
+
+def _parse_duration(value: Any) -> int:
+    """把 B 站搜索里的 "mm:ss" / "hh:mm:ss" 或秒数统一成整数秒。"""
+    if isinstance(value, (int, float)):
+        return max(int(value), 0)
+    text = str(value or "").strip()
+    if not text:
+        return 0
+    if ":" in text:
+        total = 0
+        for part in text.split(":"):
+            try:
+                total = total * 60 + int(part)
+            except ValueError:
+                return 0
+        return total
+    try:
+        return max(int(float(text)), 0)
+    except ValueError:
+        return 0
 
 
 class BiliClient:
@@ -296,7 +338,14 @@ class BiliClient:
         clean["w_rid"] = hashlib.md5((query + mixin).encode("utf-8")).hexdigest()
         return clean
 
-    async def search(self, keyword: str, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+    async def search(
+        self,
+        keyword: str,
+        page: int = 1,
+        page_size: int = 20,
+        *,
+        with_pages: bool = True,
+    ) -> dict[str, Any]:
         if not keyword.strip():
             raise BadRequest("keyword 不能为空")
         params = await self._signed_params(
@@ -316,13 +365,89 @@ class BiliClient:
         if payload.get("code") != 0:
             raise UpstreamError(f"B 站搜索失败：{payload.get('message')}")
         data = payload.get("data") or {}
+        results = await self._normalize_search_results(
+            data.get("result") or [], with_pages=with_pages
+        )
         return {
             "keyword": keyword,
             "page": page,
             "numResults": data.get("numResults") or 0,
             "numPages": data.get("numPages") or 0,
-            "results": data.get("result") or [],
+            "results": results,
         }
+
+    async def _normalize_search_results(
+        self, items: list[Any], *, with_pages: bool = True
+    ) -> list[dict[str, Any]]:
+        """把 WBI 搜索条目整理为稳定字段；需要分 P 数量时并发补查 view。"""
+        semaphore = asyncio.Semaphore(6)
+
+        async def fetch_view(bvid: str) -> dict[str, Any]:
+            if not with_pages or not bvid:
+                return {}
+            async with semaphore:
+                try:
+                    payload = await self.view(bvid)
+                except Exception:  # noqa: BLE001 - 单个视频详情失败不影响整页搜索
+                    return {}
+            return payload.get("data") or {}
+
+        async def normalize(item: Any) -> dict[str, Any] | None:
+            if not isinstance(item, dict):
+                return None
+            bvid = str(item.get("bvid") or "")
+            data = await fetch_view(bvid)
+            owner = data.get("owner") or {}
+            duration = int(data.get("duration") or 0) or _parse_duration(item.get("duration"))
+            pages = len(data.get("pages") or []) if data else 0
+            if not pages:
+                pages = int(item.get("pages") or 0) or 1
+            cover = _cover_url(data.get("pic") or item.get("pic") or "")
+            return {
+                **item,
+                "bvid": bvid,
+                "title": _clean_text(data.get("title") or item.get("title")),
+                "cover": cover,
+                "pic": item.get("pic") or cover,
+                "owner": _clean_text(owner.get("name") or item.get("author")),
+                "author": item.get("author") or owner.get("name") or "",
+                "owner_mid": int(owner.get("mid") or item.get("mid") or 0),
+                "duration": duration,
+                "pages": pages,
+            }
+
+        normalized = await asyncio.gather(*(normalize(item) for item in items))
+        return [item for item in normalized if item is not None]
+
+    @staticmethod
+    def normalize_video(data: dict[str, Any]) -> dict[str, Any]:
+        """视频详情 -> 统一结构，pages 每项只保留分 P 必要字段。"""
+        owner = data.get("owner") or {}
+        pages = []
+        for page in data.get("pages") or []:
+            if not isinstance(page, dict):
+                continue
+            pages.append(
+                {
+                    "cid": int(page.get("cid") or 0),
+                    "page": int(page.get("page") or 0),
+                    "part": _clean_text(page.get("part")),
+                    "duration": int(page.get("duration") or 0),
+                }
+            )
+        return {
+            "bvid": str(data.get("bvid") or ""),
+            "title": _clean_text(data.get("title")),
+            "cover": _cover_url(data.get("pic")),
+            "owner": _clean_text(owner.get("name")),
+            "owner_mid": int(owner.get("mid") or 0),
+            "duration": int(data.get("duration") or 0),
+            "pages": pages,
+        }
+
+    async def video_detail(self, bvid: str) -> dict[str, Any]:
+        payload = await self.view(bvid)
+        return self.normalize_video(payload.get("data") or {})
 
     async def view(self, bvid: str) -> dict[str, Any]:
         try:
@@ -344,6 +469,66 @@ class BiliClient:
         if payload.get("code") != 0:
             raise UpstreamError(f"B 站播放地址失败：{payload.get('message')}")
         return payload
+
+    async def audio(self, bvid: str, cid: int) -> dict[str, Any]:
+        """取 DASH 音频流中码率最高的一路，附带播放需要补的 Referer。"""
+        payload = await self.playurl(bvid, cid)
+        data = payload.get("data") or {}
+        dash = data.get("dash") or {}
+        audios = [item for item in (dash.get("audio") or []) if isinstance(item, dict)]
+        if not audios:
+            raise UpstreamError("B 站音频流不存在（可能需要登录或该视频无音频轨）")
+        best = max(audios, key=lambda item: int(item.get("bandwidth") or 0))
+        url = str(best.get("baseUrl") or best.get("base_url") or "")
+        if not url:
+            raise UpstreamError("B 站音频流地址为空")
+        backup = best.get("backupUrl") or best.get("backup_url") or []
+        if isinstance(backup, str):
+            backup = [backup]
+        duration = dash.get("duration")
+        if duration is None:
+            duration = int(data.get("timelength") or 0) / 1000
+        return {
+            "url": url,
+            "backup_url": [str(item) for item in backup if item],
+            "duration": int(round(float(duration or 0))),
+            "bandwidth": int(best.get("bandwidth") or 0),
+            "mime_type": str(best.get("mimeType") or best.get("mime_type") or ""),
+            "codecs": str(best.get("codecs") or ""),
+            "headers": {"Referer": REFERER},
+        }
+
+    async def open_audio(self, bvid: str, cid: int, range_header: str | None = None) -> httpx.Response:
+        """向 B 站 CDN 发起流式请求（补 Referer，透传 Range），返回未读取的响应。"""
+        info = await self.audio(bvid, cid)
+        urls = [info["url"], *info["backup_url"]]
+        headers = {
+            "Referer": REFERER,
+            "User-Agent": USER_AGENT,
+            "Accept-Encoding": "identity",
+        }
+        if range_header:
+            headers["Range"] = range_header
+        last_error = ""
+        for url in urls:
+            if not url:
+                continue
+            request = self.http.build_request("GET", url, headers=headers)
+            response = await self.http.send(request, stream=True)
+            if response.status_code in (200, 206):
+                return response
+            last_error = f"HTTP {response.status_code}"
+            await response.aclose()
+        raise UpstreamError(f"B 站音频流获取失败：{last_error or '没有可用的音频地址'}")
+
+    @staticmethod
+    async def iter_audio(response: httpx.Response) -> AsyncIterator[bytes]:
+        """逐块转发响应，并在结束时关闭上游连接。"""
+        try:
+            async for chunk in response.aiter_bytes():
+                yield chunk
+        finally:
+            await response.aclose()
 
     # ------------------------------------------------------------ 图片代理
 

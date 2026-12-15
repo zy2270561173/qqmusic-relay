@@ -24,7 +24,6 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
     now = int(time.time())
     vip_expires_at = int(row.get("vip_expires_at") or 0)
     avatar_updated_at = int(row.get("avatar_updated_at") or 0)
-    avatar_path = row.get("avatar_path") or ""
     return {
         "id": row["id"],
         "username": row["username"],
@@ -32,9 +31,8 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
         "role": row["role"],
         "status": row["status"],
         "token_prefix": row.get("api_token_prefix") or "",
-        "avatar_url": (
-            f"/api/avatar/{row['id']}?v={avatar_updated_at}" if avatar_path else ""
-        ),
+        # 没有上传头像时 /api/avatar/{id} 会返回默认 SVG，因此这里始终给出地址
+        "avatar_url": f"/api/avatar/{row['id']}?v={avatar_updated_at}",
         "vip_expires_at": vip_expires_at,
         "vip": vip_expires_at > now,
         "created_at": row.get("created_at") or 0,

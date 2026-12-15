@@ -6,6 +6,7 @@
           <router-view></router-view>
           <traffic-warning-drawer v-if="!isElectron"></traffic-warning-drawer>
           <disclaimer-modal></disclaimer-modal>
+          <announcement-modal v-if="isElectron && !isLyricWindow"></announcement-modal>
         </n-message-provider>
       </n-dialog-provider>
     </n-config-provider>
@@ -20,6 +21,7 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import DisclaimerModal from '@/components/common/DisclaimerModal.vue';
+import AnnouncementModal from '@/components/support/AnnouncementModal.vue';
 import TrafficWarningDrawer from '@/components/TrafficWarningDrawer.vue';
 import { usePlayerStore } from '@/store/modules/player';
 import { usePlayerCoreStore } from '@/store/modules/playerCore';

@@ -1,0 +1,41 @@
+export default {
+  feedback: '意见反馈',
+  feedbackTitle: '意见反馈',
+  feedbackSettingDesc: '遇到问题或有建议？告诉开发者',
+  feedbackDesc: '未登录也可以提交，请填写联系方式以便回复。',
+  content: '反馈内容',
+  contentPlaceholder: '请描述遇到的问题或建议…',
+  contact: '联系方式',
+  contactPlaceholder: '邮箱 / QQ / 微信，方便回复你',
+  includeLogs: '附带最近崩溃日志',
+  includeLogsDesc: '仅包含本机日志，最多 100KB，便于定位问题',
+  submit: '提交反馈',
+  submitting: '提交中…',
+  success: '已收到反馈，感谢你的支持',
+  errorContent: '请填写反馈内容',
+  errorContact: '请填写联系方式',
+  errorFailed: '提交失败，请稍后重试',
+  cancel: '取消',
+  announcement: {
+    title: '公告',
+    view: '查看公告',
+    settingDesc: '重新查看最新的应用公告',
+    read: '我知道了',
+    link: '查看详情',
+    empty: '暂无公告',
+    tip: '请留意以下最新公告内容',
+    updatedAt: '更新时间：{time}',
+    close: '关闭'
+  },
+  diagnostics: {
+    title: '诊断',
+    logDirectory: '日志目录',
+    logDirectoryDesc: '崩溃日志、播放日志和应用日志保存在缓存根目录的 logs 子目录',
+    openLogsDir: '打开日志目录',
+    copyLatestLog: '复制最近日志',
+    copied: '已复制最近日志',
+    copyFailed: '复制最近日志失败',
+    emptyLog: '暂无日志',
+    openFailed: '打开日志目录失败'
+  }
+};

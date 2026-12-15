@@ -193,6 +193,9 @@
               <template #unchecked><i class="ri-sun-line text-[10px]" /></template>
             </n-switch>
           </div>
+          <div v-if="isElectron" class="menu-row" @click="showFeedback = true">
+            <i class="ri-chat-smile-2-line" /><span>{{ t('support.feedback') }}</span>
+          </div>
           <div v-if="sponsor.enabled" class="menu-row" @click="showSponsor = true">
             <i class="ri-heart-3-line" /><span>赞助支持</span>
           </div>
@@ -214,6 +217,7 @@
 
     <remote-control-qr-dialog v-model:show="showRemoteQr" />
     <sponsor-dialog v-model:show="showSponsor" />
+    <feedback-modal v-model:show="showFeedback" />
   </div>
 </template>
 
@@ -260,6 +264,10 @@ const RemoteControlQrDialog = defineAsyncComponent(
 const SponsorDialog = defineAsyncComponent(
   () => import('@/components/sponsor/SponsorDialog.vue')
 );
+const FeedbackModal = defineAsyncComponent(
+  () => import('@/components/support/FeedbackModal.vue')
+);
+const showFeedback = ref(false);
 const showDownloadButton = computed(
   () =>
     isElectron && (settingsStore.setData?.alwaysShowDownloadButton || downloadingCount.value > 0)

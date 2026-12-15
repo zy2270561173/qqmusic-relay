@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse, Response
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from qqmusic_api.core.request import CgiRequest
 from qqmusic_api.modules.song import SongFileInfo, SongFileType, SongQueryInfo
 
 from .. import __version__
 from ..errors import BadRequest, NotFound, RelayError, ServiceUnavailable
 from ..models import BatchSongsBody, CgiBody
-from ..relay import allowlist
+from ..relay import allowlist, kugou as kugou_relay, netease as netease_relay
 from ..relay.bili import bili
 from ..relay.lyric import fetch_lyric
 from ..relay.qq import relay, to_relay_error
@@ -323,6 +323,18 @@ async def songlist(
     return _json(await _cached(f"songlist:{songlist_id}:{page}:{num}", build, 300))
 
 
+@router.get("/album/new")
+async def album_new(
+    area: int = Query(1, ge=1, le=10),
+    num: int = Query(20, ge=1, le=50),
+    page: int = Query(1, ge=1),
+    _: dict = Depends(api_auth),
+) -> JSONResponse:
+    return _json(
+        await _raw(relay.client.album.get_new_album(area=area, num=num, page=page))
+    )
+
+
 @router.get("/album/{mid}")
 async def album(mid: str, _: dict = Depends(api_auth)) -> JSONResponse:
     async def build() -> Any:
@@ -522,7 +534,7 @@ async def _mv_keyword(value: str) -> tuple[str, dict[str, Any]]:
 
 async def _bilibili_mv_pack(query: str, qn: int) -> dict[str, Any]:
     """按关键词搜 B 站，取第一条视频的 cid 与播放地址。"""
-    results = await bili.search(query, page=1, page_size=10)
+    results = await bili.search(query, page=1, page_size=10, with_pages=False)
     items = results.get("results") or []
     first = next((item for item in items if item.get("bvid") and not item.get("isUnion")), None)
     if first is None:
@@ -596,14 +608,16 @@ async def bili_search(
 ) -> JSONResponse:
     if not (await bili.status())["bound"]:
         raise ServiceUnavailable("尚未绑定 B 站账号")
-    return _json({"code": 0, "data": await bili.search(keyword, page=page, page_size=page_size)})
+    result = await bili.search(keyword, page=page, page_size=page_size)
+    return _json({"code": 0, "data": result, **result})
 
 
 @router.get("/bili/video/{bvid}")
 async def bili_video(bvid: str, _: dict = Depends(api_auth)) -> JSONResponse:
     if not (await bili.status())["bound"]:
         raise ServiceUnavailable("尚未绑定 B 站账号")
-    return _json(await bili.view(bvid))
+    detail = await bili.video_detail(bvid)
+    return _json({"code": 0, "data": detail, **detail})
 
 
 @router.get("/bili/play")
@@ -616,6 +630,40 @@ async def bili_play(
     if not (await bili.status())["bound"]:
         raise ServiceUnavailable("尚未绑定 B 站账号")
     return _json(await bili.playurl(bvid, cid, qn))
+
+
+@router.get("/bili/audio/{bvid}/{cid}")
+async def bili_audio(bvid: str, cid: int, _: dict = Depends(api_auth)) -> JSONResponse:
+    """取最高码率 DASH 音频流（听视频，不下载视频轨）。"""
+    if not (await bili.status())["bound"]:
+        raise ServiceUnavailable("尚未绑定 B 站账号")
+    audio = await bili.audio(bvid, cid)
+    return _json({"code": 0, "data": audio, **audio})
+
+
+@router.get("/bili/audio/stream")
+async def bili_audio_stream(
+    request: Request,
+    bvid: str = Query(..., min_length=1),
+    cid: int = Query(..., ge=1),
+    _: dict = Depends(api_auth),
+) -> StreamingResponse:
+    """服务端补 Referer 代理音频流，支持 Range（播放器/浏览器可直接播放）。"""
+    if not (await bili.status())["bound"]:
+        raise ServiceUnavailable("尚未绑定 B 站账号")
+    upstream = await bili.open_audio(bvid, cid, request.headers.get("range"))
+    headers: dict[str, str] = {}
+    for name in ("content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"):
+        value = upstream.headers.get(name)
+        if value:
+            headers[name] = value
+    headers.setdefault("accept-ranges", "bytes")
+    headers.setdefault("cache-control", "no-store")
+    return StreamingResponse(
+        bili.iter_audio(upstream),
+        status_code=upstream.status_code,
+        headers=headers,
+    )
 
 
 @router.get("/bili/me")
@@ -634,6 +682,47 @@ async def bili_image(
         media_type=content_type,
         headers={"Cache-Control": "public, max-age=3600"},
     )
+
+
+# ---------------------------------------------------------------- 网易云 / 酷狗 第三方接口代理
+
+
+def _proxy_params(request: Request) -> dict[str, str]:
+    """转发查询参数，但剥离中转自身的鉴权 token。"""
+    return {key: value for key, value in request.query_params.items() if key != "token"}
+
+
+def _upstream_response(response: Any) -> Response:
+    """第三方接口原始返回透传（JSON 保持 JSON，其余按原 content-type）。"""
+    content_type = response.headers.get("content-type", "application/json")
+    if "json" in content_type.lower():
+        try:
+            return JSONResponse(content=response.json())
+        except ValueError:
+            pass
+    return Response(content=response.content, media_type=content_type)
+
+
+@router.get("/netease/{path:path}")
+async def netease_proxy(
+    path: str,
+    request: Request,
+    _: dict = Depends(api_auth),
+) -> Response:
+    """白名单代理 NeteaseCloudMusicApi（base 未配置返回 503）。"""
+    response = await netease_relay.proxy(path, _proxy_params(request))
+    return _upstream_response(response)
+
+
+@router.get("/kugou/{path:path}")
+async def kugou_proxy(
+    path: str,
+    request: Request,
+    _: dict = Depends(api_auth),
+) -> Response:
+    """白名单代理 KuGouMusicApi（base 未配置返回 503）。"""
+    response = await kugou_relay.proxy(path, _proxy_params(request))
+    return _upstream_response(response)
 
 
 # ---------------------------------------------------------------- 通用 CGI 透传

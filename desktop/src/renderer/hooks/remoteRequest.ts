@@ -143,7 +143,8 @@ export function initRemoteRequest() {
     const value = Number(playerCore.getVolume?.());
     if (!Number.isFinite(value)) return;
     window.electron?.ipcRenderer.send('update-volume', {
-      value: Math.max(0, Math.min(1, value))
+      value: Math.max(0, Math.min(1, value)),
+      muted: value <= 0.001
     });
   };
 

@@ -8,6 +8,7 @@ import i18n from '../i18n/main';
 import { loadLyricWindow } from './lyric';
 import { initializeCacheManager } from './modules/cache';
 import { initializeConfig } from './modules/config';
+import { initializeDiagnostics, logPlayback } from './modules/diagnostics';
 import { initializeFileManager } from './modules/fileManager';
 import { initializeFonts } from './modules/fonts';
 import { initializeLocalMusicScanner } from './modules/localMusicScanner';
@@ -17,6 +18,7 @@ import { initializeOtherApi } from './modules/otherApi';
 import { initializeQqMusicBridge } from './modules/qqMusicBridge';
 import { initializeRemoteControl } from './modules/remoteControl';
 import { initializeShortcuts } from './modules/shortcuts';
+import { initializeSupport } from './modules/support';
 import { initializeTray, updateCurrentSong, updatePlayState, updateTrayMenu } from './modules/tray';
 import { setupUpdateHandlers } from './modules/update';
 import { initializeUpdater } from './modules/updater';
@@ -31,6 +33,22 @@ const icon = nativeImage.createFromPath(
 );
 
 let mainWindow: Electron.BrowserWindow;
+let currentPlayingSong: any = null;
+
+function toPlaybackSongLog(song: any) {
+  if (!song || typeof song !== 'object') return song;
+  return {
+    id: song.id,
+    name: song.name || song.title,
+    artist: Array.isArray(song.ar)
+      ? song.ar.map((item: any) => item?.name).filter(Boolean).join(' / ')
+      : Array.isArray(song.artists)
+        ? song.artists.map((item: any) => item?.name).filter(Boolean).join(' / ')
+        : undefined,
+    source: song.source,
+    duration: song.dt || song.duration
+  };
+}
 
 // 部分 Windows 环境（安全软件、受限令牌）会让 GPU 子进程以 ERROR_ACCESS_DENIED(5) 退出，
 // 连续失败后 Electron 会直接 "GPU process isn't usable" 崩溃。
@@ -130,6 +148,9 @@ function initialize(configStore: any) {
   // 初始化远程控制服务
   initializeRemoteControl(mainWindow);
 
+  // 初始化公告 / 意见反馈 IPC
+  initializeSupport();
+
   // 初始化更新处理程序（旧版 electron-updater 通道，当前未启用）
   setupUpdateHandlers(mainWindow);
 
@@ -151,6 +172,8 @@ if (!isSingleInstance) {
   try {
     // 初始化配置管理以获取GPU加速设置
     const store = initializeConfig();
+    // 尽早接管日志与崩溃捕获（位于窗口创建之前）
+    initializeDiagnostics();
     const enableGpuAcceleration = store.get('set.enableGpuAcceleration', true) as boolean;
 
     if (!enableGpuAcceleration) {
@@ -225,11 +248,18 @@ if (!isSingleInstance) {
   // 监听播放状态变化
   ipcMain.on('update-play-state', (_, playing: boolean) => {
     updatePlayState(playing);
+    logPlayback(playing ? 'play' : 'pause', {
+      song: toPlaybackSongLog(currentPlayingSong)
+    });
   });
 
   // 监听当前歌曲变化
   ipcMain.on('update-current-song', (_, song: any) => {
     updateCurrentSong(song);
+    currentPlayingSong = song;
+    logPlayback('switch', {
+      song: toPlaybackSongLog(song)
+    });
   });
 
   // 所有窗口关闭时的处理

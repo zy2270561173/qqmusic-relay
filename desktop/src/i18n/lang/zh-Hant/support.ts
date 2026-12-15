@@ -1,0 +1,41 @@
+export default {
+  feedback: '意見回饋',
+  feedbackTitle: '意見回饋',
+  feedbackSettingDesc: '遇到問題或有建議？告訴開發者',
+  feedbackDesc: '未登入也可以提交，請填寫聯絡方式以便回覆。',
+  content: '回饋內容',
+  contentPlaceholder: '請描述遇到的問題或建議…',
+  contact: '聯絡方式',
+  contactPlaceholder: '電子郵件 / QQ / 微信，方便回覆你',
+  includeLogs: '附帶最近崩潰日誌',
+  includeLogsDesc: '僅包含本機日誌，最多 100KB，便於定位問題',
+  submit: '提交回饋',
+  submitting: '提交中…',
+  success: '已收到回饋，感謝你的支持',
+  errorContent: '請填寫回饋內容',
+  errorContact: '請填寫聯絡方式',
+  errorFailed: '提交失敗，請稍後重試',
+  cancel: '取消',
+  announcement: {
+    title: '公告',
+    view: '查看公告',
+    settingDesc: '重新查看最新的應用公告',
+    read: '我知道了',
+    link: '查看詳情',
+    empty: '暫無公告',
+    tip: '請留意以下最新公告內容',
+    updatedAt: '更新時間：{time}',
+    close: '關閉'
+  },
+  diagnostics: {
+    title: '診斷',
+    logDirectory: '日誌目錄',
+    logDirectoryDesc: '崩潰日誌、播放日誌和應用日誌保存在快取根目錄的 logs 子目錄',
+    openLogsDir: '開啟日誌目錄',
+    copyLatestLog: '複製最近日誌',
+    copied: '已複製最近日誌',
+    copyFailed: '複製最近日誌失敗',
+    emptyLog: '暫無日誌',
+    openFailed: '開啟日誌目錄失敗'
+  }
+};

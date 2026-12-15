@@ -35,11 +35,14 @@
 | **遥控器** | ✅ | 当前播放/进度（WebSocket 实时，失败回退 1.5s 轮询）、播放暂停/切歌/收藏、内置/系统音量滑条、均衡器开关与 9 个预设；断线可重连 |
 | **赞助支持** | ✅ | 设置页「支持开发」入口（`enabled=false` 隐藏）+ 二维码对话框；接口 `/api/sponsor`、`/api/sponsor/qr` |
 | **扫电视码登录** | ✅ | 「我的」入口；ZXing 相机扫码 + 8 位手动输入；`POST /api/auth/device/confirm`；可选电视设备列表与删除 |
+| **公告** | ✅ | 启动拉 `GET /api/announcement`，`updated_at` 变化才弹窗；设置页「公告」手动查看 |
+| **意见反馈** | ✅ | 内容/联系方式/最近日志（≤100KB），`POST /api/feedback`；`GET /api/feedback/mine` 展示状态与回复 |
+| **局域网聊天室** | ✅ | `ws://desktop/ws/chat` 文本/表情、历史、断线重连、本地限频；表情 `GET /api/chat/emojis` |
 | **设备推荐** | ✅ | 搜索空态展示当前连接设备的 `/api/recommend`，可一键点歌 |
 | **应用更新** | ✅ | 设置页检查 GitHub Releases（ghfast 镜像兜底）、下载 APK 并拉起安装；启动静默检查可关 |
 | **点歌到电脑** | ✅ | 任意歌曲行「更多/长按」菜单、播放页投送按钮 → `POST /api/request` |
 | **整张歌单点给电脑** | ✅ | 歌单详情页顶部「点给电脑」按钮，按顺序整单投送 |
-| 单元测试 | ✅ | 58 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status、equalizer、赞助、WS state、电视码解析（`scripts/run_unit_tests.bat`） |
+| 单元测试 | ✅ | 61 个用例：QQ JSON / 局域网协议 / Token / MV / 更新 / status、equalizer、赞助、WS state、电视码、公告与反馈解析（`scripts/run_unit_tests.bat`） |
 | 下载 / 本地音乐 / LAN 点歌 / MV | ⛔ | 见 TODO，保留扩展点 |
 
 ---
@@ -217,7 +220,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 2. Windows 防火墙拦截 **UDP 31889**（发现）或 **TCP 31888**（请求）——自动发现不到时请改用手动 IP。
 3. 桌面端「局域网远程控制」未开启。
 
-### 6.5 已点队列与排序（v5.7.0）
+### 6.5 已点队列与排序（v5.8.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -238,7 +241,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 设备类型取自 `/api/info.type`：`tv` → 电视图标/文案，其它 → 电脑。
 
-### 6.6 遥控器与队列入口（v5.7.0）
+### 6.6 遥控器与队列入口（v5.8.0）
 
 | 能力 | 接口 | 说明 |
 |---|---|---|
@@ -252,7 +255,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 队列页顶部同样有迷你传输条（播放/暂停、上一首、下一首、进度），队列页本身就能当遥控器。
 
-### 6.7 WebSocket 实时通道（v5.7.0）
+### 6.7 WebSocket 实时通道（v5.8.0）
 
 - 连接设备时同时建立 `ws://<host>:31888/ws`：
   - 服务端推送 `{type:'state', data:{currentSong,isPlaying,position,duration,builtinVolume,systemVolume,eq,queue}}`；
@@ -405,7 +408,7 @@ JUnit version 4.13.2
 ...................
 Time: 0.124
 
-OK (58 tests)
+OK (61 tests)
 ```
 
 覆盖点：
@@ -519,9 +522,9 @@ OK (58 tests)
 
 ![我的页头像](docs/screenshots/profile_avatar.png)
 
-## 14. 应用更新（v5.7.0）
+## 14. 应用更新（v5.8.0）
 
-- 版本号：`versionName = "5.7.0"` / `versionCode = 570`，与 GitHub Release `v5.7.0` 对齐。
+- 版本号：`versionName = "5.8.0"` / `versionCode = 580`，与 GitHub Release `v5.8.0` 对齐。
 - 检查更新：`GET https://api.github.com/repos/zy2270561173/qqmusic-relay/releases/latest`
   - 比较 `tag_name` 去掉 `v` 与当前版本（逐段数字比较）；
   - 取 `assets` 中 `YunYin-Android-*.apk` 的 `browser_download_url`；
@@ -532,7 +535,7 @@ OK (58 tests)
 
 ![检查更新](docs/screenshots/settings_update.png)
 
-## 15. 赞助支持（v5.7.0）
+## 15. 赞助支持（v5.8.0）
 
 | 项 | 实现 |
 |---|---|
@@ -545,7 +548,7 @@ OK (58 tests)
 |---|---|
 | ![入口](docs/screenshots/sponsor_entry.png) | ![赞助](docs/screenshots/sponsor.png) |
 
-## 16. 扫电视码登录（v5.7.0）
+## 16. 扫电视码登录（v5.8.0）
 
 | 项 | 实现 |
 |---|---|
@@ -561,7 +564,43 @@ OK (58 tests)
 |---|---|---|
 | ![入口](docs/screenshots/tv_login_entry.png) | ![扫码页](docs/screenshots/tv_login.png) | ![错误](docs/screenshots/tv_login_error.png) |
 
-## 17. 声明
+## 17. 公告 / 意见反馈 / 局域网聊天室（v5.8.0）
+
+> 视觉：公告弹窗与意见反馈页统一为品牌卡片（24dp 圆角、顶部绿渐变条、居中标题、彩色图标圆点、浅绿提示卡、绿色渐变主按钮 + 文字次要按钮；正文保留换行、可滚动、最大约 70% 屏高；深色/浅色均适配）。
+
+### 17.1 公告
+- 启动后（设置加载完成）请求公开接口 `GET /api/announcement`；`enabled=true` 且 `updated_at` 与本地记录不同才弹窗（标题/正文/可选链接按钮），关闭后写入 `announcement_seen`。
+- 手动入口：设置页「公告」，可随时查看当前公告（不受已读限制）。
+- 接口 404 时提示「中转后端版本过旧，暂不支持公告」。
+
+### 17.2 意见反馈
+- 入口：「我的 → 意见反馈」和「设置 → 公告与反馈 → 意见反馈」。
+- 内容与联系方式必填；可选附带最近日志（环形缓冲 + 本进程 logcat，截断到 ≤100KB）。
+- `POST /api/feedback {content, contact, client:"android", version, logs}`；成功提示「已收到反馈」；未登录也能提交（不带 Token）。
+- 若 `GET /api/feedback/mine` 可用，展示反馈状态与回复。
+
+| 公告（浅色） | 公告（深色） |
+|---|---|
+| ![公告](docs/screenshots/announce.png) | ![公告深色](docs/screenshots/announce_dark.png) |
+
+| 反馈页（卡片样式） | 提交成功 |
+|---|---|
+| ![反馈](docs/screenshots/feedback.png) | ![成功](docs/screenshots/feedback_success.png) |
+
+### 17.3 局域网聊天室
+- 连接设备后进入（连接页「聊天室」按钮），WS `ws://desktop/ws/chat`：
+  - 连接后 `chat:join {name, avatar}`；发 `chat:message {text, emoji?}`；收 `chat:history` / `chat:message` / `chat:error`。
+  - 气泡：自己右侧、别人左侧（头像/昵称/时间）；支持文本和表情图片（Coil 加载 `GET /api/chat/emojis` 的 url），点击表情发送 `emoji` 代码。
+  - 断线每 3 秒自动重连；本地 600ms 限频并提示「发送太快了」。
+
+### 17.4 性能（v5.8.0）
+- 搜索单曲结果接近底部自动加载下一页（`page+1`，按 mid 去重），底部显示「加载中…/没有更多了」。
+- 歌单详情、队列、搜索结果等长列表均使用 `LazyColumn` + 稳定 `key`；队列 >60 首走 LazyColumn，短队列才启用拖拽。
+- Coil ImageLoader 已配置内存缓存（20%）、磁盘缓存（128MB）、`crossfade(true)`，列表复用同一缓存。
+- 图片/JSON 网络解析在 OkHttp/Dispatchers.IO 上执行，不在主线程；启动仅做必要初始化，设备自动重连延后到后台协程。
+- MuMu 冷启动实测：`am start -W` TotalTime ≈ **2.19s**（Android 15 模拟器，含应用冷启动与首屏绘制）。
+
+## 18. 声明
 
 - 本项目仅用于个人学习与技术研究，曲库版权归 QQ 音乐及各版权方所有，请勿用于商业用途。
 - 登录凭据（`qr_session` / API Token）只保存在设备本地（应用私有目录），不会上传到任何第三方。

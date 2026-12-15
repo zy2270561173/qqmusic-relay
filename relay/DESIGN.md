@@ -11,13 +11,14 @@
 - **原样透传**：JSON 接口返回上游 `{code, data}` 原始结构，不改字段名、不加业务包装；歌词返回解密后的 XML（QRC）或 LRC 原文。
 - 通用 CGI 转发：`POST /v1/cgi`，白名单内的 module/method 原样转发。
 - 凭证托管：管理员扫码授权（QQ 扫码 / QQ 音乐客户端 MQTT 扫码），自动刷新、定时检查、过期邮件提醒。
-- 成员体系：管理员创建成员（不开放注册），成员登录前台个人中心，查看自己的 API Token、调用量、QQ 授权状态、B 站全局账号资料。
-- B 站视频源：全局 B 站账号扫码绑定，MV 支持 `source=qq|bilibili` 切源；B 站搜索 / 详情 / 播放地址（直出官方 CDN）；资料按 BAC 接口字段展示。
+- 成员体系：成员可由管理员创建或 Web 端自助注册，登录前台个人中心，查看自己的 API Token、调用量、QQ 授权状态、B 站全局账号资料。
+- B 站视频源：全局 B 站账号扫码绑定，MV 支持 `source=qq|bilibili` 切源；B 站搜索 / 详情 / 播放地址（直出官方 CDN）；资料按 BAC 接口字段展示；支持音频流（听视频）、分P/合集与 Range 流代理。
+- 多音源代理：网易云（NeteaseCloudMusicApi）、酷狗概念版（KuGouMusicApi）白名单转发，base 与开关由管理台设置，未配置 503。
 - 两套 Vue3 前端：前台站（落地页 + 对接文档 + 登录/个人中心 + 自定义 404）、管理台（Notion 风格）。
 - 内置 NTP 校时；SQLite 持久化；单进程部署，端口 10890。
 
 ### 不做（v1）
-- 不开放注册。
+- 不做第三方 OAuth 登录。
 - 不做播放器完整功能（歌单管理、收藏、播放队列）。
 - 不做计费/点数。
 - 不做多 QQ 账号池（单账号，后续可扩展）。
@@ -96,7 +97,10 @@ qqmusic-relay/
 │  │  ├─ qq.py            # 共享 Client、凭证加载/刷新、扫码会话
 │  │  ├─ passthrough.py   # 描述符 → 去模型 → 原样返回
 │  │  ├─ lyric.py         # XML/LRC 提取
-│  │  ├─ bili.py          # B 站客户端（登录/资料/搜索/播放/WBI）
+│  │  ├─ bili.py          # B 站客户端（登录/资料/搜索/播放/音频流/WBI）
+│  │  ├─ proxy.py        # 第三方接口通用代理（白名单 + base 校验）
+│  │  ├─ netease.py      # 网易云音源白名单
+│  │  ├─ kugou.py        # 酷狗概念版音源白名单
 │  │  └─ allowlist.py     # 通用 CGI 白名单
 │  ├─ services/
 │  │  ├─ users.py
@@ -205,11 +209,15 @@ Token 两种：全局 Token（管理台生成/轮换）、成员 Token（每个�
 | GET | `/v1/top` / `/v1/top/{id}` | 榜单列表 / 榜单详情 |
 | GET | `/v1/recommend` | `type=feed\|guess\|newsong\|songlist` |
 | GET | `/v1/mv/{vid}` | `source=qq\|bilibili`；bilibili 时返回匹配视频列表 + 播放地址 |
-| GET | `/v1/bili/search` | `keyword`, `page`；B 站视频搜索 |
-| GET | `/v1/bili/video/{bvid}` | 视频详情（含 cid） |
+| GET | `/v1/bili/search` | `keyword`, `page`, `page_size`；B 站视频搜索，含 `cover/owner/duration/pages` |
+| GET | `/v1/bili/video/{bvid}` | 视频详情（含 `pages: [{cid,page,part,duration}]`） |
 | GET | `/v1/bili/play` | `bvid`, `cid`, `qn=80`，返回官方 CDN 的 DASH 直链 |
+| GET | `/v1/bili/audio/{bvid}/{cid}` | 最高码率 DASH 音频轨地址 + Referer 头 |
+| GET | `/v1/bili/audio/stream` | `bvid`, `cid`；补 Referer 的音频流代理，支持 Range |
 | GET | `/v1/bili/image` | `url=`，白名单图片代理（头像/封面补 Referer） |
 | GET | `/v1/bili/me` | 全局 B 站账号资料（按 nav/card 字段） |
+| GET | `/v1/netease/{path}` | 网易云白名单代理（search/song/url/lyric/playlist/detail/toplist） |
+| GET | `/v1/kugou/{path}` | 酷狗概念版白名单代理（search/song/url/lyric/playlist/rank） |
 | POST | `/v1/cgi` | `{ "module", "method", "param" }` 通用透传（白名单） |
 
 返回示例（原样透传）：
@@ -300,6 +308,7 @@ Token 两种：全局 Token（管理台生成/轮换）、成员 Token（每个�
 - 详情：`x/web-interface/view?bvid=` 取 `cid/pages/title/owner`。
 - 播放：`x/player/playurl?bvid=&cid=&qn=&fnval=16&fourk=1`，返回 DASH 分段。
 - 播放地址直出 B 站官方 CDN，**不代理媒体流**；B 站 CDN 校验 `Referer: https://www.bilibili.com/`，由客户端自行携带（空 Referer 或本站 Referer 返回 403）。QQ 音乐 MV/音频同样直链官方 CDN。
+- 例外：`/v1/bili/audio/stream` 为「听视频」音频专门做服务端补 Referer 的流代理（支持 Range），供无法自定义 Referer 的浏览器/播放器使用；视频轨仍不代理。
 
 ---
 
@@ -427,3 +436,10 @@ Notion 风格令牌（米纸 `#f7f6f3`、墨色 `#37352f`、hover `#efedea`、1p
 - 前台 `/docs` 内置在线调试器（Token 存 localStorage，支持 GET/POST 与快捷示例）。
 - 管理台：接口统计（P95）、缓存条目查看/单键删除、调度状态与手动触发、SMTP 测试发送、数据库备份下载。
 - 部署：systemd 模板 + `scripts/backup.py` 备份脚本（不提供 Docker）。
+
+## 19. 0.5.0 多音源
+
+- B 站：搜索补 `pages` 数量与统一字段；`/v1/bili/video/{bvid}` 归一化返回分P/合集；新增 `/v1/bili/audio/{bvid}/{cid}`（DASH 最高码率音频）与 `/v1/bili/audio/stream`（服务端补 Referer，支持 Range）。仍要求全局 B 站账号绑定，未绑定 503。
+- 网易云 / 酷狗：新增设置 `netease_api_base`、`netease_enabled`、`kugou_api_base`、`kugou_enabled`；`/v1/netease/*`、`/v1/kugou/*` 白名单代理自部署的 NeteaseCloudMusicApi / KuGouMusicApi（酷狗需 `platform=lite`）。base 为空或禁用返回 503；白名单外 404；上游 `token` 不转发。
+- 管理台设置页新增多音源配置；`tests/selftest.py` 新增 B 站分P/音频 mock、网易云/酷狗 503 与 mock 代理、白名单用例。
+- 桌面适配层 `desktop/src/main/modules/qqRelayServer.ts` 新增 `/bili/*`、`/netease/*`、`/kugou/*`，映射为 NCM 风格歌曲（`source` 为 bilibili / netease / kugou）；`/song/url` 对 B 站歌曲返回音频流地址，普通歌曲保持 QQ 优先、必要时回退 B 站。

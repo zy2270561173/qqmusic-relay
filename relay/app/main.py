@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
 
 from . import __version__, db
-from .api import admin, device, front, public, sponsor
+from .api import admin, device, front, public, site, sponsor
 from .config import get_settings
 from .errors import RelayError, ServiceUnavailable
 from .relay.bili import bili
@@ -27,6 +27,19 @@ from .services.scheduler import scheduler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("qqmusic_relay")
+
+# Web 端（本地 / 局域网页面、桌面外壳）调用中转时需要携带 Cookie 凭据：
+# 用正则反射匹配到的 Origin，不能写 "*"（浏览器不允许通配符 + credentials）。
+# 允许：null(file:// 外壳)、localhost/127.0.0.1/内网 IPv4 的任意端口、
+# 以及任意主机上的 31888 端口（本地 Web 调试页）。
+CORS_ORIGIN_REGEX = (
+    r"(null|https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|"
+    r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|"
+    r"172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d{1,5})?"
+    r"|https?://[A-Za-z0-9.-]+:31888)"
+)
+CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
+CORS_EXPOSE_HEADERS = ["content-range", "accept-ranges", "content-length", "x-response-time"]
 
 
 class SPAStaticFiles(StaticFiles):
@@ -82,6 +95,10 @@ async def lifespan(app: FastAPI):
 def _source(path: str) -> str:
     if path.startswith("/v1/bili"):
         return "bili"
+    if path.startswith("/v1/netease"):
+        return "netease"
+    if path.startswith("/v1/kugou"):
+        return "kugou"
     if path.startswith("/v1/"):
         return "qq"
     return "local"
@@ -98,10 +115,12 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
+        allow_origins=[],
+        allow_origin_regex=CORS_ORIGIN_REGEX,
+        allow_credentials=True,
+        allow_methods=CORS_METHODS,
         allow_headers=["*"],
-        expose_headers=["content-range", "accept-ranges", "content-length", "x-response-time"],
+        expose_headers=CORS_EXPOSE_HEADERS,
     )
 
     @app.middleware("http")
@@ -159,6 +178,7 @@ def create_app() -> FastAPI:
 
     app.include_router(public.router)
     app.include_router(front.router)
+    app.include_router(site.router)
     app.include_router(device.router)
     app.include_router(sponsor.router)
     app.include_router(admin.router)

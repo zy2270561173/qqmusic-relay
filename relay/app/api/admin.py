@@ -17,9 +17,11 @@ from .. import __version__, db
 from ..config import ROOT, get_settings
 from ..errors import BadRequest, NotFound, RateLimited, Unauthorized
 from ..models import (
+    AnnouncementBody,
     CacheClearBody,
     CreateUserBody,
     DocsBody,
+    FeedbackUpdateBody,
     LoginBody,
     PasswordBody,
     QrBody,
@@ -35,6 +37,8 @@ from ..models import (
 from ..relay.bili import bili
 from ..relay.qq import relay
 from ..security import create_session, delete_session, login_guard, verify_password
+from ..services import announcement as announcement_service
+from ..services import feedback as feedback_service
 from ..services import mailer, request_log
 from ..services import qr as qr_service
 from ..services import settings as settings_service
@@ -383,6 +387,64 @@ async def reset_sponsor_qr(_: dict = Depends(admin_user)) -> dict[str, Any]:
     target.unlink(missing_ok=True)
     await settings_service.set_many({"sponsor_target": ""})
     return {"code": 0, "data": None}
+
+
+# ---------------------------------------------------------------- 公告
+
+
+@router.get("/announcement")
+async def get_announcement(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await announcement_service.current()}
+
+
+@router.put("/announcement")
+async def update_announcement(body: AnnouncementBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    try:
+        data = await announcement_service.update(
+            enabled=body.enabled,
+            title=body.title,
+            content=body.content,
+            link=body.link,
+        )
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return {"code": 0, "data": data}
+
+
+# ---------------------------------------------------------------- 意见反馈
+
+
+@router.get("/feedback")
+async def list_feedback(
+    status: str | None = Query(None),
+    _: dict = Depends(admin_user),
+) -> dict[str, Any]:
+    if status and status not in feedback_service.STATUSES:
+        raise BadRequest("status 仅支持 open / replied / adopted / closed")
+    return {"code": 0, "data": await feedback_service.list_for_admin(status or None)}
+
+
+@router.get("/feedback/{feedback_id}")
+async def get_feedback(feedback_id: int, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    row = await feedback_service.get(feedback_id)
+    if row is None:
+        raise NotFound("反馈不存在")
+    return {"code": 0, "data": row}
+
+
+@router.put("/feedback/{feedback_id}")
+async def update_feedback(
+    feedback_id: int, body: FeedbackUpdateBody, _: dict = Depends(admin_user)
+) -> dict[str, Any]:
+    if body.status is not None and body.status not in feedback_service.STATUSES:
+        raise BadRequest("status 仅支持 open / replied / adopted / closed")
+    reply = body.reply.strip() if body.reply is not None else None
+    if reply is not None and len(reply) > feedback_service.REPLY_MAX:
+        raise BadRequest(f"回复不能超过 {feedback_service.REPLY_MAX} 字")
+    row = await feedback_service.update(feedback_id, status=body.status, reply=reply)
+    if row is None:
+        raise NotFound("反馈不存在")
+    return {"code": 0, "data": row}
 
 
 # ---------------------------------------------------------------- 日志

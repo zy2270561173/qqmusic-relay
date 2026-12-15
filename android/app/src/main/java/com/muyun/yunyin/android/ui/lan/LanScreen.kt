@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
@@ -69,6 +70,7 @@ fun LanScreen(
     lanRepository: com.muyun.yunyin.android.remote.LanRepository,
     onOpenQueue: () -> Unit,
     onOpenRemote: () -> Unit,
+    onOpenChat: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by lanRepository.state.collectAsState()
@@ -112,7 +114,8 @@ fun LanScreen(
                     toast("已断开连接")
                 },
                 onOpenQueue = onOpenQueue,
-                onOpenRemote = onOpenRemote
+                onOpenRemote = onOpenRemote,
+                onOpenChat = onOpenChat
             )
 
             Spacer(Modifier.height(16.dp))
@@ -277,7 +280,8 @@ private fun StatusCard(
     state: LanState,
     onDisconnect: () -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenRemote: () -> Unit
+    onOpenRemote: () -> Unit,
+    onOpenChat: () -> Unit = {}
 ) {
     val extra = LocalYunExtra.current
     Column(
@@ -391,6 +395,12 @@ private fun StatusCard(
                     icon = Icons.Rounded.Tune,
                     label = "遥控器",
                     onClick = onOpenRemote,
+                    modifier = Modifier.weight(1f)
+                )
+                DeviceActionButton(
+                    icon = Icons.Rounded.Chat,
+                    label = "聊天室",
+                    onClick = onOpenChat,
                     modifier = Modifier.weight(1f)
                 )
             }

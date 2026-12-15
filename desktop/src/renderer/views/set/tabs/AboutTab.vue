@@ -122,6 +122,28 @@
     </setting-item>
 
     <setting-item
+      v-if="isElectron"
+      :title="t('support.announcement.title')"
+      :description="t('support.announcement.settingDesc')"
+    >
+      <s-btn @click="openAnnouncementFromSettings">
+        <i class="ri-notification-3-line mr-1"></i>{{ t('support.announcement.view') }}
+      </s-btn>
+    </setting-item>
+
+    <setting-item
+      v-if="isElectron"
+      :title="t('support.feedback')"
+      :description="t('support.feedbackSettingDesc')"
+    >
+      <s-btn @click="showFeedback = true">
+        <i class="ri-chat-smile-2-line mr-1"></i>{{ t('support.feedback') }}
+      </s-btn>
+    </setting-item>
+
+    <feedback-modal v-model:show="showFeedback" />
+
+    <setting-item
       v-if="sponsor.enabled"
       :title="sponsor.title || '赞助支持'"
       :description="sponsor.description || '支持沄音持续更新'"
@@ -140,6 +162,8 @@ import { computed, inject, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import SponsorDialog from '@/components/sponsor/SponsorDialog.vue';
+import FeedbackModal from '@/components/support/FeedbackModal.vue';
+import { openAnnouncement } from '@/hooks/useAnnouncement';
 import { useSponsor } from '@/hooks/useSponsor';
 import { isElectron } from '@/utils';
 
@@ -184,6 +208,14 @@ const downloadedPath = ref('');
 
 const { sponsor, loadSponsor } = useSponsor();
 const showSponsor = ref(false);
+const showFeedback = ref(false);
+
+const openAnnouncementFromSettings = async () => {
+  const opened = await openAnnouncement();
+  if (!opened) {
+    message.info(t('support.announcement.empty'));
+  }
+};
 
 const hasUpdate = computed(() => Boolean(checkResult.value?.hasUpdate));
 const isDownloaded = computed(() =>

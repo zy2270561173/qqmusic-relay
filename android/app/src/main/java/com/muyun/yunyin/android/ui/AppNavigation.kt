@@ -1,5 +1,7 @@
 package com.muyun.yunyin.android.ui
 
+import kotlinx.coroutines.flow.first
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -50,6 +52,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.muyun.yunyin.android.BuildConfig
 import com.muyun.yunyin.android.api.AuthState
+import com.muyun.yunyin.android.data.Announcement
 import com.muyun.yunyin.android.data.UpdateInfo
 import com.muyun.yunyin.android.data.UpdateRepository
 import com.muyun.yunyin.android.data.ServiceLocator
@@ -62,6 +65,7 @@ import com.muyun.yunyin.android.ui.detail.PlaylistsSquareScreen
 import com.muyun.yunyin.android.ui.detail.TopDetailScreen
 import com.muyun.yunyin.android.ui.detail.ToplistSquareScreen
 import com.muyun.yunyin.android.ui.home.HomeScreen
+import com.muyun.yunyin.android.ui.lan.ChatScreen
 import com.muyun.yunyin.android.ui.lan.LanQueueScreen
 import com.muyun.yunyin.android.ui.lan.RemoteScreen
 import com.muyun.yunyin.android.ui.lan.LanScreen
@@ -73,8 +77,10 @@ import com.muyun.yunyin.android.ui.player.NowPlayingScreen
 import com.muyun.yunyin.android.ui.profile.LibraryListScreen
 import com.muyun.yunyin.android.ui.profile.ProfileScreen
 import com.muyun.yunyin.android.ui.queue.QueueSheet
+import com.muyun.yunyin.android.ui.announcement.AnnouncementDialog
 import com.muyun.yunyin.android.ui.update.UpdateAvailableDialog
 import com.muyun.yunyin.android.ui.search.SearchScreen
+import com.muyun.yunyin.android.ui.feedback.FeedbackScreen
 import com.muyun.yunyin.android.ui.settings.SettingsScreen
 import com.muyun.yunyin.android.ui.tvlogin.TvLoginScreen
 import com.muyun.yunyin.android.ui.theme.YunYinTheme
@@ -89,7 +95,9 @@ private object Routes {
     const val LAN = "lan"
     const val LAN_QUEUE = "lan/queue"
     const val REMOTE = "lan/remote"
+    const val LAN_CHAT = "lan/chat"
     const val TV_LOGIN = "tvlogin"
+    const val FEEDBACK = "feedback"
     const val FAVORITES = "favorites"
     const val HISTORY = "history"
     const val PLAYER = "player"
@@ -213,6 +221,17 @@ private fun MainShell() {
     val showBars = currentRoute in tabs.map { it.route }
     var queueVisible by remember { mutableStateOf(false) }
     var startupUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var startupAnnouncement by remember { mutableStateOf<Announcement?>(null) }
+
+    // 启动公告：等 DataStore 加载完成后拉取，避免把已关闭的公告再弹一次
+    LaunchedEffect(Unit) {
+        runCatching { ServiceLocator.settings.loaded.first { it } }
+        ServiceLocator.misc.announcement().onSuccess { info ->
+            if (info.enabled && info.updatedAt != ServiceLocator.settings.current.announcementSeen) {
+                startupAnnouncement = info
+            }
+        }
+    }
 
     // 启动时静默检查更新（设置里可关闭），只有发现新版才弹窗
     LaunchedEffect(Unit) {
@@ -313,7 +332,8 @@ private fun MainShell() {
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenLan = { navController.navigate(Routes.LAN) },
                         onOpenRemote = { navController.navigate(Routes.REMOTE) },
-                        onOpenTvLogin = { navController.navigate(Routes.TV_LOGIN) }
+                        onOpenTvLogin = { navController.navigate(Routes.TV_LOGIN) },
+                        onOpenFeedback = { navController.navigate(Routes.FEEDBACK) }
                     )
                 }
 
@@ -384,10 +404,15 @@ private fun MainShell() {
                     )
                 }
 
+                composable(Routes.FEEDBACK) {
+                    FeedbackScreen(onBack = { navController.popBackStack() })
+                }
+
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
-                        onOpenLan = { navController.navigate(Routes.LAN) }
+                        onOpenLan = { navController.navigate(Routes.LAN) },
+                        onOpenFeedback = { navController.navigate(Routes.FEEDBACK) }
                     )
                 }
 
@@ -396,8 +421,13 @@ private fun MainShell() {
                         onBack = { navController.popBackStack() },
                         lanRepository = ServiceLocator.lan,
                         onOpenQueue = { navController.navigate(Routes.LAN_QUEUE) },
-                        onOpenRemote = { navController.navigate(Routes.REMOTE) }
+                        onOpenRemote = { navController.navigate(Routes.REMOTE) },
+                        onOpenChat = { navController.navigate(Routes.LAN_CHAT) }
                     )
+                }
+
+                composable(Routes.LAN_CHAT) {
+                    ChatScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable(Routes.TV_LOGIN) {
@@ -458,6 +488,13 @@ private fun MainShell() {
 
     if (queueVisible) {
         QueueSheet(onDismiss = { queueVisible = false })
+    }
+
+    startupAnnouncement?.let { info ->
+        AnnouncementDialog(info = info, onDismiss = {
+            ServiceLocator.settings.setAnnouncementSeen(info.updatedAt)
+            startupAnnouncement = null
+        })
     }
 
     startupUpdate?.let { info ->

@@ -157,6 +157,18 @@ interface QqService {
     @DELETE("api/auth/device/tokens/{id}")
     suspend fun deleteDeviceToken(@Path("id") id: String): JsonElement
 
+    /** 公告（公开接口） */
+    @GET("api/announcement")
+    suspend fun announcement(): JsonElement
+
+    /** 意见反馈（登录态可选，未登录也可提交） */
+    @POST("api/feedback")
+    suspend fun submitFeedback(@Body body: RequestBody): JsonElement
+
+    /** 我的反馈与回复（可选） */
+    @GET("api/feedback/mine")
+    suspend fun myFeedback(): JsonElement
+
     @POST("api/auth/logout")
     suspend fun logout(): JsonElement
 

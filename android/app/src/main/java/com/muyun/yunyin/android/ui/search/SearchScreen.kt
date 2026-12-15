@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,8 +35,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +52,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muyun.yunyin.android.api.MusicRepository
@@ -175,6 +180,7 @@ fun SearchScreen(
                 )
                 is LoadState.Success -> SearchResultList(
                     type = type,
+                    keyword = submitted,
                     bundle = current.data,
                     onOpenArtist = onOpenArtist,
                     onOpenAlbum = onOpenAlbum,
@@ -531,6 +537,7 @@ private fun FlowRowChips(items: List<String>, onPick: (String) -> Unit) {
 @Composable
 private fun SearchResultList(
     type: SearchType,
+    keyword: String,
     bundle: SearchBundle,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
@@ -538,7 +545,33 @@ private fun SearchResultList(
     onOpenPlayer: () -> Unit,
     onOpenMv: (String) -> Unit
 ) {
-    val songs = if (type == SearchType.SONG) bundle.songs else emptyList()
+    var songs by remember(bundle, keyword, type) { mutableStateOf(if (type == SearchType.SONG) bundle.songs else emptyList()) }
+    var page by remember(bundle, keyword, type) { mutableIntStateOf(1) }
+    var loadingMore by remember(bundle, keyword, type) { mutableStateOf(false) }
+    var endReached by remember(bundle, keyword, type) { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    // 接近底部自动加载下一页（仅单曲）
+    val nearBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
+        }
+    }
+    LaunchedEffect(nearBottom, type, keyword) {
+        if (!nearBottom || type != SearchType.SONG || loadingMore || endReached || songs.isEmpty()) return@LaunchedEffect
+        loadingMore = true
+        ServiceLocator.repository.searchSongs(keyword, page + 1)
+            .onSuccess { more ->
+                if (more.isEmpty() || more.size < 30) endReached = true
+                if (more.isNotEmpty()) {
+                    songs = songs + more.filter { item -> songs.none { it.mid == item.mid } }
+                    page += 1
+                }
+            }
+        loadingMore = false
+    }
 
     if (type == SearchType.SONG && songs.isEmpty()) {
         EmptyState(text = "没有找到相关歌曲")
@@ -562,17 +595,35 @@ private fun SearchResultList(
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
     ) {
         when (type) {
-            SearchType.SONG -> items(songs.withIndex().toList(), key = { it.value.mid }) { indexed ->
-                SongRow(
-                    song = indexed.value,
-                    onClick = {
-                        PlayerController.play(songs, indexed.index)
-                        onOpenPlayer()
-                    }
-                )
+            SearchType.SONG -> {
+                items(songs.withIndex().toList(), key = { it.value.mid }) { indexed ->
+                    SongRow(
+                        song = indexed.value,
+                        onClick = {
+                            PlayerController.play(songs, indexed.index)
+                            onOpenPlayer()
+                        }
+                    )
+                }
+                item(key = "load_more") {
+                    Text(
+                        text = when {
+                            loadingMore -> "加载中…"
+                            endReached -> "没有更多了"
+                            else -> "上滑加载更多"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalYunExtra.current.textFaint,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             SearchType.MV -> items(bundle.mvs, key = { it.vid }) { mv ->

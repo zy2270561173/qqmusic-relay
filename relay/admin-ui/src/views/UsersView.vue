@@ -115,7 +115,7 @@ onMounted(load)
     <div class="spread">
       <div>
         <h1 class="h1">成员</h1>
-        <p class="muted" style="margin: 0">不开放注册，成员由管理员创建，每人一条 API Token。</p>
+        <p class="muted" style="margin: 0">成员可由管理员创建，也支持 Web 端自助注册，每人一条 API Token。</p>
       </div>
       <div class="row">
         <button class="btn btn--bordered" type="button" @click="grantAllVip">全员送 30 天 VIP</button>

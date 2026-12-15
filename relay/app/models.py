@@ -33,6 +33,45 @@ class DeviceConfirmBody(BaseModel):
     name: str = ""
 
 
+class RegisterBody(BaseModel):
+    username: str
+    password: str
+    nickname: str = ""
+
+
+class AvatarBase64Body(BaseModel):
+    """Web 端头像上传：JSON 里放 base64（兼容 data URL 与常见字段名）。"""
+
+    image: str = ""
+    avatar: str = ""
+    data: str = ""
+    base64: str = ""
+
+
+class QqAvatarBody(BaseModel):
+    uin: str | int
+
+
+class AnnouncementBody(BaseModel):
+    enabled: bool | None = None
+    title: str | None = None
+    content: str | None = None
+    link: str | None = None
+
+
+class FeedbackBody(BaseModel):
+    content: str
+    contact: str = ""
+    client: str = "web"
+    version: str = ""
+    logs: str = ""
+
+
+class FeedbackUpdateBody(BaseModel):
+    status: str | None = None
+    reply: str | None = None
+
+
 class PasswordBody(BaseModel):
     new_password: str
     old_password: str = ""

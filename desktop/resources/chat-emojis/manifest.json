@@ -1,0 +1,108 @@
+{
+  "emojis": [
+    {
+      "code": "smile",
+      "label": "微笑"
+    },
+    {
+      "code": "laugh",
+      "label": "大笑"
+    },
+    {
+      "code": "wink",
+      "label": "眨眼"
+    },
+    {
+      "code": "heart-eyes",
+      "label": "花痴"
+    },
+    {
+      "code": "kiss",
+      "label": "亲亲"
+    },
+    {
+      "code": "cool",
+      "label": "酷"
+    },
+    {
+      "code": "thinking",
+      "label": "思考"
+    },
+    {
+      "code": "sad",
+      "label": "难过"
+    },
+    {
+      "code": "cry",
+      "label": "大哭"
+    },
+    {
+      "code": "angry",
+      "label": "生气"
+    },
+    {
+      "code": "surprised",
+      "label": "惊讶"
+    },
+    {
+      "code": "shy",
+      "label": "害羞"
+    },
+    {
+      "code": "sleepy",
+      "label": "困"
+    },
+    {
+      "code": "party",
+      "label": "庆祝"
+    },
+    {
+      "code": "heart",
+      "label": "爱心"
+    },
+    {
+      "code": "star",
+      "label": "星星"
+    },
+    {
+      "code": "fire",
+      "label": "火"
+    },
+    {
+      "code": "music",
+      "label": "音乐"
+    },
+    {
+      "code": "coffee",
+      "label": "咖啡"
+    },
+    {
+      "code": "rose",
+      "label": "玫瑰"
+    },
+    {
+      "code": "cat",
+      "label": "猫咪"
+    },
+    {
+      "code": "thumbs-up",
+      "label": "点赞"
+    },
+    {
+      "code": "thumbs-down",
+      "label": "踩"
+    },
+    {
+      "code": "ok",
+      "label": "好的"
+    },
+    {
+      "code": "clap",
+      "label": "鼓掌"
+    },
+    {
+      "code": "pray",
+      "label": "拜托"
+    }
+  ]
+}

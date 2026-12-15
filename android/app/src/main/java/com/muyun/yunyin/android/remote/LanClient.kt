@@ -202,6 +202,27 @@ class LanClient {
         }
 
     // ------------------------------------------------------------------
+    // /api/chat/emojis（局域网聊天表情）
+    // ------------------------------------------------------------------
+
+    suspend fun chatEmojis(host: LanHost): Result<List<ChatEmoji>> =
+        get("${base(host)}/api/chat/emojis").mapCatching { body ->
+            val root = QqJson.obj(body) ?: return@mapCatching emptyList()
+            val array = (root["emojis"] as? JsonArray)
+                ?: (((root["data"] as? JsonObject)?.get("emojis")) as? JsonArray)
+                ?: JsonArray(emptyList())
+            array.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val code = obj.str("code") ?: return@mapNotNull null
+                ChatEmoji(
+                    code = code,
+                    label = obj.str("label", "name") ?: code,
+                    url = obj.str("url", "src") ?: ""
+                )
+            }
+        }
+
+    // ------------------------------------------------------------------
     // /api/recommend（设备推荐新歌）
     // ------------------------------------------------------------------
 

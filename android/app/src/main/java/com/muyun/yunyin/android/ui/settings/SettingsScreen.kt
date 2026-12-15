@@ -3,6 +3,7 @@ package com.muyun.yunyin.android.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Feedback
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Visibility
@@ -44,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.VisualTransformation
@@ -53,6 +57,7 @@ import com.muyun.yunyin.android.api.AuthState
 import com.muyun.yunyin.android.remote.LanState
 import com.muyun.yunyin.android.data.AppSettings
 import com.muyun.yunyin.android.api.SponsorInfo
+import com.muyun.yunyin.android.data.Announcement
 import com.muyun.yunyin.android.data.ServiceLocator
 import com.muyun.yunyin.android.data.UpdateInfo
 import com.muyun.yunyin.android.data.UpdateRepository
@@ -62,6 +67,7 @@ import com.muyun.yunyin.android.player.PlayerController
 import com.muyun.yunyin.android.ui.components.UserAvatar
 import com.muyun.yunyin.android.ui.components.VipBadge
 import com.muyun.yunyin.android.ui.detail.DetailTopBar
+import com.muyun.yunyin.android.ui.announcement.AnnouncementDialog
 import com.muyun.yunyin.android.ui.sponsor.SponsorDialog
 import com.muyun.yunyin.android.ui.update.UpdateAvailableDialog
 import com.muyun.yunyin.android.ui.theme.LocalYunExtra
@@ -75,7 +81,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenLan: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenFeedback: () -> Unit = {}
 ) {
     val settings by ServiceLocator.settings.state.collectAsState()
     val auth by ServiceLocator.auth.state.collectAsState()
@@ -85,10 +92,12 @@ fun SettingsScreen(
     var testing by remember { mutableStateOf(false) }
     var sponsorInfo by remember { mutableStateOf<SponsorInfo?>(null) }
     var showSponsorDialog by remember { mutableStateOf(false) }
+    var manualAnnouncement by remember { mutableStateOf<Announcement?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var updateAvailable by remember { mutableStateOf<UpdateInfo?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         ServiceLocator.sponsor.sponsor().onSuccess { info -> sponsorInfo = info }
@@ -389,6 +398,44 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsSection(
+                title = "公告与反馈",
+                subtitle = "查看最新公告，或把问题反馈给开发者"
+            ) {
+                SettingsLinkRow(
+                    icon = { Icon(Icons.Rounded.Campaign, null, tint = MaterialTheme.colorScheme.primary) },
+                    title = "公告",
+                    subtitle = "查看最新的服务公告"
+                ) {
+                    scope.launch {
+                        ServiceLocator.misc.announcement().fold(
+                            onSuccess = { info ->
+                                if (info.enabled) {
+                                    manualAnnouncement = info
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        context, "暂无公告", android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            onFailure = {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    it.message ?: "公告加载失败",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                SettingsLinkRow(
+                    icon = { Icon(Icons.Rounded.Feedback, null, tint = MaterialTheme.colorScheme.primary) },
+                    title = "意见反馈",
+                    subtitle = "问题、建议或吐槽都可以告诉我们"
+                ) { onOpenFeedback() }
+            }
+
             val sponsor = sponsorInfo
             if (sponsor != null && sponsor.enabled) {
                 SettingsSection(
@@ -514,6 +561,13 @@ fun SettingsScreen(
             qrUrl = ServiceLocator.sponsor.qrUrl(sponsorForDialog),
             onDismiss = { showSponsorDialog = false }
         )
+    }
+
+    manualAnnouncement?.let { info ->
+        AnnouncementDialog(info = info, onDismiss = {
+            ServiceLocator.settings.setAnnouncementSeen(info.updatedAt)
+            manualAnnouncement = null
+        })
     }
 
     updateAvailable?.let { info ->
@@ -668,3 +722,42 @@ private fun InfoRow(label: String, value: String) {
 /** Token 只读展示：保留首尾便于用户确认是哪一个。 */
 private fun maskToken(token: String): String =
     if (token.length <= 10) "••••••" else token.take(6) + "••••" + token.takeLast(4)
+
+@Composable
+private fun SettingsLinkRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val extra = LocalYunExtra.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(extra.glass)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) { icon() }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = extra.textFaint
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = extra.textFaint
+        )
+    }
+}

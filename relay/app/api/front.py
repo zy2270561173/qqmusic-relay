@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import time
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,38 +12,30 @@ from fastapi.responses import FileResponse
 from ..config import ROOT, get_settings
 from ..errors import BadRequest, NotFound, RateLimited, Unauthorized
 from ..models import (
+    AvatarBase64Body,
     LoginBody,
     PasswordBody,
     PlaylistCreateBody,
     PlaylistUpdateBody,
     ProfileBody,
+    QqAvatarBody,
+    RegisterBody,
     SongBody,
     SongsBody,
 )
 from ..relay.bili import bili
 from ..relay.qq import relay
-from ..security import create_session, delete_session, login_guard, verify_password
-from ..services import request_log, user_library
+from ..security import create_session, delete_session, login_guard, rate_limiter, verify_password
+from ..services import avatars, request_log, user_library
 from ..services import settings as settings_service
 from ..services import users
-from .deps import SESSION_COOKIE, client_ip, session_user
+from .deps import SESSION_COOKIE, client_ip, member_auth, session_user
 
 router = APIRouter(prefix="/api", tags=["front"])
 
-AVATAR_MAX_BYTES = 2 * 1024 * 1024
-
-
-def _detect_image(data: bytes) -> tuple[str, str] | None:
-    """按文件头识别头像格式，避免依赖 python-multipart。"""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png", "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "jpg", "image/jpeg"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp", "image/webp"
-    if data[:6] in (b"GIF87a", b"GIF89a"):
-        return "gif", "image/gif"
-    return None
+AVATAR_MAX_BYTES = avatars.AVATAR_MAX_BYTES
+REGISTER_LIMIT_PER_MIN = 10
+QQ_UIN_RE = re.compile(r"^\d{5,12}$")
 
 
 @router.get("/status")
@@ -70,6 +62,7 @@ async def docs() -> dict[str, Any]:
     return {"code": 0, "data": {"markdown": markdown}}
 
 
+@router.post("/login")
 @router.post("/auth/login")
 async def login(body: LoginBody, request: Request, response: Response) -> dict[str, Any]:
     ip = client_ip(request)
@@ -95,6 +88,36 @@ async def login(body: LoginBody, request: Request, response: Response) -> dict[s
     return {"code": 0, "data": users.public_view(user)}
 
 
+@router.post("/register")
+@router.post("/auth/register")
+async def register(body: RegisterBody, request: Request, response: Response) -> dict[str, Any]:
+    """Web 自助注册：创建成员并直接登录（写 qr_session Cookie）。"""
+    ip = client_ip(request)
+    if not rate_limiter.allow(f"register:{ip}", REGISTER_LIMIT_PER_MIN):
+        raise RateLimited("注册过于频繁，请稍后再试")
+    username = body.username.strip()
+    try:
+        user, _token = await users.create_user(username, body.password, "member")
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    nickname = body.nickname.strip()[:32]
+    if nickname:
+        await users.set_nickname(int(user["id"]), nickname)
+    session_id = await create_session(int(user["id"]), user["role"], request.headers.get("user-agent"), ip)
+    response.set_cookie(
+        SESSION_COOKIE,
+        session_id,
+        max_age=get_settings().session_ttl,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+    row = await users.get_by_id(int(user["id"]))
+    assert row is not None
+    return {"code": 0, "data": users.public_view(row)}
+
+
+@router.post("/logout")
 @router.post("/auth/logout")
 async def logout(request: Request, response: Response) -> dict[str, Any]:
     session_id = request.cookies.get(SESSION_COOKIE)
@@ -104,20 +127,32 @@ async def logout(request: Request, response: Response) -> dict[str, Any]:
     return {"code": 0, "data": None}
 
 
+async def _me_payload(user: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "user": users.public_view(user),
+        "usage": await request_log.user_usage(user["id"]),
+        "qq": await relay.status(),
+        "bili": await bili.status(),
+    }
+
+
 @router.get("/auth/me")
 async def me(session: dict = Depends(session_user)) -> dict[str, Any]:
     user = await users.get_by_id(session["user_id"])
     if user is None:
         raise Unauthorized("账号不存在")
-    return {
-        "code": 0,
-        "data": {
-            "user": users.public_view(user),
-            "usage": await request_log.user_usage(user["id"]),
-            "qq": await relay.status(),
-            "bili": await bili.status(),
-        },
-    }
+    return {"code": 0, "data": await _me_payload(user)}
+
+
+@router.get("/me")
+async def me_web(user: dict = Depends(member_auth)) -> dict[str, Any]:
+    """Web 版当前用户：Cookie 会话或成员 Token。
+
+    同时提供嵌套的 user 与顶层用户字段（id / username / avatar_url …），
+    方便不同 Web 客户端直接读取。
+    """
+    data = await _me_payload(user)
+    return {"code": 0, "data": {**data["user"], **data}}
 
 
 @router.put("/auth/profile")
@@ -132,25 +167,56 @@ async def update_profile(body: ProfileBody, session: dict = Depends(session_user
 
 @router.post("/auth/avatar")
 async def upload_avatar(request: Request, session: dict = Depends(session_user)) -> dict[str, Any]:
+    """旧版上传：请求体为图片原始字节（PNG / JPEG / WebP / GIF）。"""
     body = await request.body()
     if not body:
         raise BadRequest("头像内容为空")
     if len(body) > AVATAR_MAX_BYTES:
         raise BadRequest("头像不能超过 2MB")
-    detected = _detect_image(body)
-    if detected is None:
+    if avatars.detect_image(body) is None:
         raise BadRequest("仅支持 PNG / JPEG / WebP / GIF 头像")
-    extension, _media = detected
     user_id = int(session["user_id"])
-    data_dir = Path(get_settings().data_dir)
-    avatar_dir = data_dir / "avatars"
-    avatar_dir.mkdir(parents=True, exist_ok=True)
-    for old in avatar_dir.glob(f"{user_id}.*"):
-        old.unlink(missing_ok=True)
-    target = avatar_dir / f"{user_id}.{extension}"
-    target.write_bytes(body)
-    updated_at = int(time.time())
-    await users.set_avatar(user_id, f"avatars/{user_id}.{extension}", updated_at)
+    relative, updated_at = avatars.save_avatar(user_id, body)
+    await users.set_avatar(user_id, relative, updated_at)
+    return {
+        "code": 0,
+        "data": {
+            "avatar_url": f"/api/avatar/{user_id}?v={updated_at}",
+            "updated_at": updated_at,
+        },
+    }
+
+
+@router.post("/me/avatar")
+async def upload_my_avatar(
+    body: AvatarBase64Body,
+    user: dict = Depends(member_auth),
+) -> dict[str, Any]:
+    """Web 上传头像：JSON base64（支持 data URL），PNG / JPEG / WebP，≤2MB。"""
+    raw = body.image or body.avatar or body.data or body.base64
+    data = avatars.decode_base64_image(raw)
+    user_id = int(user["id"])
+    relative, updated_at = avatars.save_avatar(user_id, data, allowed=("png", "jpg", "webp"))
+    await users.set_avatar(user_id, relative, updated_at)
+    return {
+        "code": 0,
+        "data": {
+            "avatar_url": f"/api/avatar/{user_id}?v={updated_at}",
+            "updated_at": updated_at,
+        },
+    }
+
+
+@router.post("/me/qq-avatar")
+async def set_qq_avatar(body: QqAvatarBody, user: dict = Depends(member_auth)) -> dict[str, Any]:
+    """用 QQ 头像作为当前用户头像：服务端拉取 q1.qlogo.cn（640 尺寸）。"""
+    uin = str(body.uin).strip()
+    if not QQ_UIN_RE.match(uin):
+        raise BadRequest("QQ 号格式不正确")
+    data = await avatars.fetch_qq_avatar(uin)
+    user_id = int(user["id"])
+    relative, updated_at = avatars.save_avatar(user_id, data, allowed=("png", "jpg", "webp"))
+    await users.set_avatar(user_id, relative, updated_at)
     return {
         "code": 0,
         "data": {
@@ -161,25 +227,21 @@ async def upload_avatar(request: Request, session: dict = Depends(session_user))
 
 
 @router.get("/avatar/{user_id}")
-async def avatar(user_id: int) -> FileResponse:
+async def avatar(user_id: int) -> Response:
+    """读取头像（公开）；没有设置或文件缺失时返回默认 SVG。"""
     row = await users.get_by_id(user_id)
-    if row is None or not row.get("avatar_path"):
-        raise NotFound("没有头像")
-    path = Path(get_settings().data_dir) / row["avatar_path"]
-    if not path.exists():
-        raise NotFound("没有头像")
-    suffix = path.suffix.lower().lstrip(".")
-    media_types = {
-        "png": "image/png",
-        "jpg": "image/jpeg",
-        "jpeg": "image/jpeg",
-        "webp": "image/webp",
-        "gif": "image/gif",
-    }
-    return FileResponse(
-        path,
-        media_type=media_types.get(suffix, "application/octet-stream"),
-        headers={"Cache-Control": "public, max-age=86400"},
+    path = avatars.avatar_file(str(row.get("avatar_path") or "")) if row is not None else None
+    if path is not None:
+        suffix = path.suffix.lower().lstrip(".")
+        return FileResponse(
+            path,
+            media_type=avatars.MEDIA_TYPES.get(suffix, "application/octet-stream"),
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    return Response(
+        content=avatars.default_avatar(),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=3600"},
     )
 
 

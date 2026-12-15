@@ -53,6 +53,21 @@ export const usePlayerCoreStore = defineStore(
 
     // ==================== Actions ====================
 
+    /** 记录播放错误到主进程 playback.log，便于排查长时间运行后的闪退 */
+    const logPlaybackError = (stage: string, error?: unknown) => {
+      try {
+        window.api?.logPlayback?.(`error:${stage}`, {
+          song: {
+            id: playMusic.value?.id,
+            name: playMusic.value?.name
+          },
+          message: error instanceof Error ? error.message : error ? String(error) : ''
+        });
+      } catch {
+        // 播放日志写入失败不影响播放
+      }
+    };
+
     /**
      * 设置播放状态
      */
@@ -136,6 +151,7 @@ export const usePlayerCoreStore = defineStore(
 
       const onPlayErrorHandler = async () => {
         console.log('播放错误事件触发，检查是否需要重新获取URL');
+        logPlaybackError('play-event', 'audioService 触发 playback error');
         audioService.off('play', onPlayHandler);
         audioService.off('playerror', onPlayErrorHandler);
 
@@ -148,6 +164,7 @@ export const usePlayerCoreStore = defineStore(
         // 检查重试次数限制
         if (checkPlaybackRetryCount >= MAX_CHECKPLAYBACK_RETRIES) {
           console.warn(`播放重试已达上限 (${MAX_CHECKPLAYBACK_RETRIES} 次)，停止重试`);
+          logPlaybackError('retry-limit', `重试已达上限（${MAX_CHECKPLAYBACK_RETRIES} 次）`);
           checkPlaybackRetryCount = 0;
           setPlayMusic(false);
           return;
@@ -210,6 +227,7 @@ export const usePlayerCoreStore = defineStore(
           // 检查重试次数限制
           if (checkPlaybackRetryCount >= MAX_CHECKPLAYBACK_RETRIES) {
             console.warn(`超时重试已达上限 (${MAX_CHECKPLAYBACK_RETRIES} 次)，停止重试`);
+            logPlaybackError('timeout-limit', `播放超时重试已达上限（${MAX_CHECKPLAYBACK_RETRIES} 次）`);
             checkPlaybackRetryCount = 0;
             setPlayMusic(false);
             return;
@@ -379,11 +397,13 @@ export const usePlayerCoreStore = defineStore(
           }
         } catch (error) {
           console.error('自动播放音频失败:', error);
+          logPlaybackError('play-audio-result', error);
           playbackRequestManager.failRequest(requestId);
           return false;
         }
       } catch (error) {
         console.error('处理播放音乐失败:', error);
+        logPlaybackError('handle-play-music', error);
         message.error(i18n.global.t('player.playFailed'));
         if (playMusic.value) {
           playMusic.value.playLoading = false;
@@ -478,6 +498,7 @@ export const usePlayerCoreStore = defineStore(
         return newSound;
       } catch (error) {
         console.error('播放音频失败:', error);
+        logPlaybackError('play-audio', error);
 
         const errorMsg = error instanceof Error ? error.message : String(error);
 

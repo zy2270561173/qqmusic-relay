@@ -6,7 +6,7 @@ import Store from 'electron-store';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { getStore } from './config';
+import { getStore, resolveDefaultCacheDirectory } from './config';
 
 type CacheCleanupPolicy = 'lru' | 'fifo';
 type CacheItemType = 'music' | 'lyrics';
@@ -103,9 +103,19 @@ const DEFAULT_CACHE_MAX_SIZE_MB = 4096;
 const MIN_CACHE_SIZE_MB = 256;
 const MAX_CACHE_SIZE_MB = 102400;
 const DEFAULT_CLEANUP_POLICY: CacheCleanupPolicy = 'lru';
+/** 旧版默认缓存目录（userData/cache） */
 const CACHE_ROOT_DIR_NAME = 'cache';
 const MUSIC_CACHE_DIR = 'music';
 const LYRIC_CACHE_DIR = 'lyrics';
+/** 自动清理：超过上限后回收到上限的 80% */
+const AUTO_CLEANUP_TARGET_RATIO = 0.8;
+const AUTO_CLEANUP_STARTUP_DELAY_MS = 5 * 1000;
+const AUTO_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+
+type EnforceCacheLimitOptions = {
+  policy?: CacheCleanupPolicy;
+  targetRatio?: number;
+};
 
 const AUDIO_EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
   'audio/mpeg': '.mp3',
@@ -126,6 +136,12 @@ class DiskCacheManager {
 
   private pendingMusicDownloads = new Map<string, Promise<void>>();
 
+  private cleanupTimer: NodeJS.Timeout | null = null;
+
+  private startupCleanupTimer: NodeJS.Timeout | null = null;
+
+  private migrationPromise: Promise<void> = Promise.resolve();
+
   constructor() {
     this.metadataStore = new Store<CacheStoreSchema>({
       name: 'disk-cache',
@@ -139,9 +155,18 @@ class DiskCacheManager {
   public initialize(): void {
     this.ensureConfigDefaults();
     this.ensureDirectories();
+    this.migrationPromise = this.migrateLegacyCacheDirectoryIfNeeded().catch((error) => {
+      console.error('迁移旧缓存目录失败（不影响启动）:', error);
+    });
+    this.scheduleAutoCleanup();
+    app.once('before-quit', () => this.stopAutoCleanup());
   }
 
   private getDefaultCacheDirectory(): string {
+    return resolveDefaultCacheDirectory();
+  }
+
+  private getLegacyCacheDirectory(): string {
     return path.join(app.getPath('userData'), CACHE_ROOT_DIR_NAME);
   }
 
@@ -386,6 +411,145 @@ class DiskCacheManager {
     }
   }
 
+  /**
+   * 迁移旧版 userData/cache 中的缓存到新默认目录（D:\YunYinCache / E:\YunYinCache）。
+   * 用户自定义过的目录保持不变；移动失败只记录日志，不阻塞启动。
+   */
+  private async migrateLegacyCacheDirectoryIfNeeded(): Promise<void> {
+    const configStore = getStore();
+    if (!configStore) return;
+    if (configStore.get('set.diskCacheDirMigrated')) return;
+
+    const preferred = this.getDefaultCacheDirectory();
+    const legacy = this.getLegacyCacheDirectory();
+    const configuredRaw = String(configStore.get('set.diskCacheDir') || '').trim();
+    const configured = configuredRaw ? this.normalizeCacheDirectory(configuredRaw) : '';
+    const configuredIsLegacy =
+      !configured || path.resolve(configured) === path.resolve(legacy);
+    const configuredIsPreferred =
+      Boolean(configured) && path.resolve(configured) === path.resolve(preferred);
+
+    // 用户手动选择过其它目录：尊重用户配置，不做任何搬迁
+    if (!configuredIsLegacy && !configuredIsPreferred) {
+      configStore.set('set.diskCacheDirMigrated', true);
+      return;
+    }
+
+    if (path.resolve(preferred) === path.resolve(legacy)) {
+      // 没有可用的 D/E 盘，保持旧目录即可
+      configStore.set('set.diskCacheDirMigrated', true);
+      return;
+    }
+
+    try {
+      let migratedFiles = 0;
+      if (fs.existsSync(legacy)) {
+        await this.pruneMissingEntries();
+        const oldMusicDir = this.getMusicCacheDir(legacy);
+        const oldLyricDir = this.getLyricCacheDir(legacy);
+        const newMusicDir = this.getMusicCacheDir(preferred);
+        const newLyricDir = this.getLyricCacheDir(preferred);
+        fs.mkdirSync(newMusicDir, { recursive: true });
+        fs.mkdirSync(newLyricDir, { recursive: true });
+
+        migratedFiles += await this.migrateEntriesToDirectory(
+          'music',
+          oldMusicDir,
+          newMusicDir
+        );
+        migratedFiles += await this.migrateEntriesToDirectory(
+          'lyrics',
+          oldLyricDir,
+          newLyricDir
+        );
+        // 迁移没有元数据索引的遗留文件
+        migratedFiles += await this.moveUnindexedFiles(oldMusicDir, newMusicDir);
+        migratedFiles += await this.moveUnindexedFiles(oldLyricDir, newLyricDir);
+        await this.cleanupCacheDirectory(legacy);
+      }
+
+      const updated: DiskCacheConfig = {
+        ...this.getCacheConfig(),
+        directory: preferred
+      };
+      this.saveConfig(updated);
+      this.ensureDirectories(updated);
+      configStore.set('set.diskCacheDirMigrated', true);
+      if (migratedFiles > 0) {
+        console.log(`[cache] 已迁移 ${migratedFiles} 个缓存文件到 ${preferred}`);
+      }
+    } catch (error) {
+      console.error(`[cache] 迁移缓存到 ${preferred} 失败，保留原目录:`, error);
+    }
+  }
+
+  /** 递归移动目录下未登记在元数据中的遗留文件（失败不影响其它文件） */
+  private async moveUnindexedFiles(sourceDir: string, targetDir: string): Promise<number> {
+    if (!fs.existsSync(sourceDir)) return 0;
+    let moved = 0;
+    try {
+      await fs.promises.mkdir(targetDir, { recursive: true });
+      const entries = await fs.promises.readdir(sourceDir, { withFileTypes: true });
+      for (const entry of entries) {
+        const source = path.join(sourceDir, entry.name);
+        if (entry.isDirectory()) {
+          moved += await this.moveUnindexedFiles(source, path.join(targetDir, entry.name));
+          continue;
+        }
+        try {
+          const target = this.generateAvailableFilePath(targetDir, entry.name);
+          await this.moveFile(source, target);
+          moved++;
+        } catch (error) {
+          console.warn(`[cache] 迁移遗留缓存文件失败: ${source}`, error);
+        }
+      }
+    } catch (error) {
+      console.warn(`[cache] 读取遗留缓存目录失败: ${sourceDir}`, error);
+    }
+    return moved;
+  }
+
+  private scheduleAutoCleanup(): void {
+    if (this.cleanupTimer || this.startupCleanupTimer) return;
+    const run = () => {
+      void this.runAutoCleanup();
+    };
+    this.startupCleanupTimer = setTimeout(() => {
+      this.startupCleanupTimer = null;
+      run();
+    }, AUTO_CLEANUP_STARTUP_DELAY_MS);
+    this.startupCleanupTimer.unref?.();
+    this.cleanupTimer = setInterval(run, AUTO_CLEANUP_INTERVAL_MS);
+    this.cleanupTimer.unref?.();
+  }
+
+  private stopAutoCleanup(): void {
+    if (this.startupCleanupTimer) {
+      clearTimeout(this.startupCleanupTimer);
+      this.startupCleanupTimer = null;
+    }
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+  }
+
+  /** 启动后首次 + 每小时自动检查：超过上限按 LRU 清理到 80% */
+  private async runAutoCleanup(): Promise<void> {
+    try {
+      await this.migrationPromise;
+      const config = this.getCacheConfig();
+      if (!config.enabled) return;
+      await this.enforceCacheLimit({
+        policy: 'lru',
+        targetRatio: AUTO_CLEANUP_TARGET_RATIO
+      });
+    } catch (error) {
+      console.error('[cache] 自动清理缓存失败:', error);
+    }
+  }
+
   public getCacheConfig(): DiskCacheConfig {
     const configStore = getStore();
     const defaultDirectory = this.getDefaultCacheDirectory();
@@ -417,6 +581,7 @@ class DiskCacheManager {
   }
 
   public async updateCacheConfig(partial: Partial<DiskCacheConfig>): Promise<DiskCacheConfig> {
+    await this.migrationPromise;
     const current = this.getCacheConfig();
     const updated: DiskCacheConfig = {
       enabled: partial.enabled ?? current.enabled,
@@ -438,6 +603,7 @@ class DiskCacheManager {
   public async switchCacheDirectory(
     payload: SwitchCacheDirectoryPayload
   ): Promise<SwitchCacheDirectoryResult> {
+    await this.migrationPromise;
     const currentConfig = this.getCacheConfig();
     const targetDirectory = this.normalizeCacheDirectory(payload.directory);
     const action: CacheSwitchAction =
@@ -700,11 +866,17 @@ class DiskCacheManager {
     return entry.size;
   }
 
-  private async enforceCacheLimit(): Promise<void> {
+  private async enforceCacheLimit(options: EnforceCacheLimitOptions = {}): Promise<void> {
     const config = this.getCacheConfig();
     await this.pruneMissingEntries();
 
     const maxBytes = config.maxSizeMB * 1024 * 1024;
+    const targetRatio = Math.min(
+      1,
+      Math.max(0.1, options.targetRatio ?? AUTO_CLEANUP_TARGET_RATIO)
+    );
+    const targetBytes = maxBytes * targetRatio;
+    const policy = options.policy ?? config.cleanupPolicy;
     const items = this.getEvictionItems();
     let totalBytes = items.reduce((sum, item) => sum + item.size, 0);
 
@@ -713,14 +885,14 @@ class DiskCacheManager {
     }
 
     items.sort((a, b) => {
-      if (config.cleanupPolicy === 'fifo') {
+      if (policy === 'fifo') {
         return a.createdAt - b.createdAt;
       }
       return a.lastAccessAt - b.lastAccessAt;
     });
 
     for (const item of items) {
-      if (totalBytes <= maxBytes) break;
+      if (totalBytes <= targetBytes) break;
       const removedSize = await this.removeEntry(item.type, item.key);
       totalBytes -= removedSize;
     }
@@ -879,6 +1051,7 @@ class DiskCacheManager {
   }
 
   public async resolveMusicUrl(payload: ResolveMusicUrlPayload): Promise<ResolveMusicUrlResult> {
+    await this.migrationPromise;
     if (!payload || !payload.url || !payload.songId) {
       return {
         url: payload?.url || '',
@@ -925,6 +1098,7 @@ class DiskCacheManager {
 
   public async cacheLyric(songId: number, lyricData: unknown): Promise<boolean> {
     try {
+      await this.migrationPromise;
       const config = this.getCacheConfig();
       if (!config.enabled) {
         return false;
@@ -960,6 +1134,7 @@ class DiskCacheManager {
 
   public async getCachedLyric(songId: number): Promise<unknown | undefined> {
     try {
+      await this.migrationPromise;
       const config = this.getCacheConfig();
       if (!config.enabled) {
         return undefined;
@@ -1004,6 +1179,7 @@ class DiskCacheManager {
 
   public async clearCache(scope: CacheScope = 'all'): Promise<boolean> {
     try {
+      await this.migrationPromise;
       if (scope === 'all' || scope === 'music') {
         await this.clearByType('music');
       }
@@ -1022,6 +1198,7 @@ class DiskCacheManager {
   }
 
   public async getCacheStats(): Promise<DiskCacheStats> {
+    await this.migrationPromise;
     const config = this.getCacheConfig();
     await this.pruneMissingEntries();
 

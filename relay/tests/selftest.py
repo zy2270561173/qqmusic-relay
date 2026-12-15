@@ -1,4 +1,5 @@
-"""离线自检：不联网，覆盖密码、白名单、缓存、WBI、歌词判断、SQLite 建表与电视扫码登录。
+"""离线自检：不联网，覆盖密码、白名单、缓存、WBI、歌词判断、SQLite 建表、
+电视扫码登录、公告、意见反馈、Web 注册登录与头像、B 站分P/音频流、多音源代理。
 
 用法：
     python tests/selftest.py
@@ -7,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import sys
 import tempfile
 import time
@@ -17,12 +19,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import db  # noqa: E402
 from app.relay import allowlist  # noqa: E402
-from app.relay.bili import _mixin_key  # noqa: E402
+from app.relay.bili import BiliClient, _mixin_key  # noqa: E402
 from app.relay.lyric import looks_like_xml  # noqa: E402
 from app.security import hash_password, new_token, sha256_hex, verify_password  # noqa: E402
 from app.services import device_auth  # noqa: E402
 from app.services import tokens as token_service  # noqa: E402
 from app.services.cache import TTLCache  # noqa: E402
+
+
+def _insert_user(username: str, password: str, role: str = "member") -> dict:
+    """直接插入成员/管理员（免去走管理台建号），返回用户行。"""
+
+    async def run() -> dict:
+        user_id = await db.execute(
+            "INSERT INTO users (username, password_hash, role, status, created_at) "
+            "VALUES (?, ?, ?, 'active', ?)",
+            (username, hash_password(password), role, int(time.time())),
+        )
+        row = await db.fetchone("SELECT * FROM users WHERE id = ?", (user_id,))
+        assert row is not None
+        return row
+
+    return asyncio.run(run())
 
 
 class PasswordTests(unittest.TestCase):
@@ -96,7 +114,7 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(row["username"], "u")
 
                 version = await db.fetchone("PRAGMA user_version")
-                self.assertEqual(version["user_version"], 4)
+                self.assertEqual(version["user_version"], 5)
                 columns = {
                     item["name"]
                     for item in await db.fetchall("PRAGMA table_info(device_codes)")
@@ -121,6 +139,26 @@ class DatabaseTests(unittest.TestCase):
                     {"id", "user_id", "token_hash", "token_prefix", "name", "created_at"}.issubset(
                         token_columns
                     )
+                )
+                feedback_columns = {
+                    item["name"]
+                    for item in await db.fetchall("PRAGMA table_info(feedback)")
+                }
+                self.assertTrue(
+                    {
+                        "id",
+                        "user_id",
+                        "username",
+                        "contact",
+                        "content",
+                        "client",
+                        "version",
+                        "logs",
+                        "status",
+                        "reply",
+                        "created_at",
+                        "updated_at",
+                    }.issubset(feedback_columns)
                 )
 
         asyncio.run(run())
@@ -296,6 +334,749 @@ class DeviceLoginTests(unittest.TestCase):
             finally:
                 tv.close()
                 phone.close()
+
+
+class AnnouncementTests(unittest.TestCase):
+    """公告：管理台读写 + 公开接口。"""
+
+    def test_admin_read_write_and_public_read(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "announcement.db")
+            db.init_schema()
+            _insert_user("admin", "adminpass123", "admin")
+            client = TestClient(app)
+            try:
+                # 默认关闭
+                public = client.get("/api/announcement")
+                self.assertEqual(public.status_code, 200, public.text)
+                data = public.json()["data"]
+                self.assertFalse(data["enabled"])
+                self.assertEqual(data["title"], "")
+                self.assertEqual(data["updated_at"], 0)
+
+                # 未登录不能改
+                denied = client.put("/admin/api/announcement", json={"enabled": True})
+                self.assertEqual(denied.status_code, 401, denied.text)
+
+                login = client.post(
+                    "/admin/api/auth/login", json={"username": "admin", "password": "adminpass123"}
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+
+                saved = client.put(
+                    "/admin/api/announcement",
+                    json={
+                        "enabled": True,
+                        "title": "维护通知",
+                        "content": "今晚 23:00 维护",
+                        "link": "https://example.com/notice",
+                    },
+                )
+                self.assertEqual(saved.status_code, 200, saved.text)
+                body = saved.json()["data"]
+                self.assertTrue(body["enabled"])
+                self.assertEqual(body["title"], "维护通知")
+                self.assertEqual(body["content"], "今晚 23:00 维护")
+                self.assertEqual(body["link"], "https://example.com/notice")
+                self.assertGreater(body["updated_at"], 0)
+
+                # 公开接口读到已发布公告
+                public = client.get("/api/announcement")
+                self.assertEqual(public.json()["data"]["title"], "维护通知")
+                self.assertEqual(public.json()["data"]["content"], "今晚 23:00 维护")
+
+                admin_view = client.get("/admin/api/announcement")
+                self.assertEqual(admin_view.status_code, 200, admin_view.text)
+                self.assertEqual(admin_view.json()["data"]["link"], "https://example.com/notice")
+
+                # 非法链接 / 超长标题 → 400
+                bad_link = client.put(
+                    "/admin/api/announcement", json={"link": "javascript:alert(1)"}
+                )
+                self.assertEqual(bad_link.status_code, 400, bad_link.text)
+                long_title = client.put("/admin/api/announcement", json={"title": "x" * 101})
+                self.assertEqual(long_title.status_code, 400, long_title.text)
+
+                # 关闭
+                closed = client.put("/admin/api/announcement", json={"enabled": False})
+                self.assertEqual(closed.status_code, 200, closed.text)
+                self.assertFalse(closed.json()["data"]["enabled"])
+                self.assertFalse(client.get("/api/announcement").json()["data"]["enabled"])
+            finally:
+                client.close()
+
+
+class FeedbackTests(unittest.TestCase):
+    """意见反馈：提交、管理员列表/详情/回复/采纳、用户查看自己的反馈。"""
+
+    def test_submit_list_reply_and_mine(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "feedback.db")
+            db.init_schema()
+            _insert_user("admin", "adminpass123", "admin")
+            _insert_user("alice", "alicepass123", "member")
+            client = TestClient(app)
+            try:
+                # 未登录提交
+                anon = client.post(
+                    "/api/feedback",
+                    json={
+                        "content": "搜索偶尔 502",
+                        "contact": "QQ 123",
+                        "client": "desktop",
+                        "version": "5.8.0",
+                        "logs": "trace-log",
+                    },
+                    headers={"x-forwarded-for": "10.9.0.1"},
+                )
+                self.assertEqual(anon.status_code, 200, anon.text)
+                anon_data = anon.json()["data"]
+                self.assertEqual(anon_data["status"], "open")
+                self.assertIsNone(anon_data["user_id"])
+                self.assertEqual(anon_data["client"], "desktop")
+                self.assertNotIn("logs", anon_data)
+                anon_id = anon_data["id"]
+
+                # 登录后提交（/api/login 写 Cookie）
+                login = client.post(
+                    "/api/login", json={"username": "alice", "password": "alicepass123"}
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+                mine_post = client.post(
+                    "/api/feedback",
+                    json={"content": "希望能加歌词翻译", "client": "web"},
+                    headers={"x-forwarded-for": "10.9.0.2"},
+                )
+                self.assertEqual(mine_post.status_code, 200, mine_post.text)
+                mine_data = mine_post.json()["data"]
+                self.assertEqual(mine_data["username"], "alice")
+                self.assertIsNotNone(mine_data["user_id"])
+                self.assertEqual(mine_data["client"], "web")
+
+                # 参数校验
+                empty = client.post(
+                    "/api/feedback",
+                    json={"content": "   "},
+                    headers={"x-forwarded-for": "10.9.0.3"},
+                )
+                self.assertEqual(empty.status_code, 400, empty.text)
+                too_long = client.post(
+                    "/api/feedback",
+                    json={"content": "x" * 4001},
+                    headers={"x-forwarded-for": "10.9.0.4"},
+                )
+                self.assertEqual(too_long.status_code, 400, too_long.text)
+                bad_client = client.post(
+                    "/api/feedback",
+                    json={"content": "x", "client": "ios"},
+                    headers={"x-forwarded-for": "10.9.0.5"},
+                )
+                self.assertEqual(bad_client.status_code, 400, bad_client.text)
+                too_big_logs = client.post(
+                    "/api/feedback",
+                    json={"content": "x", "logs": "y" * (200 * 1024 + 1)},
+                    headers={"x-forwarded-for": "10.9.0.6"},
+                )
+                self.assertEqual(too_big_logs.status_code, 400, too_big_logs.text)
+
+                # 未登录不能看自己的反馈
+                anonymous = TestClient(app)
+                try:
+                    self.assertEqual(anonymous.get("/api/feedback/mine").status_code, 401)
+                finally:
+                    anonymous.close()
+
+                # 管理员登录（复用 client，qr_session 是 alice、qr_admin_session 是 admin）
+                admin_login = client.post(
+                    "/admin/api/auth/login", json={"username": "admin", "password": "adminpass123"}
+                )
+                self.assertEqual(admin_login.status_code, 200, admin_login.text)
+
+                listing = client.get("/admin/api/feedback")
+                self.assertEqual(listing.status_code, 200, listing.text)
+                items = listing.json()["data"]
+                self.assertEqual(len(items), 2)
+                self.assertEqual(items[0]["id"], mine_data["id"])  # 时间倒序
+                self.assertNotIn("logs", items[0])
+
+                only_open = client.get("/admin/api/feedback", params={"status": "open"})
+                self.assertEqual(len(only_open.json()["data"]), 2)
+                adopted_none = client.get("/admin/api/feedback", params={"status": "adopted"})
+                self.assertEqual(adopted_none.json()["data"], [])
+                bad_status = client.get("/admin/api/feedback", params={"status": "nope"})
+                self.assertEqual(bad_status.status_code, 400, bad_status.text)
+
+                detail = client.get(f"/admin/api/feedback/{anon_id}")
+                self.assertEqual(detail.status_code, 200, detail.text)
+                self.assertEqual(detail.json()["data"]["logs"], "trace-log")
+
+                replied = client.put(
+                    f"/admin/api/feedback/{anon_id}",
+                    json={"status": "replied", "reply": "已修复，感谢反馈"},
+                )
+                self.assertEqual(replied.status_code, 200, replied.text)
+                self.assertEqual(replied.json()["data"]["status"], "replied")
+                self.assertEqual(replied.json()["data"]["reply"], "已修复，感谢反馈")
+
+                adopted = client.put(
+                    f"/admin/api/feedback/{anon_id}", json={"status": "adopted"}
+                )
+                self.assertEqual(adopted.json()["data"]["status"], "adopted")
+                self.assertEqual(adopted.json()["data"]["reply"], "已修复，感谢反馈")
+
+                bad_update = client.put(
+                    f"/admin/api/feedback/{anon_id}", json={"status": "bogus"}
+                )
+                self.assertEqual(bad_update.status_code, 400, bad_update.text)
+                missing = client.get("/admin/api/feedback/9999")
+                self.assertEqual(missing.status_code, 404, missing.text)
+                missing_update = client.put(
+                    "/admin/api/feedback/9999", json={"status": "closed"}
+                )
+                self.assertEqual(missing_update.status_code, 404, missing_update.text)
+
+                # 回复 alice 的反馈，用户在 /api/feedback/mine 能看到回复
+                alice_reply = client.put(
+                    f"/admin/api/feedback/{mine_data['id']}",
+                    json={"status": "replied", "reply": "已排期"},
+                )
+                self.assertEqual(alice_reply.status_code, 200, alice_reply.text)
+                mine = client.get("/api/feedback/mine")
+                self.assertEqual(mine.status_code, 200, mine.text)
+                mine_items = mine.json()["data"]
+                self.assertEqual(len(mine_items), 1)
+                self.assertEqual(mine_items[0]["status"], "replied")
+                self.assertEqual(mine_items[0]["reply"], "已排期")
+                self.assertNotIn("logs", mine_items[0])
+            finally:
+                client.close()
+
+    def test_smtp_notification(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import feedback as feedback_service
+        from app.services import settings as settings_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "feedback_mail.db")
+            db.init_schema()
+            asyncio.run(
+                settings_service.set_many(
+                    {"smtp_host": "smtp.example.com", "alert_to": ["admin@example.com"]}
+                )
+            )
+            client = TestClient(app)
+            fake = AsyncMock(return_value=(True, ""))
+            try:
+                with patch.object(feedback_service.mailer, "send_mail", fake):
+                    resp = client.post(
+                        "/api/feedback",
+                        json={"content": "邮件通知测试", "client": "web"},
+                        headers={"x-forwarded-for": "10.9.1.1"},
+                    )
+                    self.assertEqual(resp.status_code, 200, resp.text)
+                self.assertEqual(fake.await_count, 1)
+                subject = fake.await_args.args[0]
+                self.assertIn("新反馈", subject)
+                self.assertEqual(fake.await_args.kwargs.get("to"), ["admin@example.com"])
+            finally:
+                client.close()
+
+
+class WebAccountTests(unittest.TestCase):
+    """Web 账号：注册/登录/me/logout、base64 头像、QQ 头像（mock）。"""
+
+    PNG_1X1 = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+
+    def test_register_login_me_avatar_logout(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import avatars
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "web.db")
+            db.init_schema()
+            # 头像文件全部落在临时 data_dir，避免污染仓库 data/
+            with patch.object(
+                avatars, "get_settings", return_value=SimpleNamespace(data_dir=Path(tmp))
+            ):
+                client = TestClient(app)
+                try:
+                    # 注册并自动登录
+                    reg = client.post(
+                        "/api/register",
+                        json={
+                            "username": "webtester",
+                            "password": "webpass123",
+                            "nickname": "Web用户",
+                        },
+                        headers={"x-forwarded-for": "10.9.2.1"},
+                    )
+                    self.assertEqual(reg.status_code, 200, reg.text)
+                    user = reg.json()["data"]
+                    self.assertEqual(user["username"], "webtester")
+                    self.assertEqual(user["nickname"], "Web用户")
+                    self.assertEqual(user["role"], "member")
+                    self.assertTrue(user["avatar_url"])
+                    user_id = user["id"]
+
+                    # 重复注册 → 400
+                    dup = client.post(
+                        "/api/register",
+                        json={"username": "webtester", "password": "webpass123"},
+                        headers={"x-forwarded-for": "10.9.2.2"},
+                    )
+                    self.assertEqual(dup.status_code, 400, dup.text)
+
+                    # /api/me（别名）返回 user + avatar_url
+                    me = client.get("/api/me")
+                    self.assertEqual(me.status_code, 200, me.text)
+                    me_data = me.json()["data"]
+                    self.assertEqual(me_data["user"]["username"], "webtester")
+                    self.assertTrue(me_data["user"]["avatar_url"])
+                    self.assertEqual(me_data["username"], "webtester")
+                    self.assertTrue(me_data["avatar_url"])
+
+                    # 没有头像时返回默认 SVG
+                    default = client.get(f"/api/avatar/{user_id}")
+                    self.assertEqual(default.status_code, 200, default.text)
+                    self.assertIn("image/svg+xml", default.headers.get("content-type", ""))
+
+                    # JSON base64 上传（data URL）
+                    data_url = "data:image/png;base64," + base64.b64encode(self.PNG_1X1).decode()
+                    upload = client.post("/api/me/avatar", json={"image": data_url})
+                    self.assertEqual(upload.status_code, 200, upload.text)
+                    upload_data = upload.json()["data"]
+                    self.assertTrue(upload_data["avatar_url"].startswith(f"/api/avatar/{user_id}"))
+                    stored = Path(tmp) / "avatars" / f"{user_id}.png"
+                    self.assertTrue(stored.is_file())
+                    self.assertEqual(stored.read_bytes(), self.PNG_1X1)
+
+                    got = client.get(f"/api/avatar/{user_id}")
+                    self.assertEqual(got.status_code, 200)
+                    self.assertEqual(got.headers.get("content-type", "").split(";")[0], "image/png")
+                    self.assertEqual(got.content, self.PNG_1X1)
+
+                    # 非法 base64 / 非图片 → 400
+                    bad = client.post("/api/me/avatar", json={"image": "!!!not-base64!!!"})
+                    self.assertEqual(bad.status_code, 400, bad.text)
+                    not_image = client.post(
+                        "/api/me/avatar",
+                        json={"image": base64.b64encode(b"hello world").decode()},
+                    )
+                    self.assertEqual(not_image.status_code, 400, not_image.text)
+
+                    # QQ 头像：mock 掉联网拉取
+                    fake_fetch = AsyncMock(return_value=self.PNG_1X1)
+                    with patch.object(avatars, "fetch_qq_avatar", fake_fetch):
+                        qq = client.post("/api/me/qq-avatar", json={"uin": "123456"})
+                        self.assertEqual(qq.status_code, 200, qq.text)
+                    self.assertEqual(fake_fetch.await_count, 1)
+                    self.assertEqual(fake_fetch.await_args.args[0], "123456")
+                    self.assertEqual(
+                        (Path(tmp) / "avatars" / f"{user_id}.png").read_bytes(), self.PNG_1X1
+                    )
+
+                    bad_uin = client.post("/api/me/qq-avatar", json={"uin": "abc"})
+                    self.assertEqual(bad_uin.status_code, 400, bad_uin.text)
+
+                    # 退出登录后 /api/me 401
+                    out = client.post("/api/logout")
+                    self.assertEqual(out.status_code, 200, out.text)
+                    after = client.get("/api/me")
+                    self.assertEqual(after.status_code, 401, after.text)
+
+                    # 重新登录
+                    relogin = client.post(
+                        "/api/login",
+                        json={"username": "webtester", "password": "webpass123"},
+                    )
+                    self.assertEqual(relogin.status_code, 200, relogin.text)
+                    self.assertEqual(client.get("/api/me").status_code, 200)
+                finally:
+                    client.close()
+
+
+class CorsTests(unittest.TestCase):
+    """Web 跨域：反射允许的 Origin + 允许 Cookie 凭据。"""
+
+    def test_preflight_with_credentials(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "cors.db")
+            db.init_schema()
+            client = TestClient(app)
+            try:
+                origin = "http://127.0.0.1:31888"
+                pre = client.options(
+                    "/api/login",
+                    headers={
+                        "Origin": origin,
+                        "Access-Control-Request-Method": "POST",
+                        "Access-Control-Request-Headers": "content-type",
+                    },
+                )
+                self.assertEqual(pre.status_code, 200, pre.text)
+                self.assertEqual(pre.headers.get("access-control-allow-origin"), origin)
+                self.assertEqual(pre.headers.get("access-control-allow-credentials"), "true")
+                self.assertIn("POST", pre.headers.get("access-control-allow-methods", ""))
+
+                lan = "http://192.168.1.20:31888"
+                pre_lan = client.options(
+                    "/api/me",
+                    headers={"Origin": lan, "Access-Control-Request-Method": "GET"},
+                )
+                self.assertEqual(pre_lan.headers.get("access-control-allow-origin"), lan)
+
+                # 普通请求同样反射 Origin
+                simple = client.get("/api/announcement", headers={"Origin": origin})
+                self.assertEqual(simple.headers.get("access-control-allow-origin"), origin)
+                self.assertEqual(simple.headers.get("access-control-allow-credentials"), "true")
+
+                # 非白名单来源不返回允许头
+                evil = client.get(
+                    "/api/announcement", headers={"Origin": "http://evil.example.com"}
+                )
+                self.assertIsNone(evil.headers.get("access-control-allow-origin"))
+            finally:
+                client.close()
+
+
+class BiliMediaTests(unittest.TestCase):
+    """B 站搜索分P数量、视频 pages、DASH 音频选择与 Range 流（全 mock）。"""
+
+    VIDEO_PAYLOAD = {
+        "code": 0,
+        "data": {
+            "bvid": "BV1xx411c7mD",
+            "title": "<em>测试</em>视频",
+            "pic": "//i0.hdslb.com/bfs/archive/cover.jpg",
+            "owner": {"mid": 100, "name": "UP主"},
+            "duration": 123,
+            "pages": [
+                {"cid": 111, "page": 1, "part": "第一P", "duration": 60},
+                {"cid": 222, "page": 2, "part": "第二P", "duration": 63},
+            ],
+        },
+    }
+
+    def test_search_pages_video_and_audio(self) -> None:
+        from types import SimpleNamespace
+
+        class FakeHttp:
+            def __init__(self) -> None:
+                self.urls: list[str] = []
+                self.stream_request: dict | None = None
+
+            async def get(self, url: str, params=None, headers=None):
+                self.urls.append(url)
+                if "wbi/search/type" in url:
+                    payload = {
+                        "code": 0,
+                        "data": {
+                            "numResults": 1,
+                            "numPages": 1,
+                            "result": [
+                                {
+                                    "bvid": "BV1xx411c7mD",
+                                    "title": "<em>测试</em>视频",
+                                    "pic": "//i0.hdslb.com/bfs/archive/cover.jpg",
+                                    "author": "UP主",
+                                    "duration": "02:03",
+                                }
+                            ],
+                        },
+                    }
+                elif "web-interface/view" in url:
+                    payload = self_outer.VIDEO_PAYLOAD
+                elif "player/playurl" in url:
+                    payload = {
+                        "code": 0,
+                        "data": {
+                            "timelength": 123000,
+                            "dash": {
+                                "duration": 123,
+                                "audio": [
+                                    {
+                                        "id": 30232,
+                                        "baseUrl": "https://cdn.example/low.m4s",
+                                        "bandwidth": 64000,
+                                        "backupUrl": ["https://cdn.example/low-backup.m4s"],
+                                    },
+                                    {
+                                        "id": 30280,
+                                        "baseUrl": "https://cdn.example/high.m4s",
+                                        "bandwidth": 128000,
+                                        "backupUrl": ["https://cdn.example/high-backup.m4s"],
+                                    },
+                                ],
+                            },
+                        },
+                    }
+                else:  # pragma: no cover - 测试应覆盖所有上游地址
+                    raise AssertionError(f"unexpected url: {url}")
+                return SimpleNamespace(json=lambda: payload)
+
+            def build_request(self, method: str, url: str, headers=None):
+                self.stream_request = {"method": method, "url": url, "headers": dict(headers or {})}
+                return self.stream_request
+
+            async def send(self, request, stream: bool = False):
+                return FakeStreamResponse()
+
+        class FakeStreamResponse:
+            status_code = 206
+            headers = {
+                "content-type": "audio/mp4",
+                "content-length": "4",
+                "content-range": "bytes 0-3/10",
+                "accept-ranges": "bytes",
+            }
+
+            async def aiter_bytes(self):
+                yield b"abcd"
+
+            async def aclose(self):
+                return None
+
+        self_outer = self
+
+        async def run() -> None:
+            client = BiliClient()
+            client._profile = {
+                "wbi_img": {
+                    "img_url": "https://i0.hdslb.com/bfs/wbi/" + "a" * 32 + ".png",
+                    "sub_url": "https://i0.hdslb.com/bfs/wbi/" + "b" * 32 + ".png",
+                }
+            }
+            fake = FakeHttp()
+            client._http = fake
+
+            search = await client.search("测试")
+            item = search["results"][0]
+            self.assertEqual(item["title"], "测试视频")
+            self.assertEqual(item["cover"], "https://i0.hdslb.com/bfs/archive/cover.jpg")
+            self.assertEqual(item["owner"], "UP主")
+            self.assertEqual(item["duration"], 123)
+            self.assertEqual(item["pages"], 2)
+
+            video = await client.video_detail("BV1xx411c7mD")
+            self.assertEqual(video["bvid"], "BV1xx411c7mD")
+            self.assertEqual([page["cid"] for page in video["pages"]], [111, 222])
+            self.assertEqual(video["pages"][1]["part"], "第二P")
+
+            audio = await client.audio("BV1xx411c7mD", 111)
+            self.assertEqual(audio["url"], "https://cdn.example/high.m4s")
+            self.assertEqual(audio["backup_url"], ["https://cdn.example/high-backup.m4s"])
+            self.assertEqual(audio["duration"], 123)
+            self.assertEqual(audio["headers"], {"Referer": "https://www.bilibili.com/"})
+
+            response = await client.open_audio("BV1xx411c7mD", 111, "bytes=0-3")
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(fake.stream_request["headers"]["Range"], "bytes=0-3")
+            self.assertEqual(
+                fake.stream_request["headers"]["Referer"], "https://www.bilibili.com/"
+            )
+            chunks = [chunk async for chunk in client.iter_audio(response)]
+            self.assertEqual(b"".join(chunks), b"abcd")
+
+        asyncio.run(run())
+
+    def test_endpoints_return_normalized_pages_and_audio(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.relay.bili import bili
+        from app.services import settings as settings_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "bili-routes.db")
+            db.init_schema()
+            asyncio.run(settings_service.ensure_defaults())
+            asyncio.run(settings_service.set_many({"api_auth": False}))
+            detail = {
+                "bvid": "BV1xx411c7mD",
+                "title": "测试视频",
+                "cover": "https://i0.hdslb.com/cover.jpg",
+                "owner": "UP主",
+                "owner_mid": 100,
+                "duration": 123,
+                "pages": [{"cid": 111, "page": 1, "part": "第一P", "duration": 60}],
+            }
+            audio = {
+                "url": "https://cdn.example/audio.m4s",
+                "backup_url": ["https://cdn.example/backup.m4s"],
+                "duration": 123,
+                "headers": {"Referer": "https://www.bilibili.com/"},
+            }
+            class FakeStream:
+                status_code = 206
+                headers = {
+                    "content-type": "audio/mp4",
+                    "content-length": "4",
+                    "content-range": "bytes 0-3/10",
+                    "accept-ranges": "bytes",
+                }
+
+                async def aiter_bytes(self):
+                    yield b"abcd"
+
+                async def aclose(self):
+                    return None
+
+            open_audio = AsyncMock(return_value=FakeStream())
+            client = TestClient(app)
+            try:
+                with (
+                    patch.object(bili, "status", new=AsyncMock(return_value={"bound": True, "status": "valid"})),
+                    patch.object(bili, "video_detail", new=AsyncMock(return_value=detail)),
+                    patch.object(bili, "audio", new=AsyncMock(return_value=audio)),
+                    patch.object(bili, "open_audio", new=open_audio),
+                ):
+                    video = client.get("/v1/bili/video/BV1xx411c7mD")
+                    self.assertEqual(video.status_code, 200, video.text)
+                    body = video.json()
+                    self.assertEqual(body["data"]["pages"][0]["cid"], 111)
+                    self.assertEqual(body["pages"][0]["cid"], 111)
+
+                    audio_resp = client.get("/v1/bili/audio/BV1xx411c7mD/111")
+                    self.assertEqual(audio_resp.status_code, 200, audio_resp.text)
+                    audio_body = audio_resp.json()
+                    self.assertEqual(audio_body["data"]["url"], "https://cdn.example/audio.m4s")
+                    self.assertEqual(audio_body["url"], "https://cdn.example/audio.m4s")
+                    self.assertEqual(
+                        audio_body["headers"], {"Referer": "https://www.bilibili.com/"}
+                    )
+
+                    stream = client.get(
+                        "/v1/bili/audio/stream",
+                        params={"bvid": "BV1xx411c7mD", "cid": 111},
+                        headers={"Range": "bytes=0-3"},
+                    )
+                    self.assertEqual(stream.status_code, 206, stream.text)
+                    self.assertEqual(stream.content, b"abcd")
+                    self.assertEqual(stream.headers.get("content-range"), "bytes 0-3/10")
+                    self.assertEqual(stream.headers.get("accept-ranges"), "bytes")
+                    self.assertEqual(open_audio.await_args.args[2], "bytes=0-3")
+            finally:
+                client.close()
+
+
+class MultiSourceProxyTests(unittest.TestCase):
+    """多音源：未配置 503、白名单与 mock 代理。"""
+
+    def _prepare(self, tmp: str) -> None:
+        from app.services import settings as settings_service
+
+        db.configure(Path(tmp) / "multi-source.db")
+        db.init_schema()
+        asyncio.run(settings_service.ensure_defaults())
+
+    def test_unconfigured_returns_503(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import settings as settings_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self._prepare(tmp)
+            asyncio.run(
+                settings_service.set_many(
+                    {
+                        "api_auth": False,
+                        "netease_enabled": True,
+                        "netease_api_base": "",
+                        "kugou_enabled": True,
+                        "kugou_api_base": "",
+                    }
+                )
+            )
+            client = TestClient(app)
+            try:
+                netease = client.get("/v1/netease/search", params={"keywords": "晴天"})
+                self.assertEqual(netease.status_code, 503, netease.text)
+                self.assertIn("未配置", netease.json()["message"])
+                kugou = client.get("/v1/kugou/search", params={"keywords": "晴天"})
+                self.assertEqual(kugou.status_code, 503, kugou.text)
+                self.assertIn("未配置", kugou.json()["message"])
+            finally:
+                client.close()
+
+    def test_mock_proxy_and_whitelist(self) -> None:
+        from unittest.mock import patch
+
+        import httpx
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import settings as settings_service
+
+        calls: list[tuple[str, dict]] = []
+
+        async def fake_get(self, url, params=None, **kwargs):
+            calls.append((str(url), dict(params or {})))
+            return httpx.Response(200, json={"code": 200, "url": str(url), "params": dict(params or {})})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self._prepare(tmp)
+            asyncio.run(
+                settings_service.set_many(
+                    {
+                        "api_auth": False,
+                        "netease_enabled": True,
+                        "netease_api_base": "http://mock.local/",
+                        "kugou_enabled": True,
+                        "kugou_api_base": "http://mock.local",
+                    }
+                )
+            )
+            client = TestClient(app)
+            try:
+                with patch.object(httpx.AsyncClient, "get", new=fake_get):
+                    netease = client.get(
+                        "/v1/netease/search",
+                        params={"keywords": "周杰伦", "limit": 5, "token": "relay-token"},
+                    )
+                    self.assertEqual(netease.status_code, 200, netease.text)
+                    self.assertEqual(calls[0][0], "http://mock.local/search")
+                    self.assertEqual(calls[0][1]["keywords"], "周杰伦")
+                    self.assertNotIn("token", calls[0][1])
+
+                    calls.clear()
+                    kugou = client.get("/v1/kugou/song/url", params={"id": "ABC123"})
+                    self.assertEqual(kugou.status_code, 200, kugou.text)
+                    self.assertTrue(calls[0][0].endswith("/song/url"))
+                    self.assertEqual(calls[0][1]["hash"], "ABC123")
+
+                    # 白名单外路径不转发
+                    blocked = client.get("/v1/netease/login")
+                    self.assertEqual(blocked.status_code, 404, blocked.text)
+                    blocked_kugou = client.get("/v1/kugou/login")
+                    self.assertEqual(blocked_kugou.status_code, 404, blocked_kugou.text)
+            finally:
+                client.close()
 
 
 if __name__ == "__main__":

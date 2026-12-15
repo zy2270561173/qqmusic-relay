@@ -1,0 +1,41 @@
+export default {
+  feedback: '의견 보내기',
+  feedbackTitle: '의견 보내기',
+  feedbackSettingDesc: '문제점이나 제안이 있으신가요? 알려 주세요',
+  feedbackDesc: '로그인하지 않아도 제출할 수 있습니다. 답변을 위해 연락처를 남겨 주세요.',
+  content: '의견 내용',
+  contentPlaceholder: '문제점이나 제안을 적어 주세요…',
+  contact: '연락처',
+  contactPlaceholder: '이메일 / QQ / WeChat',
+  includeLogs: '최근 크래시 로그 첨부',
+  includeLogsDesc: '이 기기의 로그만 포함하며 최대 100KB입니다',
+  submit: '제출',
+  submitting: '제출 중…',
+  success: '의견을 접수했습니다. 감사합니다',
+  errorContent: '의견 내용을 입력해 주세요',
+  errorContact: '연락처를 입력해 주세요',
+  errorFailed: '제출에 실패했습니다. 잠시 후 다시 시도해 주세요',
+  cancel: '취소',
+  announcement: {
+    title: '공지',
+    view: '공지 보기',
+    settingDesc: '최신 앱 공지를 다시 확인',
+    read: '확인',
+    link: '자세히 보기',
+    empty: '공지가 없습니다',
+    tip: '아래 최신 공지 내용을 확인해 주세요',
+    updatedAt: '업데이트: {time}',
+    close: '닫기'
+  },
+  diagnostics: {
+    title: '진단',
+    logDirectory: '로그 폴더',
+    logDirectoryDesc: '크래시 로그, 재생 로그, 앱 로그는 캐시 루트의 logs 폴더에 저장됩니다',
+    openLogsDir: '로그 폴더 열기',
+    copyLatestLog: '최근 로그 복사',
+    copied: '최근 로그를 복사했습니다',
+    copyFailed: '최근 로그 복사에 실패했습니다',
+    emptyLog: '로그가 없습니다',
+    openFailed: '로그 폴더를 열지 못했습니다'
+  }
+};

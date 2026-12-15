@@ -78,6 +78,39 @@ interface API {
   removeQqBridgeListeners: () => void;
   qqGetCredential: () => Promise<string>;
   qqSaveCredential: (cookie: string) => Promise<{ saved: boolean }>;
+
+  /** 拉取中转公开公告 */
+  getAnnouncement: () => Promise<{
+    enabled: boolean;
+    title: string;
+    content: string;
+    link: string;
+    linkText: string;
+    link_text: string;
+    updated_at: string;
+    updatedAt: string;
+  }>;
+  /** 提交意见反馈（主进程自动附带版本、客户端与日志） */
+  submitFeedback: (payload: {
+    content: string;
+    contact: string;
+    includeLogs?: boolean;
+  }) => Promise<{ success: boolean; code: number; message?: string; data?: any }>;
+  /** 诊断信息：日志目录路径 */
+  getDiagnosticsInfo: () => Promise<{
+    logsDirectory: string;
+    cacheDirectory: string;
+    latestLog: string | null;
+  }>;
+  openLogsDirectory: () => Promise<{ success: boolean; path?: string; error?: string }>;
+  copyLatestLog: () => Promise<{
+    success: boolean;
+    filePath?: string;
+    fileName?: string;
+    error?: string;
+  }>;
+  /** 写入播放日志（playback.log） */
+  logPlayback: (event: string, details?: any) => void;
 }
 
 // 自定义IPC渲染进程通信接口

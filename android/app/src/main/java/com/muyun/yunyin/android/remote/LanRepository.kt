@@ -108,6 +108,7 @@ class LanRepository private constructor(private val context: Context) {
 
     fun disconnect(clearSaved: Boolean = false) {
         ws.close()
+        chat.close()
         _state.value = LanState.Disconnected
         if (clearSaved) prefs.edit().remove(KEY_LAST_HOST).apply()
     }
@@ -252,6 +253,15 @@ class LanRepository private constructor(private val context: Context) {
             ws.command("queue-reorder", payload).onSuccess { return Result.success(Unit) }
         }
         return client.reorder(host, from, to).onFailure { _lastError.value = it.message }
+    }
+
+    /** 局域网聊天室（WS /ws/chat）。 */
+    val chat: LanChatClient = LanChatClient()
+
+    /** 聊天室表情列表。 */
+    suspend fun chatEmojis(): Result<List<ChatEmoji>> {
+        val host = connectedHost ?: return Result.failure(IOException("请先连接设备"))
+        return client.chatEmojis(host)
     }
 
     /** 桌面端账号的成员歌单；接口不存在时返回空列表（UI 隐藏）。 */

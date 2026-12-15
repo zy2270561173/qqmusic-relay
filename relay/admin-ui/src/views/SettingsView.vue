@@ -15,6 +15,10 @@ const form = reactive({
   cache_ttl: 60,
   rate_limit_per_min: 60,
   api_auth: true,
+  netease_enabled: true,
+  netease_api_base: '',
+  kugou_enabled: true,
+  kugou_api_base: '',
 })
 
 interface SchedulerInfo {
@@ -55,6 +59,10 @@ async function load() {
     form.cache_ttl = Number(data.cache_ttl ?? 60)
     form.rate_limit_per_min = Number(data.rate_limit_per_min ?? 60)
     form.api_auth = Boolean(data.api_auth)
+    form.netease_enabled = data.netease_enabled !== false
+    form.netease_api_base = String(data.netease_api_base || '')
+    form.kugou_enabled = data.kugou_enabled !== false
+    form.kugou_api_base = String(data.kugou_api_base || '')
     error.value = ''
   } catch (exc) {
     error.value = errorText(exc)
@@ -94,6 +102,10 @@ async function save() {
       cache_ttl: Number(form.cache_ttl) || 60,
       rate_limit_per_min: Number(form.rate_limit_per_min) || 60,
       api_auth: form.api_auth,
+      netease_enabled: form.netease_enabled,
+      netease_api_base: form.netease_api_base.trim().replace(/\/+$/, ''),
+      kugou_enabled: form.kugou_enabled,
+      kugou_api_base: form.kugou_api_base.trim().replace(/\/+$/, ''),
     }
     await api.put('/admin/api/settings', { values })
     toast('设置已保存')
@@ -225,6 +237,34 @@ onMounted(load)
         <input v-model="form.api_auth" type="checkbox" />
         <span class="small">公共 API 需要 Token（关闭后任何人可调用）</span>
       </label>
+    </div>
+
+    <div class="section">
+      <h2 class="h2">多音源（网易云 / 酷狗概念版）</h2>
+      <p class="small muted" style="margin: 0 0 12px">
+        需自行部署 NeteaseCloudMusicApi / KuGouMusicApi（概念版需设置 platform=lite），把服务地址填成 base 后再启用。
+        留空时对应接口返回 503。
+      </p>
+      <div class="form-grid">
+        <label class="field">
+          <span class="label">NeteaseCloudMusicApi base</span>
+          <input v-model="form.netease_api_base" class="input" placeholder="http://127.0.0.1:3000" />
+        </label>
+        <label class="field">
+          <span class="label">KuGouMusicApi base</span>
+          <input v-model="form.kugou_api_base" class="input" placeholder="http://127.0.0.1:3001" />
+        </label>
+      </div>
+      <div class="row" style="margin-top: 12px">
+        <label class="checkbox">
+          <input v-model="form.netease_enabled" type="checkbox" />
+          <span class="small">启用网易云音源</span>
+        </label>
+        <label class="checkbox">
+          <input v-model="form.kugou_enabled" type="checkbox" />
+          <span class="small">启用酷狗概念版音源</span>
+        </label>
+      </div>
     </div>
 
     <div class="section">

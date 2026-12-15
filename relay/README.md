@@ -6,7 +6,8 @@ QQ 音乐中转后端：把 QQ 音乐的数据**原样**交给调用方。
 - 歌词解密后按 **XML（QRC）/ LRC / 逐字 JSON（timed）/ 翻译 / 罗马音** 返回。
 - 音质探测与自动降档：取地址失败按 master → flac → 320 → 128 逐级回退。
 - 凭证托管：管理员扫码授权（QQ 扫码 / QQ 音乐客户端 MQTT 扫码），定时检查、自动刷新、邮件提醒。
-- B 站视频源：全局 B 站账号扫码绑定，MV 支持 `source=qq|bilibili` 切源，播放地址直出官方 CDN。
+- B 站视频源：全局 B 站账号扫码绑定，MV 支持 `source=qq|bilibili` 切源，播放地址直出官方 CDN；支持「听视频」——DASH 最高码率音频流 + 服务端补 Referer 的 Range 流代理，分P/合集按页面展开。
+- 多音源：网易云（NeteaseCloudMusicApi）、酷狗概念版（KuGouMusicApi）白名单代理；base 与服务开关在管理台系统设置中配置，未配置返回 503，需自行部署对应开源服务。
 - 两套 Vue3 前端（Notion 风格）：前台站 + 管理台，构建产物由后端直接托管。
 - 内置 NTP 校时、SQLite、请求日志、限流、Token 鉴权、自定义 404。
 
@@ -164,6 +165,44 @@ curl -X POST -H "X-API-Token: $TOKEN" -H "Content-Type: application/json" \
 4. 头像/封面走 `/v1/bili/image?url=...`（服务端补 `Referer`，避免浏览器直连 `i*.hdslb.com` 返回 403）。
 5. 资料按 B 站接口字段展示：头像、昵称、UID、等级、大会员、签名、粉丝、关注、投稿、获赞。
 
+### 听视频（音频）与分P/合集
+
+- 搜索 `GET /v1/bili/search` 额外返回 `cover`、`owner`、`duration`（秒）与 `pages`（分P数量）。
+- 详情 `GET /v1/bili/video/{bvid}` 返回 `pages: [{cid, page, part, duration}]`，分P/合集可逐 P 播放。
+- 音频地址 `GET /v1/bili/audio/{bvid}/{cid}` 取 DASH 音频轨中码率最高的一路，并给出播放所需 `headers.Referer`。
+- 浏览器/播放器无法带 Referer 时用 `GET /v1/bili/audio/stream?bvid=&cid=`：由 relay 补 Referer 后代理音频流，支持 `Range`（206）。鉴权沿用 `/v1/*` 的 Token / 会话。
+
+---
+
+## 多音源：网易云 / 酷狗概念版
+
+relay 不内置抓取第三方音乐站点，而是**代理你自行部署的开源 API 服务**，统一走白名单路径。
+
+### 部署
+
+1. **网易云**：部署 [Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)（Node，默认监听 3000）。
+2. **酷狗概念版**：部署 [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)，按 README 将 `.env` 的 `platform` 设为 `lite`（概念版），默认 3000 端口，可用 `PORT` 修改。
+
+### 管理台配置
+
+管理台 → **系统设置 → 多音源**：
+
+| 设置项 | 默认 | 说明 |
+|---|---|---|
+| `netease_api_base` | 空 | 例：`http://127.0.0.1:3000` |
+| `netease_enabled` | `true` | 网易云音源开关 |
+| `kugou_api_base` | 空 | 例：`http://127.0.0.1:3001` |
+| `kugou_enabled` | `true` | 酷狗音源开关 |
+
+`base` 留空或开关关闭时，对应 `/v1/netease/*`、`/v1/kugou/*` 接口返回 **503**。也支持通过管理 API `PUT /admin/api/settings` 写入这些键。
+
+### 代理路径
+
+- 网易云：`/v1/netease/search`、`/v1/netease/song/url`、`/v1/netease/lyric`、`/v1/netease/playlist/detail`、`/v1/netease/toplist`
+- 酷狗：`/v1/kugou/search`、`/v1/kugou/song/url`、`/v1/kugou/lyric`、`/v1/kugou/playlist/detail`、`/v1/kugou/playlist/track/all`、`/v1/kugou/rank/list`、`/v1/kugou/rank/audio`
+
+详细参数与上游映射见 [docs/API.md](docs/API.md) 7.1 节。所有请求需 `api_auth`（Token / 登录会话）；路径受白名单限制，中转自身的 `token` 参数不会转发给上游。两个第三方服务请勿直接暴露公网。
+
 ---
 
 ## 部署
@@ -214,7 +253,7 @@ python scripts/smoke.py --token <token> --admin-password <密码>
 
 ## 已知限制
 
-- 不开放注册，成员由管理员创建。
+- 支持 Web 端账号密码自助注册（`POST /api/register`），成员也可由管理员在管理台创建。
 - 单 QQ 账号、单 B 站账号；不做账号池与计费。
 - 歌词/接口结构随 QQ 音乐上游变化，原样透传意味着上游改字段这里也变。
 - B 站播放地址有时效，需按返回的 `expire` 及时使用。

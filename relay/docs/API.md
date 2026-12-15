@@ -45,8 +45,8 @@ Token 类型：
 | 403 | 需要管理员权限 |
 | 404 | 资源不存在 |
 | 429 | 限流（默认 60 次/分钟/IP） |
-| 502 | QQ 音乐上游异常（网络、风控、接口报错） |
-| 503 | QQ 授权过期 / 未绑定，需要管理员重新扫码 |
+| 502 | 上游异常（QQ 音乐 / B 站 / 网易云 / 酷狗：网络、风控、接口报错） |
+| 503 | QQ 或 B 站授权过期 / 未绑定；或网易云 / 酷狗音源未配置 / 已禁用 |
 
 ---
 
@@ -86,17 +86,30 @@ Token 类型：
 | GET | `/v1/recommend` | 推荐（feed / guess / newsong / songlist） |
 | GET | `/v1/mv/{vid}` | MV 详情与播放地址，可切 B 站源（vid 也可传歌曲 mid） |
 | GET | `/v1/mv/search` | 传歌曲 mid，直接拼「歌曲 歌手 MV」搜 B 站 |
-| GET | `/v1/bili/search` | B 站视频搜索 |
-| GET | `/v1/bili/video/{bvid}` | B 站视频详情 |
+| GET | `/v1/bili/search` | B 站视频搜索（含分P数量） |
+| GET | `/v1/bili/video/{bvid}` | B 站视频详情（含分P/合集列表） |
 | GET | `/v1/bili/play` | B 站播放地址（DASH 直链，官方 CDN） |
+| GET | `/v1/bili/audio/{bvid}/{cid}` | B 站最高码率 DASH 音频流地址（听视频） |
+| GET | `/v1/bili/audio/stream` | B 站音频流代理（补 Referer，支持 Range） |
 | GET | `/v1/bili/image` | B 站图片代理（头像/封面，补 Referer 防 403） |
 | GET | `/v1/bili/me` | 全局 B 站账号资料 |
+| GET | `/v1/netease/*` | 网易云音源白名单代理（需配置 `netease_api_base`） |
+| GET | `/v1/kugou/*` | 酷狗概念版音源白名单代理（需配置 `kugou_api_base`） |
 | POST | `/v1/cgi` | 通用 CGI 透传（白名单） |
 | POST | `/api/auth/device/code` | 电视扫码登录：申请一次性登录码 |
 | POST | `/api/auth/device/confirm` | 电视扫码登录：手机确认登录码 |
 | GET | `/api/auth/device/poll` | 电视扫码登录：轮询状态并领取设备 Token |
 | GET | `/api/auth/device/tokens` | 我的设备 Token 列表 |
 | DELETE | `/api/auth/device/tokens/{id}` | 删除某个设备 Token |
+| GET | `/api/announcement` | 公开：站点公告 |
+| POST | `/api/feedback` | 提交意见反馈（公开或登录） |
+| GET | `/api/feedback/mine` | 登录用户查看自己的反馈 |
+| POST | `/api/login` | Web 登录（别名 `/api/auth/login`） |
+| POST | `/api/register` | Web 注册并登录 |
+| GET | `/api/me` | 当前用户（别名 `/api/auth/me`） |
+| POST | `/api/logout` | 退出登录（别名 `/api/auth/logout`） |
+| POST | `/api/me/avatar` | JSON base64 上传头像 |
+| POST | `/api/me/qq-avatar` | 使用 QQ 头像 |
 
 ---
 
@@ -336,7 +349,68 @@ B 站源返回：
 
 ### GET /v1/bili/search?keyword=&page=&page_size=
 
+搜索 B 站视频。`results` 每条包含：
+
+| 字段 | 说明 |
+|---|---|
+| `bvid` | 视频 BV 号 |
+| `title` | 标题（已去掉 `<em>` 高亮标签） |
+| `cover` | 封面地址（`https://`） |
+| `owner` | UP 主昵称（另带 `owner_mid`） |
+| `duration` | 时长（秒） |
+| `pages` | 分P数量（并发查 view 得到；单P为 1） |
+
+仍保留原始字段（`pic`、`author`、`aid` 等）方便兼容。需要 B 站登录绑定，未绑定返回 503。
+
 ### GET /v1/bili/video/{bvid}
+
+返回视频详情与分P/合集信息：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "bvid": "BV1xx411c7mD",
+    "title": "标题",
+    "cover": "https://i0.hdslb.com/...",
+    "owner": "UP主",
+    "owner_mid": 100,
+    "duration": 123,
+    "pages": [
+      { "cid": 111, "page": 1, "part": "第一P", "duration": 60 },
+      { "cid": 222, "page": 2, "part": "第二P", "duration": 63 }
+    ]
+  }
+}
+```
+
+### GET /v1/bili/audio/{bvid}/{cid}
+
+取 `playurl` 的 DASH 音频轨中码率最高的一路（不下载视频轨），返回：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "url": "https://cdn.example/audio.m4s",
+    "backup_url": ["https://cdn.example/backup.m4s"],
+    "duration": 123,
+    "headers": { "Referer": "https://www.bilibili.com/" },
+    "bandwidth": 128000,
+    "mime_type": "audio/mp4",
+    "codecs": "mp4a.40.2"
+  }
+}
+```
+
+### GET /v1/bili/audio/stream?bvid=&cid=
+
+音频流代理，鉴权同其他 `/v1/*` 接口。服务端向 B 站 CDN 补齐 `Referer` 后转发字节流，**支持 Range**（透传 `Range` 请求头，返回 `206` 与 `Content-Range` / `Accept-Ranges`），可直接交给浏览器 `<audio>` 或播放器，避免客户端直连 CDN 因 Referer 403。
+
+```http
+GET /v1/bili/audio/stream?bvid=BV1xx411c7mD&cid=111
+Range: bytes=0-1048575
+```
 
 ### GET /v1/bili/play?bvid=&cid=&qn=
 
@@ -344,6 +418,7 @@ B 站源返回：
 
 `/v1/bili/play` 与 `/v1/mv/{vid}?source=bilibili` 返回的都是 **B 站官方 CDN 直链**（DASH），后端不代理媒体流。
 B 站 CDN 校验 `Referer`：客户端播放时需携带 `Referer: https://www.bilibili.com/`，空 Referer 或本站 Referer 会返回 403。
+若播放器无法自行设置 Referer，改用 `/v1/bili/audio/stream`（听视频音频流）。
 QQ 音乐 MV / 音频地址同样直出官方 CDN，后端不做中转。
 
 ### GET /v1/bili/image?url=
@@ -355,6 +430,50 @@ QQ 音乐 MV / 音频地址同样直出官方 CDN，后端不做中转。
 全局 B 站账号资料（按 B 站 `nav` 原始字段，外加 `status` / `bound`）。
 
 ---
+
+## 7.1 多音源：网易云 / 酷狗概念版
+
+这两个音源不内置抓取逻辑，而是**代理你自己部署的开源 API 服务**。需在管理台「系统设置 → 多音源」填写 base 并启用；base 留空或开关关闭时对应接口返回 503。
+
+| 设置项 | 默认 | 说明 |
+|---|---|---|
+| `netease_api_base` | 空 | NeteaseCloudMusicApi 的服务地址，例如 `http://127.0.0.1:3000` |
+| `netease_enabled` | `true` | 网易云音源开关；实际可用还要求 base 非空 |
+| `kugou_api_base` | 空 | KuGouMusicApi 的服务地址，例如 `http://127.0.0.1:3001` |
+| `kugou_enabled` | `true` | 酷狗音源开关；实际可用还要求 base 非空 |
+
+### 自行部署
+
+1. **网易云**：部署 [Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi)（Node，默认 3000 端口）。在管理台填入 `http://<服务地址>:3000`。
+2. **酷狗概念版**：部署 [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)，按该项目 README 把 `.env` 的 `platform` 设为 `lite`（概念版）；默认 3000 端口，可在启动时改 `PORT`。在管理台填入对应地址。
+
+> 两个开源服务都需自行维护/升级；relay 只做服务端白名单转发，不接触也不保存它们的登录 Cookie。请勿把这两个服务直接暴露到公网。
+
+### relay 白名单路径
+
+所有路径都走 `api_auth`（Token / 会话），上游路径与查询参数原样转发；中转自身的 `token` 参数会被剥离，不会泄露给上游。
+
+| relay 路径 | 上游（NeteaseCloudMusicApi） | 常用参数 |
+|---|---|---|
+| `GET /v1/netease/search` | `/search` | `keywords`、`limit`、`offset`、`type=1` |
+| `GET /v1/netease/song/url` | `/song/url` | `id` |
+| `GET /v1/netease/lyric` | `/lyric` | `id` |
+| `GET /v1/netease/playlist/detail` | `/playlist/detail` | `id` |
+| `GET /v1/netease/toplist` | `/toplist` | 无 |
+
+| relay 路径 | 上游（KuGouMusicApi） | 常用参数 |
+|---|---|---|
+| `GET /v1/kugou/search` | `/search` | `keywords`、`page`、`pagesize` |
+| `GET /v1/kugou/song/url` | `/song/url` | `hash`（也可传 `id`，relay 自动映射为 `hash`） |
+| `GET /v1/kugou/lyric` | `/lyric` | `id`、`accesskey` |
+| `GET /v1/kugou/playlist/detail` | `/playlist/detail` | `id`（自动映射为 `ids`） |
+| `GET /v1/kugou/playlist/track/all` | `/playlist/track/all` | `id`、`page`、`pagesize` |
+| `GET /v1/kugou/rank/list` | `/rank/list` | 无 |
+| `GET /v1/kugou/rank/audio` | `/rank/audio` | `rankid`（也可传 `rank_id`） |
+
+- 返回内容保持上游 JSON 原样，不做字段改名；白名单之外的路径返回 404。
+- 示例：`GET /v1/netease/search?keywords=周杰伦&limit=5&type=1`、`GET /v1/kugou/search?keywords=晴天`。
+- QQ 音乐原有接口与 B 站接口不受影响。
 
 ## 8. 通用 CGI 透传
 
@@ -397,10 +516,12 @@ QQ 音乐抖动或风控，稍后重试；持续出现请查看管理台请求�
 
 ## 10. 成员资料 / 头像 / VIP
 
-- `GET /api/auth/me`：返回成员资料（`nickname`、`avatar_url`、`vip`、`vip_expires_at`）。
+- `GET /api/auth/me`（别名 `GET /api/me`）：返回成员资料（`nickname`、`avatar_url`、`vip`、`vip_expires_at`）及用量、QQ / B 站状态。
 - `PUT /api/auth/profile`：`{"nickname": "..."}` 修改昵称。
-- `POST /api/auth/avatar`：请求体为图片原始字节（`Content-Type: image/png|image/jpeg|image/webp|image/gif`，≤2MB），返回新的 `avatar_url`。
-- `GET /api/avatar/{user_id}`：读取头像（公开，带缓存）。
+- `POST /api/auth/avatar`：旧版上传，请求体为图片原始字节（`Content-Type: image/png|image/jpeg|image/webp|image/gif`，≤2MB），返回新的 `avatar_url`。
+- `POST /api/me/avatar`：Web 版上传，JSON base64（详见第 16 章）。
+- `POST /api/me/qq-avatar`：用 QQ 头像作为头像（详见第 16 章）。
+- `GET /api/avatar/{user_id}`：读取头像（公开，带缓存）；没有头像或用户不存在时返回默认 SVG（`image/svg+xml`）。
 - VIP 由管理员在管理台「成员」页赠送（单个 30 天 / 全员一键 30 天），成员自身不能开通。
 
 ---
@@ -517,3 +638,139 @@ TV 端不想让用户输入账号密码：TV 申请一次性登录码 → 手机
 - 设备 Token 可直接作为 `X-API-Token` / `Authorization: Bearer` 调用 `/v1/*`，使用量计入所属成员
 - 设备 Token 独立存放在 `device_tokens` 表；成员在手机 / 桌面端「重置 Token」只轮换 `users.api_token_hash`，不影响已登录的电视
 - 想踢掉某台电视，用设备列表接口逐个删除即可
+
+---
+
+## 14. 公告
+
+管理台「公告」页维护，默认关闭；用于向 Web / 桌面端展示站点通知。
+
+- `GET /api/announcement`（公开）：返回 `{enabled,title,content,link,updated_at}`
+- `GET /admin/api/announcement`（管理员）：同上
+- `PUT /admin/api/announcement`（管理员）：局部更新 `{enabled?,title?,content?,link?}`
+
+```json
+{
+  "code": 0,
+  "data": {
+    "enabled": true,
+    "title": "维护通知",
+    "content": "今晚 23:00 进行维护，预计 10 分钟。",
+    "link": "https://example.com/notice",
+    "updated_at": 1730000000
+  }
+}
+```
+
+- `enabled=false` 时公开接口仍返回内容，客户端不应展示
+- 标题 ≤100 字、内容 ≤4000 字、链接 ≤500 字符；链接需以 `http://`、`https://` 或 `/` 开头（留空表示无链接）
+- 每次保存都会更新 `updated_at`
+
+---
+
+## 15. 意见反馈
+
+新表 `feedback`（v5 迁移）：`id, user_id, username, contact, content, client, version, logs, status, reply, created_at, updated_at`。
+
+### POST /api/feedback
+
+公开；登录用户（`qr_session` Cookie 或成员 / 设备 Token）会自动关联账号。按 IP 限流（10 次/分钟）。
+
+```json
+{
+  "content": "搜索接口偶尔 502，附上日志",
+  "contact": "QQ 12345678",
+  "client": "desktop",
+  "version": "5.8.0",
+  "logs": "可选，日志文本，UTF-8 不超过 200KB"
+}
+```
+
+- `content`：必填，1~4000 字
+- `contact`：可选，≤200 字
+- `client`：`desktop` / `web` / `android` / `tv`，默认 `web`
+- `version`：客户端版本，可选，≤64 字符
+- `logs`：可选，≤200KB
+
+返回新建的反馈（不含 `logs`）：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "id": 1, "user_id": null, "username": "", "contact": "QQ 12345678",
+    "content": "搜索接口偶尔 502，附上日志", "client": "desktop", "version": "5.8.0",
+    "status": "open", "reply": "", "created_at": 1730000000, "updated_at": 1730000000
+  }
+}
+```
+
+若管理台已配置 SMTP（`smtp_host`）与收件人（`alert_to`），会异步给管理员发邮件通知（不阻塞响应，失败只记日志）。
+
+### GET /api/feedback/mine
+
+需登录。返回当前用户提交的反馈列表（时间倒序，不含 `logs`），包含 `status` 与管理员 `reply`。
+
+### 管理台接口（管理员）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/admin/api/feedback?status=` | 列表（时间倒序，不含 logs），`status` 可选 |
+| GET | `/admin/api/feedback/{id}` | 详情（含 `logs`） |
+| PUT | `/admin/api/feedback/{id}` | 更新 `{status?, reply?}` |
+
+状态：
+
+| status | 含义 |
+|---|---|
+| `open` | 待处理（新建默认） |
+| `replied` | 已回复 |
+| `adopted` | 已采纳 |
+| `closed` | 已关闭 |
+
+`reply` ≤4000 字；只传 `reply` 不会自动改状态，管理台“回复并标记已回复”会同时传 `status=replied`。
+
+---
+
+## 16. Web 登录 / 注册 / 头像与跨域
+
+Web 端（如 `http://<ip>:31888` 的本地页面 / 桌面外壳）通过 Cookie 会话调用中转；`fetch` 需带 `credentials: 'include'`，跨域时服务端会反射允许的 `Origin` 并返回 `Access-Control-Allow-Credentials: true`（不使用 `*`）。
+
+### 账号接口
+
+以下为现有 `/api/auth/*` 的 Web 别名，行为完全一致，均写/读 `qr_session` Cookie：
+
+| 方法 | 路径 | 别名 | 说明 |
+|---|---|---|---|
+| POST | `/api/login` | `/api/auth/login` | `{username,password}`，成功后写 Cookie，返回用户公开信息 |
+| POST | `/api/register` | `/api/auth/register` | `{username,password,nickname?}`，创建成员并自动登录 |
+| GET | `/api/me` | `/api/auth/me` | 返回 `{user, usage, qq, bili}`；`/api/me` 同时把 `user` 字段平铺到顶层便于 Web 直接读取，且兼容成员 Token |
+| POST | `/api/logout` | `/api/auth/logout` | 清除会话与 Cookie |
+
+- 注册：用户名 3~32 位（字母、数字、下划线、短横线或中文），密码至少 8 位，角色固定为成员；用户名已存在返回 400；按 IP 限流（10 次/分钟）
+- `/api/me` 的 `data.user.avatar_url` 始终有值（没有上传头像时指向默认 SVG）；`data.avatar_url` 等平铺字段等价可用
+- 会话 Cookie：`qr_session`，`HttpOnly`、`SameSite=Lax`、`Path=/`，有效期默认 72 小时（`RELAY_SESSION_TTL`）
+
+### 头像
+
+- `GET /api/avatar/{user_id}`：公开。有头像返回对应图片（缓存 1 天）；没有头像或用户不存在时返回默认 SVG（`image/svg+xml`）
+- `POST /api/me/avatar`：需登录。JSON 传 base64，PNG / JPEG / WebP，解码后 ≤2MB：
+
+```json
+{ "image": "data:image/png;base64,iVBORw0KGgo..." }
+```
+
+  也兼容 `avatar`、`data`、`base64` 字段名；不带 data URL 前缀的纯 base64 同样可用。保存为 `data/avatars/<user_id>.<ext>`，返回 `{avatar_url, updated_at}`。
+- `POST /api/me/qq-avatar`：需登录。`{ "uin": "123456" }`（5~12 位数字）。服务端请求 `https://q1.qlogo.cn/g?b=qq&nk=<uin>&s=640` 拉取并保存为头像，返回 `{avatar_url, updated_at}`；拉取失败或非图片返回 400。
+- 旧版 `POST /api/auth/avatar`（请求体为图片原始字节，支持 GIF）继续可用。
+
+### CORS
+
+`allow_origin_regex` 反射以下来源（允许携带凭据）：
+
+- `http://localhost[:port]`、`http://127.0.0.1[:port]`、`http://0.0.0.0[:port]`、`http://[::1][:port]`
+- `http://<内网 IPv4>[:port]`（`10.*`、`192.168.*`、`172.16-31.*`）
+- 任意主机上的 `:31888` 端口（本地 Web 调试页）
+- `null`（`file://` 桌面外壳）
+
+允许方法 `GET/POST/PUT/PATCH/DELETE/OPTIONS/HEAD`，允许所有请求头，暴露 `content-range`、`accept-ranges`、`content-length`、`x-response-time`。

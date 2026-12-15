@@ -18,6 +18,7 @@ const showSponsor = ref(false)
       </router-link>
       <nav class="site-nav">
         <router-link to="/docs">文档</router-link>
+        <router-link to="/download">下载</router-link>
         <a href="/admin/">管理台</a>
         <router-link v-if="state.user" to="/me">{{ state.user.username }}</router-link>
         <router-link v-else to="/login">登录</router-link>

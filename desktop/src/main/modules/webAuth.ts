@@ -1,0 +1,517 @@
+import { randomBytes } from 'crypto';
+import type { Application, Request, Response } from 'express';
+
+import { getStore } from './config';
+
+/**
+ * Web 端同源登录代理。
+ *
+ * relay 的会话 Cookie（qr_session）是 SameSite=Lax，局域网 Web 页面（例如
+ * http://192.168.x.x:31888）直接请求 relay 属于跨站，Cookie 无法带上。
+ * 因此桌面端在本地保存一份 webSessionId -> relayCookie 的映射，Web 只持有
+ * 本地 HttpOnly Cookie `yy_web_session`，由桌面端代带到 relay。
+ */
+
+const SESSION_COOKIE_NAME = 'yy_web_session';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_SESSIONS = 2000;
+
+type WebSession = {
+  relayCookie: string;
+  user?: Record<string, any>;
+  createdAt: number;
+  lastUsedAt: number;
+};
+
+type RelayResult = {
+  status: number;
+  payload: any;
+  setCookies: string[];
+};
+
+const sessions = new Map<string, WebSession>();
+
+class RelayAuthError extends Error {
+  status: number;
+
+  constructor(message: string, status: number = 503) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function getRelayBaseUrl(): string {
+  return String((getStore() as any)?.get('set.qqRelayUrl') || '')
+    .trim()
+    .replace(/\/+$/, '');
+}
+
+function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  if (!header) return cookies;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (!name) continue;
+    try {
+      cookies[name] = decodeURIComponent(value);
+    } catch {
+      cookies[name] = value;
+    }
+  }
+  return cookies;
+}
+
+function pruneSessions(): void {
+  const now = Date.now();
+  for (const [id, session] of sessions) {
+    if (now - session.lastUsedAt > SESSION_TTL_MS) sessions.delete(id);
+  }
+  if (sessions.size <= MAX_SESSIONS) return;
+  const oldest = [...sessions.entries()]
+    .sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt)
+    .slice(0, sessions.size - MAX_SESSIONS);
+  for (const [id] of oldest) sessions.delete(id);
+}
+
+function getLocalSession(req: Request): { id: string; session: WebSession } | null {
+  pruneSessions();
+  const id = parseCookieHeader(req.headers.cookie)[SESSION_COOKIE_NAME];
+  if (!id) return null;
+  const session = sessions.get(id);
+  if (!session) return null;
+  session.lastUsedAt = Date.now();
+  return { id, session };
+}
+
+function createSession(
+  relayCookie: string,
+  user?: Record<string, any>
+): { id: string; session: WebSession } {
+  pruneSessions();
+  const id = randomBytes(32).toString('hex');
+  const now = Date.now();
+  const session: WebSession = {
+    relayCookie,
+    user,
+    createdAt: now,
+    lastUsedAt: now
+  };
+  sessions.set(id, session);
+  return { id, session };
+}
+
+function buildSessionCookie(id: string, maxAgeSeconds: number): string {
+  return `${SESSION_COOKIE_NAME}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+}
+
+function clearSessionCookie(res: Response): void {
+  res.setHeader('Set-Cookie', buildSessionCookie('', 0));
+}
+
+function setSessionCookie(res: Response, id: string): void {
+  res.setHeader('Set-Cookie', buildSessionCookie(id, Math.floor(SESSION_TTL_MS / 1000)));
+}
+
+function getSetCookieHeaders(response: any): string[] {
+  const headers: any = response.headers;
+  if (typeof headers.getSetCookie === 'function') {
+    return headers.getSetCookie() as string[];
+  }
+  const single = headers.get('set-cookie');
+  return single ? [String(single)] : [];
+}
+
+function toRelayCookieHeader(setCookies: string[]): string {
+  return setCookies
+    .map((item) => String(item).split(';')[0].trim())
+    .filter(Boolean)
+    .join('; ');
+}
+
+async function callRelay(
+  method: string,
+  pathname: string,
+  options: { body?: unknown; relayCookie?: string; timeoutMs?: number } = {}
+): Promise<RelayResult> {
+  const baseUrl = getRelayBaseUrl();
+  if (!baseUrl) {
+    throw new RelayAuthError('未配置中转服务地址，请先在桌面端设置中转地址');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15000);
+  try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (options.relayCookie) headers.Cookie = options.relayCookie;
+    const response = await fetch(`${baseUrl}${pathname}`, {
+      method,
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal
+    });
+    const text = await response.text();
+    let payload: any = null;
+    try {
+      payload = text ? JSON.parse(text) : null;
+    } catch {
+      payload = null;
+    }
+    return {
+      status: response.status,
+      payload,
+      setCookies: getSetCookieHeaders(response)
+    };
+  } catch (error) {
+    if (error instanceof RelayAuthError) throw error;
+    throw new RelayAuthError(
+      `无法连接中转服务：${error instanceof Error ? error.message : String(error)}`,
+      503
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return '';
+}
+
+const SENSITIVE_USER_KEYS = new Set([
+  'password',
+  'passwd',
+  'passwordHash',
+  'password_hash',
+  'token',
+  'accessToken',
+  'access_token',
+  'refreshToken',
+  'refresh_token',
+  'apiToken',
+  'api_token',
+  'secret',
+  'cookie',
+  'session'
+]);
+
+function sanitizeUser(user: Record<string, any>): Record<string, any> {
+  const clean: Record<string, any> = {};
+  for (const [key, value] of Object.entries(user || {})) {
+    if (SENSITIVE_USER_KEYS.has(key)) continue;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+function extractUser(payload: any): Record<string, any> {
+  const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  if (!data || typeof data !== 'object') return {};
+  if (data.user && typeof data.user === 'object') return sanitizeUser(data.user);
+  if (data.profile && typeof data.profile === 'object') return sanitizeUser(data.profile);
+  const user: Record<string, any> = { ...data };
+  delete user.code;
+  delete user.message;
+  delete user.msg;
+  delete user.success;
+  return sanitizeUser(user);
+}
+
+function hasUserIdentity(user: Record<string, any>): boolean {
+  return Boolean(user && (user.id || user.username || user.nickname || user.name));
+}
+
+function getRelayFailure(result: RelayResult): { status: number; message: string } | null {
+  const rawCode = Number(result.payload?.code);
+  const codeFailure =
+    Number.isFinite(rawCode) && rawCode !== 0 && rawCode !== 200 && rawCode !== 201;
+  if (result.status < 400 && !codeFailure) return null;
+  let status = result.status >= 400 ? result.status : rawCode;
+  if (!(status >= 400 && status < 600)) status = 400;
+  const message =
+    firstString(result.payload?.message, result.payload?.msg, result.payload?.error) ||
+    (status === 401 ? '未登录或登录已过期' : '中转服务返回错误');
+  return { status, message };
+}
+
+function sendFailure(res: Response, status: number, message: string): void {
+  res.status(status).json({ success: false, code: status, message });
+}
+
+function sendUserSuccess(
+  res: Response,
+  user: Record<string, any>,
+  extra: Record<string, unknown> = {}
+): void {
+  res.json({
+    success: true,
+    code: 0,
+    user,
+    data: { user },
+    ...extra
+  });
+}
+
+async function fetchMeUser(relayCookie: string): Promise<Record<string, any>> {
+  try {
+    const me = await callRelay('GET', '/api/me', { relayCookie });
+    if (getRelayFailure(me)) return {};
+    return extractUser(me.payload);
+  } catch {
+    return {};
+  }
+}
+
+async function loginAgainstRelay(
+  username: string,
+  password: string
+): Promise<{ relayCookie: string; user: Record<string, any> } | null> {
+  const result = await callRelay('POST', '/api/login', {
+    body: { username, password }
+  });
+  const failure = getRelayFailure(result);
+  if (failure) {
+    throw new RelayAuthError(failure.message, failure.status);
+  }
+  const relayCookie = toRelayCookieHeader(result.setCookies);
+  if (!relayCookie) {
+    throw new RelayAuthError('中转登录成功但未返回会话 Cookie', 502);
+  }
+  let user = extractUser(result.payload);
+  if (!hasUserIdentity(user)) {
+    user = { ...user, ...(await fetchMeUser(relayCookie)) };
+  }
+  return { relayCookie, user };
+}
+
+async function handleLogin(req: Request, res: Response): Promise<void> {
+  const username = String(req.body?.username ?? '').trim();
+  const password = String(req.body?.password ?? '');
+  if (!username || !password) {
+    sendFailure(res, 400, '请输入用户名和密码');
+    return;
+  }
+  try {
+    const login = await loginAgainstRelay(username, password);
+    if (!login) {
+      sendFailure(res, 401, '登录失败');
+      return;
+    }
+    const { id } = createSession(login.relayCookie, login.user);
+    setSessionCookie(res, id);
+    sendUserSuccess(res, login.user);
+  } catch (error) {
+    if (error instanceof RelayAuthError) {
+      sendFailure(res, error.status, error.message);
+    } else {
+      sendFailure(res, 503, error instanceof Error ? error.message : '登录失败');
+    }
+  }
+}
+
+async function handleRegister(req: Request, res: Response): Promise<void> {
+  const username = String(req.body?.username ?? '').trim();
+  const password = String(req.body?.password ?? '');
+  const email = String(req.body?.email ?? '').trim();
+  if (!username || !password) {
+    sendFailure(res, 400, '请输入用户名和密码');
+    return;
+  }
+  try {
+    const body: Record<string, string> = { username, password };
+    if (email) body.email = email;
+    const result = await callRelay('POST', '/api/register', { body });
+    const failure = getRelayFailure(result);
+    if (failure) {
+      sendFailure(res, failure.status, failure.message);
+      return;
+    }
+    let relayCookie = toRelayCookieHeader(result.setCookies);
+    let user = extractUser(result.payload);
+    // 部分 relay 版本注册后不会自动下发会话，注册成功后补一次登录
+    if (!relayCookie) {
+      const login = await loginAgainstRelay(username, password);
+      if (!login) {
+        sendFailure(res, 502, '注册成功，但未能自动登录');
+        return;
+      }
+      relayCookie = login.relayCookie;
+      user = { ...user, ...login.user };
+    } else if (!hasUserIdentity(user)) {
+      user = { ...user, ...(await fetchMeUser(relayCookie)) };
+    }
+    const { id } = createSession(relayCookie, user);
+    setSessionCookie(res, id);
+    sendUserSuccess(res, user);
+  } catch (error) {
+    if (error instanceof RelayAuthError) {
+      sendFailure(res, error.status, error.message);
+    } else {
+      sendFailure(res, 503, error instanceof Error ? error.message : '注册失败');
+    }
+  }
+}
+
+async function handleMe(req: Request, res: Response): Promise<void> {
+  const local = getLocalSession(req);
+  if (!local) {
+    sendFailure(res, 401, '未登录');
+    return;
+  }
+  try {
+    const result = await callRelay('GET', '/api/me', {
+      relayCookie: local.session.relayCookie
+    });
+    const failure = getRelayFailure(result);
+    if (failure) {
+      if (failure.status === 401) {
+        sessions.delete(local.id);
+        clearSessionCookie(res);
+      }
+      sendFailure(res, failure.status, failure.message);
+      return;
+    }
+    if (result.setCookies.length > 0) {
+      local.session.relayCookie = toRelayCookieHeader(result.setCookies);
+    }
+    const user = extractUser(result.payload);
+    local.session.user = user;
+    sendUserSuccess(res, user);
+  } catch (error) {
+    if (error instanceof RelayAuthError) {
+      sendFailure(res, error.status, error.message);
+    } else {
+      sendFailure(res, 503, error instanceof Error ? error.message : '获取用户信息失败');
+    }
+  }
+}
+
+async function handleLogout(req: Request, res: Response): Promise<void> {
+  const local = getLocalSession(req);
+  if (!local) {
+    clearSessionCookie(res);
+    res.json({ success: true });
+    return;
+  }
+  sessions.delete(local.id);
+  clearSessionCookie(res);
+  try {
+    const result = await callRelay('POST', '/api/logout', {
+      relayCookie: local.session.relayCookie
+    });
+    const failure = getRelayFailure(result);
+    if (failure) {
+      sendFailure(res, failure.status, failure.message);
+      return;
+    }
+    res.json({ success: true });
+  } catch (error) {
+    if (error instanceof RelayAuthError) {
+      sendFailure(res, error.status, error.message);
+    } else {
+      sendFailure(res, 503, error instanceof Error ? error.message : '退出登录失败');
+    }
+  }
+}
+
+async function handleAvatarUpdate(
+  req: Request,
+  res: Response,
+  relayPath: string,
+  buildBody: (body: any) => Record<string, unknown> | null
+): Promise<void> {
+  const local = getLocalSession(req);
+  if (!local) {
+    sendFailure(res, 401, '未登录');
+    return;
+  }
+  const body = buildBody(req.body || {});
+  if (!body) {
+    sendFailure(res, 400, '缺少必要的参数');
+    return;
+  }
+  try {
+    const result = await callRelay('POST', relayPath, {
+      relayCookie: local.session.relayCookie,
+      body
+    });
+    const failure = getRelayFailure(result);
+    if (failure) {
+      if (failure.status === 401) {
+        sessions.delete(local.id);
+        clearSessionCookie(res);
+      }
+      sendFailure(res, failure.status, failure.message);
+      return;
+    }
+    if (result.setCookies.length > 0) {
+      local.session.relayCookie = toRelayCookieHeader(result.setCookies);
+    }
+    let user: Record<string, any> = {
+      ...(local.session.user || {}),
+      ...extractUser(result.payload)
+    };
+    let avatarUrl = firstString(
+      user.avatar_url,
+      user.avatarUrl,
+      result.payload?.data?.avatar_url,
+      result.payload?.avatar_url
+    );
+    if (!avatarUrl) {
+      const meUser = await fetchMeUser(local.session.relayCookie);
+      if (Object.keys(meUser).length > 0) {
+        user = { ...user, ...meUser };
+        avatarUrl = firstString(user.avatar_url, user.avatarUrl);
+      }
+    }
+    if (avatarUrl) user.avatar_url = avatarUrl;
+    local.session.user = user;
+    sendUserSuccess(res, user, { avatar_url: avatarUrl });
+  } catch (error) {
+    if (error instanceof RelayAuthError) {
+      sendFailure(res, error.status, error.message);
+    } else {
+      sendFailure(res, 503, error instanceof Error ? error.message : '更新头像失败');
+    }
+  }
+}
+
+/** 注册 /api/auth/* 同源代理路由（供远程控制服务器与 QQ 中转适配层复用） */
+export function registerWebAuthRoutes(appInstance: Application): void {
+  appInstance.post('/api/auth/login', (req, res) => {
+    void handleLogin(req, res);
+  });
+
+  appInstance.post('/api/auth/register', (req, res) => {
+    void handleRegister(req, res);
+  });
+
+  appInstance.get('/api/auth/me', (req, res) => {
+    void handleMe(req, res);
+  });
+
+  appInstance.post('/api/auth/logout', (req, res) => {
+    void handleLogout(req, res);
+  });
+
+  appInstance.post('/api/auth/avatar', (req, res) => {
+    void handleAvatarUpdate(req, res, '/api/me/avatar', (body) => {
+      const payload: Record<string, unknown> = {};
+      if (body.image !== undefined) payload.image = body.image;
+      if (body.data !== undefined) payload.data = body.data;
+      return Object.keys(payload).length > 0 ? payload : null;
+    });
+  });
+
+  appInstance.post('/api/auth/qq-avatar', (req, res) => {
+    void handleAvatarUpdate(req, res, '/api/me/qq-avatar', (body) => {
+      const uin = String(body.uin ?? '').trim();
+      return uin ? { uin } : null;
+    });
+  });
+}

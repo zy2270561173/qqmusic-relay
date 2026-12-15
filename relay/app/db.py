@@ -147,7 +147,28 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
 """
 
-SCHEMA = SCHEMA + DEVICE_TABLES
+# 意见反馈：用户提交，管理员回复/采纳。
+FEEDBACK_TABLES = """
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    username TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    client TEXT NOT NULL DEFAULT 'web',
+    version TEXT NOT NULL DEFAULT '',
+    logs TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    reply TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status);
+CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at);
+"""
+
+SCHEMA = SCHEMA + DEVICE_TABLES + FEEDBACK_TABLES
 
 _path: Path | None = None
 
@@ -207,7 +228,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # v4: 电视扫码登录（一次性登录码 + 每设备 Token），老库补建表
     if version < 4:
         conn.executescript(DEVICE_TABLES)
-    conn.execute("PRAGMA user_version = 4")
+    # v5: 意见反馈
+    if version < 5:
+        conn.executescript(FEEDBACK_TABLES)
+    conn.execute("PRAGMA user_version = 5")
 
 
 def _run_execute(sql: str, params: Sequence[Any]) -> int:

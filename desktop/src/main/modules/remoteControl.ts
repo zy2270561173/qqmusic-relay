@@ -16,7 +16,9 @@ import {
   getEqualizerPresetGains
 } from '../../shared/equalizerPresets';
 import { getStore } from './config';
+import { fetchAnnouncement, submitFeedback } from './support';
 import { changeSystemVolume, getSystemVolume, setSystemVolume } from './systemVolume';
+import { registerWebAuthRoutes } from './webAuth';
 
 // 定义远程控制相关接口
 export interface RemoteControlConfig {
@@ -49,6 +51,7 @@ let discoveryTimer: NodeJS.Timeout | null = null;
 let app: express.Application | null = null;
 let httpServer: http.Server | null = null;
 let wsServer: WebSocketServer | null = null;
+let chatServer: WebSocketServer | null = null;
 let stateBroadcastTimer: NodeJS.Timeout | null = null;
 let activeConfig: RemoteControlConfig | null = null;
 let mainWindowRef: Electron.BrowserWindow | null = null;
@@ -60,12 +63,222 @@ let playPosition = 0;
 let playDuration = 0;
 /** 渲染层上报的内置音量（0-1） */
 let builtinVolume = 1;
+let builtinMuted = false;
 /** 桌面端均衡器状态（由渲染层上报，远程页读取/修改） */
 let equalizerState: { enabled: boolean; preset: string; gains: Record<string, number> } = {
   enabled: false,
   preset: 'flat',
   gains: getEqualizerPresetGains('flat')
 };
+
+// ==================== 局域网聊天室 ====================
+type ChatMessage = {
+  id: number;
+  name: string;
+  avatar: string;
+  text: string;
+  emoji: string;
+  time: number;
+};
+
+type ChatClientState = {
+  name: string;
+  avatar: string;
+  lastMessageAt: number;
+};
+
+const CHAT_HISTORY_LIMIT = 50;
+const CHAT_TEXT_MAX_LENGTH = 300;
+const CHAT_NAME_MAX_LENGTH = 20;
+const CHAT_AVATAR_MAX_LENGTH = 500;
+const CHAT_RATE_LIMIT_MS = 1000;
+const CHAT_DEFAULT_NAME = '访客';
+const CHAT_EMOJI_CODE_PATTERN = /^[a-z0-9_-]{1,40}$/;
+
+const chatHistory: ChatMessage[] = [];
+const chatClientStates = new WeakMap<WebSocket, ChatClientState>();
+let chatMessageSeq = 0;
+
+type ChatEmojiFile = { code: string; label: string; filePath: string };
+let chatEmojiCache: ChatEmojiFile[] | null = null;
+
+function getChatEmojiDirectories(): string[] {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'chat-emojis') : '',
+    process.resourcesPath ? path.join(process.resourcesPath, 'resources', 'chat-emojis') : '',
+    path.join(electronApp.getAppPath(), 'resources', 'chat-emojis'),
+    path.join(electronApp.getAppPath(), 'out', 'renderer', 'chat-emojis'),
+    path.join(process.cwd(), 'resources', 'chat-emojis'),
+    path.join(__dirname, '../../resources/chat-emojis'),
+    path.join(__dirname, '../renderer/chat-emojis')
+  ].filter(Boolean);
+  return [...new Set(candidates)];
+}
+
+function loadChatEmojis(): ChatEmojiFile[] {
+  if (chatEmojiCache) return chatEmojiCache;
+  for (const dir of getChatEmojiDirectories()) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      const manifestPath = path.join(dir, 'manifest.json');
+      const entries: ChatEmojiFile[] = [];
+      if (fs.existsSync(manifestPath)) {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        const list = Array.isArray(manifest?.emojis) ? manifest.emojis : [];
+        for (const item of list) {
+          const code = String(item?.code || '').trim();
+          if (!CHAT_EMOJI_CODE_PATTERN.test(code)) continue;
+          const filePath = path.join(dir, `${code}.svg`);
+          if (!fs.existsSync(filePath)) continue;
+          entries.push({
+            code,
+            label: String(item?.label || code),
+            filePath
+          });
+        }
+      } else {
+        for (const fileName of fs.readdirSync(dir)) {
+          if (!fileName.toLowerCase().endsWith('.svg')) continue;
+          const code = fileName.slice(0, -4).toLowerCase();
+          if (!CHAT_EMOJI_CODE_PATTERN.test(code)) continue;
+          entries.push({ code, label: code, filePath: path.join(dir, fileName) });
+        }
+      }
+      if (entries.length > 0) {
+        chatEmojiCache = entries;
+        return entries;
+      }
+    } catch (error) {
+      console.warn('[chat] 读取表情包目录失败:', dir, error);
+    }
+  }
+  chatEmojiCache = [];
+  return chatEmojiCache;
+}
+
+function sendChat(client: WebSocket, payload: unknown): void {
+  try {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(JSON.stringify(payload));
+    }
+  } catch {
+    // 连接已断开
+  }
+}
+
+function sendChatError(client: WebSocket, error: string): void {
+  sendChat(client, { type: 'chat:error', error });
+}
+
+function sendChatHistory(client: WebSocket): void {
+  sendChat(client, { type: 'chat:history', messages: chatHistory.slice(-CHAT_HISTORY_LIMIT) });
+}
+
+function normalizeChatName(raw: unknown): string {
+  const name = String(raw ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim();
+  if (!name) return CHAT_DEFAULT_NAME;
+  return name.slice(0, CHAT_NAME_MAX_LENGTH);
+}
+
+function normalizeChatAvatar(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .slice(0, CHAT_AVATAR_MAX_LENGTH);
+}
+
+function broadcastChatMessage(message: ChatMessage): void {
+  if (!chatServer) return;
+  for (const client of chatServer.clients) {
+    sendChat(client, { type: 'chat:message', message });
+  }
+}
+
+function handleChatClientMessage(client: WebSocket, state: ChatClientState, raw: string): void {
+  let message: any;
+  try {
+    message = JSON.parse(raw);
+  } catch {
+    sendChatError(client, '消息格式错误');
+    return;
+  }
+  if (!message || typeof message !== 'object') {
+    sendChatError(client, '消息格式错误');
+    return;
+  }
+
+  const type = String(message.type || '');
+  if (type === 'chat:join') {
+    state.name = normalizeChatName(message.name);
+    state.avatar = normalizeChatAvatar(message.avatar);
+    sendChatHistory(client);
+    return;
+  }
+
+  if (type === 'chat:history') {
+    sendChatHistory(client);
+    return;
+  }
+
+  if (type === 'chat:message') {
+    const now = Date.now();
+    if (state.lastMessageAt && now - state.lastMessageAt < CHAT_RATE_LIMIT_MS) {
+      sendChatError(client, '发送太快了，请稍后再试');
+      return;
+    }
+
+    const text = typeof message.text === 'string' ? message.text.trim() : '';
+    const textLength = Array.from(text).length;
+    if (textLength < 1 || textLength > CHAT_TEXT_MAX_LENGTH) {
+      sendChatError(client, `消息内容需为 1-${CHAT_TEXT_MAX_LENGTH} 字`);
+      return;
+    }
+
+    let emoji = '';
+    if (message.emoji !== undefined && message.emoji !== null) {
+      if (typeof message.emoji !== 'string') {
+        sendChatError(client, '表情参数不合法');
+        return;
+      }
+      emoji = message.emoji.trim().slice(0, 40);
+    }
+
+    state.lastMessageAt = now;
+    const chatMessage: ChatMessage = {
+      id: ++chatMessageSeq,
+      name: state.name || CHAT_DEFAULT_NAME,
+      avatar: state.avatar || '',
+      text,
+      emoji,
+      time: now
+    };
+    chatHistory.push(chatMessage);
+    if (chatHistory.length > CHAT_HISTORY_LIMIT) {
+      chatHistory.splice(0, chatHistory.length - CHAT_HISTORY_LIMIT);
+    }
+    broadcastChatMessage(chatMessage);
+    return;
+  }
+
+  sendChatError(client, '未知的消息类型');
+}
+
+function handleChatConnection(client: WebSocket): void {
+  const state: ChatClientState = {
+    name: CHAT_DEFAULT_NAME,
+    avatar: '',
+    lastMessageAt: 0
+  };
+  chatClientStates.set(client, state);
+  client.on('message', (raw) => {
+    const currentState = chatClientStates.get(client) || state;
+    handleChatClientMessage(client, currentState, raw.toString());
+  });
+  client.on('error', () => {
+    // 连接异常由 close 处理
+  });
+}
 
 // 获取本地IP地址
 function getLocalIpAddresses(): string[] {
@@ -206,13 +419,16 @@ function setBuiltinVolume(value: number) {
   const next = Number(value);
   if (!Number.isFinite(next)) throw new Error('内置音量参数不合法');
   builtinVolume = Math.max(0, Math.min(1, next));
+  // 主动设置音量即视为取消静音（>0 时）
+  builtinMuted = builtinVolume <= 0.001;
   requireMainWindow().webContents.send('remote:set-volume', { value: builtinVolume });
   return builtinVolume;
 }
 
-/** 内置音量未满 -> 调内置；已满 -> 调系统音量 */
+/** 内置音量未满 -> 调内置；已满且未静音 -> 调系统音量 */
 function adjustVolume(direction: 'up' | 'down') {
-  if (builtinVolume < 0.995) {
+  // 静音状态只调应用内音量，绝不动系统音量
+  if (builtinMuted || builtinVolume < 0.995) {
     sendShortcut(direction === 'up' ? 'volumeUp' : 'volumeDown');
     return {
       target: 'builtin' as const,
@@ -220,7 +436,7 @@ function adjustVolume(direction: 'up' | 'down') {
       systemVolume: getSystemVolume()
     };
   }
-  const systemVolume = changeSystemVolume(direction === 'up' ? 5 : -5);
+  const systemVolume = changeSystemVolume(direction === 'up' ? 2 : -2);
   return { target: 'system' as const, builtinVolume, systemVolume };
 }
 
@@ -398,6 +614,7 @@ export function initializeRemoteControl(mainWindow: Electron.BrowserWindow) {
     const value = Number(payload?.value);
     if (!Number.isFinite(value)) return;
     builtinVolume = Math.max(0, Math.min(1, value));
+    builtinMuted = payload?.muted === true || builtinVolume <= 0.001;
     broadcastState();
   });
 
@@ -482,7 +699,38 @@ function startServer(config: RemoteControlConfig) {
   // 启动 HTTP + WebSocket
   try {
     httpServer = http.createServer(app);
-    wsServer = new WebSocketServer({ server: httpServer, path: '/ws' });
+    wsServer = new WebSocketServer({ noServer: true });
+    chatServer = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+    // 同一个 HTTP 服务器承载 /ws（远程控制）与 /ws/chat（局域网聊天室）
+    httpServer.on('upgrade', (request, socket, head) => {
+      let pathname = '';
+      try {
+        pathname = new URL(request.url || '/', 'http://localhost').pathname;
+      } catch {
+        socket.destroy();
+        return;
+      }
+      if (pathname === '/ws' && wsServer) {
+        wsServer.handleUpgrade(request, socket, head, (client) => {
+          wsServer?.emit('connection', client, request);
+        });
+        return;
+      }
+      if (pathname === '/ws/chat' && chatServer) {
+        const clientIp = (request.socket.remoteAddress || '').replace(/^::ffff:/, '');
+        if (config.allowedIps.length > 0 && !config.allowedIps.includes(clientIp)) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        chatServer.handleUpgrade(request, socket, head, (client) => {
+          chatServer?.emit('connection', client, request);
+        });
+        return;
+      }
+      socket.destroy();
+    });
 
     wsServer.on('connection', (client, request) => {
       const clientIp = (request.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -520,6 +768,10 @@ function startServer(config: RemoteControlConfig) {
       });
     });
 
+    chatServer.on('connection', (client) => {
+      handleChatConnection(client);
+    });
+
     // 每 500ms 广播一次状态（状态变化时也会主动广播）
     stateBroadcastTimer = setInterval(broadcastState, 500);
 
@@ -537,6 +789,21 @@ function startServer(config: RemoteControlConfig) {
           /* 已关闭 */
         }
         wsServer = null;
+      }
+      if (chatServer) {
+        chatServer.clients.forEach((client) => {
+          try {
+            client.close();
+          } catch {
+            /* 已关闭 */
+          }
+        });
+        try {
+          chatServer.close();
+        } catch {
+          /* 已关闭 */
+        }
+        chatServer = null;
       }
       if (stateBroadcastTimer) {
         clearInterval(stateBroadcastTimer);
@@ -573,6 +840,21 @@ function stopServer() {
       /* 已关闭 */
     }
     wsServer = null;
+  }
+  if (chatServer) {
+    chatServer.clients.forEach((client) => {
+      try {
+        client.close();
+      } catch {
+        /* 已关闭 */
+      }
+    });
+    try {
+      chatServer.close();
+    } catch {
+      /* 已关闭 */
+    }
+    chatServer = null;
   }
   if (httpServer) {
     httpServer.close();
@@ -708,6 +990,9 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       priority: config.priority || 'next',
       remoteEnabled: true,
       musicSource: store.get('set.musicSource') || 'netease',
+      relayBase: String(store.get('set.qqRelayUrl') || '')
+        .trim()
+        .replace(/\/+$/, ''),
       version: 1
     });
   });
@@ -1055,6 +1340,90 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     } catch (error) {
       console.error('获取赞助信息失败:', error);
       res.json({ enabled: false });
+    }
+  });
+
+  // 公告：转发中转公开公告（远程页面 / App 使用）
+  app.get('/api/announcement', async (_, res) => {
+    try {
+      res.json(await fetchAnnouncement());
+    } catch (error) {
+      console.error('获取公告失败:', error);
+      res.json({ enabled: false, title: '公告', content: '', link: '', updated_at: '' });
+    }
+  });
+
+  // 意见反馈：转发中转（自动带版本 / 客户端 / 日志）
+  app.post('/api/feedback', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const result = await submitFeedback({
+        content: body.content,
+        contact: body.contact,
+        includeLogs:
+          body.includeLogs !== undefined
+            ? body.includeLogs
+            : body.include_logs !== undefined
+              ? body.include_logs
+              : false,
+        client: body.client || 'web',
+        logs: body.logs
+      });
+      if (!result.success) {
+        res.status(result.code >= 400 && result.code < 600 ? result.code : 400).json({
+          success: false,
+          code: result.code,
+          message: result.message || '提交反馈失败'
+        });
+        return;
+      }
+      res.json({ success: true, code: 200, message: '已收到反馈', data: result.data ?? null });
+    } catch (error) {
+      console.error('提交反馈失败:', error);
+      res.status(500).json({
+        success: false,
+        code: 500,
+        message: error instanceof Error ? error.message : '提交反馈失败'
+      });
+    }
+  });
+
+  // Web 同源登录 / 注册 / 头像代理（Cookie 由桌面端代持，解决 relay SameSite=Lax 跨站问题）
+  registerWebAuthRoutes(app);
+
+  // 聊天室内置表情包列表与图片
+  app.get('/api/chat/emojis', (_req, res) => {
+    try {
+      const emojis = loadChatEmojis().map((emoji) => ({
+        code: emoji.code,
+        label: emoji.label,
+        url: `/api/chat/emoji/${encodeURIComponent(emoji.code)}`
+      }));
+      res.json({ emojis });
+    } catch (error) {
+      console.error('读取表情包列表失败:', error);
+      res.json({ emojis: [] });
+    }
+  });
+
+  app.get('/api/chat/emoji/:code', (req, res) => {
+    const code = String(req.params.code || '').toLowerCase();
+    if (!CHAT_EMOJI_CODE_PATTERN.test(code)) {
+      res.status(400).json({ error: '表情编码不合法' });
+      return;
+    }
+    const emoji = loadChatEmojis().find((item) => item.code === code);
+    if (!emoji) {
+      res.status(404).json({ error: '表情不存在' });
+      return;
+    }
+    try {
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(fs.readFileSync(emoji.filePath));
+    } catch (error) {
+      console.error('读取表情图片失败:', error);
+      res.status(500).json({ error: '读取表情图片失败' });
     }
   });
 

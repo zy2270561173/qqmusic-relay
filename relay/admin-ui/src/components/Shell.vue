@@ -14,6 +14,8 @@ const items = [
   { path: '/bili', label: 'B 站', glyph: '▶' },
   { path: '/users', label: '成员', glyph: '☺' },
   { path: '/tokens', label: 'Token', glyph: '⚿' },
+  { path: '/announcement', label: '公告', glyph: '◈' },
+  { path: '/feedback', label: '意见反馈', glyph: '✉' },
   { path: '/docs', label: '对接文档', glyph: '❐' },
   { path: '/logs', label: '请求日志', glyph: '≣' },
   { path: '/settings', label: '系统设置', glyph: '⚙' },

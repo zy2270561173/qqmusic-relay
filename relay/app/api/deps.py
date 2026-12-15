@@ -80,6 +80,19 @@ async def member_auth(request: Request) -> dict[str, Any]:
     raise Unauthorized("请先登录")
 
 
+async def optional_member(request: Request) -> dict[str, Any] | None:
+    """可选登录：有会话 / 成员 / 设备 Token 则返回用户行，否则 None（不抛错）。"""
+    session = await get_session(request.cookies.get(SESSION_COOKIE, ""))
+    if session is not None:
+        user = await users.get_by_id(int(session["user_id"]))
+        if user is not None and user.get("status") == "active":
+            return user
+    kind, user = await tokens.verify_any(request_token(request))
+    if kind == "member" and user is not None:
+        return user
+    return None
+
+
 async def admin_user(request: Request) -> dict[str, Any]:
     row = await get_session(request.cookies.get(ADMIN_COOKIE, ""))
     if row is None:

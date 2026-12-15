@@ -554,6 +554,9 @@ const loadArtistInfo = async () => {
 
   // 加载新数据
   loading.value = true;
+  artistInfo.value = undefined;
+  songs.value = [];
+  albums.value = [];
   try {
     const info = await getArtistDetail(artistId.value);
     if (info.data?.data?.artist) {
@@ -872,6 +875,19 @@ watch(searchKeyword, () => {
     setupObservers();
   });
 });
+
+watch(
+  () => route.params.id,
+  (id) => {
+    if (!id) return;
+    const next = String(id);
+    if (next === previousId.value) return;
+    previousId.value = next;
+    activeTab.value = 'songs';
+    void loadArtistInfo();
+    setupObservers();
+  }
+);
 
 onActivated(() => {
   // 确保当前路由是艺术家详情页

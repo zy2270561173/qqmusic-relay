@@ -118,6 +118,23 @@ data class LanPlaylist(
     val songCount: Int = 0
 )
 
+/** 局域网聊天室表情。 */
+data class ChatEmoji(
+    val code: String,
+    val label: String = "",
+    val url: String = ""
+)
+
+/** 局域网聊天消息。 */
+data class ChatMessage(
+    val id: String,
+    val name: String,
+    val avatar: String = "",
+    val text: String = "",
+    val emoji: String = "",
+    val time: Long = 0L
+)
+
 sealed interface LanState {
     data object Disconnected : LanState
     data object Connecting : LanState

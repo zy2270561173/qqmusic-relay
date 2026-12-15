@@ -1,9 +1,37 @@
 import { app, ipcMain } from 'electron';
 import Store from 'electron-store';
+import * as fs from 'fs';
 import * as path from 'path';
 
 import { createDefaultShortcuts, type ShortcutsConfig } from '../../shared/shortcuts';
 import set from '../set.json';
+
+/** 缓存根目录目录名（D:\\YunYinCache / E:\\YunYinCache / userData/cache） */
+const CACHE_ROOT_NAME = 'YunYinCache';
+const LEGACY_CACHE_ROOT_NAME = 'cache';
+
+/**
+ * 解析默认缓存根目录：
+ * Windows 优先 D 盘，其次 E 盘，都不可用时退回 userData/cache；
+ * 非 Windows 平台沿用 userData/cache。
+ */
+export function resolveDefaultCacheDirectory(): string {
+  if (process.platform === 'win32') {
+    for (const drive of ['D', 'E']) {
+      const root = `${drive}:\\`;
+      if (!fs.existsSync(root)) continue;
+      const candidate = path.join(root, CACHE_ROOT_NAME);
+      try {
+        fs.mkdirSync(candidate, { recursive: true });
+        fs.accessSync(candidate, fs.constants.W_OK);
+        return candidate;
+      } catch {
+        // 该盘不可写，继续尝试下一个盘
+      }
+    }
+  }
+  return path.join(app.getPath('userData'), LEGACY_CACHE_ROOT_NAME);
+}
 
 type SetConfig = {
   isProxy: boolean;
@@ -40,6 +68,8 @@ type SetConfig = {
   diskCacheDir: string;
   diskCacheMaxSizeMB: number;
   diskCacheCleanupPolicy: 'lru' | 'fifo';
+  /** 旧版 userData/cache 是否已迁移到新默认盘（内部标记，不暴露在设置页） */
+  diskCacheDirMigrated?: boolean;
 };
 interface StoreType {
   set: SetConfig;
@@ -61,8 +91,7 @@ export function initializeConfig() {
   });
 
   store.get('set.downloadPath') || store.set('set.downloadPath', app.getPath('downloads'));
-  store.get('set.diskCacheDir') ||
-    store.set('set.diskCacheDir', path.join(app.getPath('userData'), 'cache'));
+  store.get('set.diskCacheDir') || store.set('set.diskCacheDir', resolveDefaultCacheDirectory());
   if (store.get('set.diskCacheMaxSizeMB') === undefined) {
     store.set('set.diskCacheMaxSizeMB', 4096);
   }

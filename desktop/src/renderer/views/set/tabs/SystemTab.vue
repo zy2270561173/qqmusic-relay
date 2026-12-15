@@ -115,6 +115,22 @@
 
     <clear-cache-settings v-model:show="showClearCacheModal" @confirm="clearCache" />
   </setting-section>
+
+  <setting-section v-if="isElectron" :title="t('support.diagnostics.title')">
+    <setting-item
+      :title="t('support.diagnostics.logDirectory')"
+      :description="diagnosticsInfo.logsDirectory || t('support.diagnostics.logDirectoryDesc')"
+    >
+      <template #action>
+        <div class="flex items-center gap-2 max-md:flex-wrap">
+          <s-btn @click="openLogsDirectory">
+            {{ t('support.diagnostics.openLogsDir') }}
+          </s-btn>
+          <s-btn @click="copyLatestLog">{{ t('support.diagnostics.copyLatestLog') }}</s-btn>
+        </div>
+      </template>
+    </setting-item>
+  </setting-section>
 </template>
 
 <script setup lang="ts">
@@ -185,6 +201,11 @@ const diskCacheStats = ref<DiskCacheStats>({
 });
 const applyingDiskCacheConfig = ref(false);
 const switchingCacheDirectory = ref(false);
+const diagnosticsInfo = ref({
+  logsDirectory: '',
+  cacheDirectory: '',
+  latestLog: null as string | null
+});
 
 const cleanupPolicyOptions = computed(() => [
   { label: t('settings.system.cleanupPolicyOptions.lru'), value: 'lru' },
@@ -387,6 +408,7 @@ const selectCacheDirectory = async () => {
       diskCacheCleanupPolicy: result.config.cleanupPolicy
     };
     await refreshDiskCacheStats();
+    await refreshDiagnosticsInfo();
 
     if (action === 'migrate') {
       message.success(
@@ -488,6 +510,44 @@ const clearCache = async (selectedCacheTypes: string[]) => {
   message.success(t('settings.system.messages.clearSuccess'));
 };
 
+const refreshDiagnosticsInfo = async () => {
+  if (!window.electron || !window.api?.getDiagnosticsInfo) return;
+  try {
+    diagnosticsInfo.value = await window.api.getDiagnosticsInfo();
+  } catch (error) {
+    console.error('读取诊断信息失败:', error);
+  }
+};
+
+const openLogsDirectory = async () => {
+  if (!window.api?.openLogsDirectory) return;
+  try {
+    const result = await window.api.openLogsDirectory();
+    if (!result?.success) {
+      message.error(result?.error || t('support.diagnostics.openFailed'));
+    }
+  } catch (error) {
+    console.error('打开日志目录失败:', error);
+    message.error(t('support.diagnostics.openFailed'));
+  }
+};
+
+const copyLatestLog = async () => {
+  if (!window.api?.copyLatestLog) return;
+  try {
+    const result = await window.api.copyLatestLog();
+    if (result?.success) {
+      await refreshDiagnosticsInfo();
+      message.success(t('support.diagnostics.copied'));
+      return;
+    }
+    message.info(result?.error || t('support.diagnostics.emptyLog'));
+  } catch (error) {
+    console.error('复制最近日志失败:', error);
+    message.error(t('support.diagnostics.copyFailed'));
+  }
+};
+
 const restartApp = () => {
   window.electron.ipcRenderer.send('restart');
 };
@@ -495,5 +555,6 @@ const restartApp = () => {
 onMounted(async () => {
   await loadDiskCacheConfig();
   await refreshDiskCacheStats();
+  await refreshDiagnosticsInfo();
 });
 </script>

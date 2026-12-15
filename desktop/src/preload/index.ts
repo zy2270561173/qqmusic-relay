@@ -124,7 +124,20 @@ const api = {
     ipcRenderer.removeAllListeners('qq-bridge:state');
   },
   qqGetCredential: () => ipcRenderer.invoke('qq-bridge:get-credential'),
-  qqSaveCredential: (cookie: string) => ipcRenderer.invoke('qq-bridge:save-credential', cookie)
+  qqSaveCredential: (cookie: string) => ipcRenderer.invoke('qq-bridge:save-credential', cookie),
+
+  // 公告 / 意见反馈（主进程转发到中转）
+  getAnnouncement: () => ipcRenderer.invoke('support:get-announcement'),
+  submitFeedback: (payload: any) => ipcRenderer.invoke('support:submit-feedback', payload),
+
+  // 诊断
+  getDiagnosticsInfo: () => ipcRenderer.invoke('diagnostics:get-info'),
+  openLogsDirectory: () => ipcRenderer.invoke('diagnostics:open-logs-directory'),
+  copyLatestLog: () => ipcRenderer.invoke('diagnostics:copy-latest-log'),
+
+  // 播放日志（playback.log）
+  logPlayback: (event: string, details?: any) =>
+    ipcRenderer.send('playback-log', { event, details })
 };
 
 // 创建带类型的ipcRenderer对象，暴露给渲染进程

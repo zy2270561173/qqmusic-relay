@@ -9,6 +9,9 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
+
+import { fetchAnnouncement, submitFeedback } from './support';
+import { registerWebAuthRoutes } from './webAuth';
 import type { Server } from 'http';
 
 export interface QqRelayConfig {
@@ -335,6 +338,145 @@ function toLibrarySongs(raw: any): any[] {
   return list.map(toLibrarySong);
 }
 
+// ---------------------------------------------------------------- 多音源映射
+
+/** 解析桌面端使用的 B 站歌曲 id：`bvid`、`bvid_cid` 或旧版 `bvid--pid--cid` */
+function parseBilibiliId(raw: unknown): { bvid: string; cid: string } | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  const multi = text.match(/^(BV[0-9A-Za-z]+)[_-](\d+)$/);
+  if (multi) return { bvid: multi[1], cid: multi[2] };
+  const legacy = text.match(/^(BV[0-9A-Za-z]+)--[^-]+--(\d+)$/);
+  if (legacy) return { bvid: legacy[1], cid: legacy[2] };
+  if (/^BV[0-9A-Za-z]+$/.test(text)) return { bvid: text, cid: '' };
+  return null;
+}
+
+function toNcmBiliSong(video: any, page?: any): any {
+  const data = video && typeof video === 'object' ? video : {};
+  const pages = Array.isArray(data.pages) ? data.pages : [];
+  const current = page || pages[0] || {};
+  const bvid = String(data.bvid || '');
+  const cid = String(current.cid || '');
+  const multi = pages.length > 1;
+  const id = multi && cid ? `${bvid}_${cid}` : bvid;
+  const baseTitle = stripEm(data.title || '') || '哔哩哔哩视频';
+  const partName = stripEm(current.part || '');
+  const name =
+    multi && current.page
+      ? `${baseTitle} - P${current.page}${partName ? ` ${partName}` : ''}`
+      : baseTitle;
+  const cover = String(data.cover || data.pic || '');
+  const ownerName = stripEm(data.owner || data.author || '') || '哔哩哔哩';
+  const ownerMid = Number(data.owner_mid || data.mid || 0);
+  const seconds = Number(current.duration || data.duration || 0);
+  const dt = Math.max(Math.round(seconds * 1000), 0);
+  const artists = [{ id: ownerMid, name: ownerName }];
+  const album = { id: 0, name: '哔哩哔哩', picUrl: cover };
+  return {
+    id,
+    name,
+    picUrl: cover,
+    ar: artists,
+    artists,
+    al: album,
+    album,
+    dt,
+    duration: dt,
+    source: 'bilibili',
+    bvid,
+    cid,
+    page: Number(current.page || 1),
+    part: partName,
+    song: { id, name, artists, album, duration: dt }
+  };
+}
+
+/** 网易云上游本身就是 NCM 结构，这里补来源标记与 song 嵌套，保证桌面端可用 */
+function toNcmNeteaseSong(raw: any): any {
+  const s = raw && typeof raw === 'object' ? raw.song || raw : {};
+  const id = s.id ?? s.songid ?? '';
+  const artists = Array.isArray(s.ar)
+    ? s.ar
+    : Array.isArray(s.artists)
+      ? s.artists
+      : Array.isArray(s.singers)
+        ? s.singers
+        : [];
+  const album = s.al || s.album || {};
+  const picUrl = String(s.picUrl || album.picUrl || album.coverImgUrl || '');
+  const dt = Number(s.dt ?? s.duration ?? 0);
+  const name = stripEm(s.name || s.title || '');
+  return {
+    ...s,
+    id,
+    name,
+    picUrl,
+    ar: artists,
+    artists,
+    al: album,
+    album,
+    dt,
+    duration: dt,
+    source: 'netease',
+    song: { id, name, artists, album, duration: dt }
+  };
+}
+
+function kugouDurationMs(value: unknown): number {
+  const n = Number(value || 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  // 酷狗接口有的字段是秒、有的是毫秒，超过 10000 视为毫秒
+  return n > 10000 ? Math.round(n) : Math.round(n * 1000);
+}
+
+function toNcmKugouSong(raw: any): any {
+  const item = raw && typeof raw === 'object' ? raw : {};
+  const filename = stripEm(item.filename || '');
+  let name = stripEm(item.song_name || item.name || item.title || '');
+  let singerName = stripEm(item.singer_name || item.author_name || '');
+  if (!name && filename) {
+    const parts = filename.split(' - ');
+    if (parts.length > 1) {
+      singerName = singerName || parts[0].trim();
+      name = parts.slice(1).join(' - ').trim();
+    } else {
+      name = filename;
+    }
+  }
+  if (!name) name = '酷狗音乐';
+  const hash = String(item.hash || item.filehash || item.id || '');
+  const artists = Array.isArray(item.singers) && item.singers.length
+    ? item.singers.map((singer: any) => ({
+        id: Number(singer.id || 0),
+        name: stripEm(singer.name || singer.singer_name || '')
+      }))
+    : singerName
+      .split(/[、,/]/)
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .map((value) => ({ id: 0, name: value }));
+  if (!artists.length) artists.push({ id: 0, name: '酷狗音乐' });
+  const cover = String(item.img || item.cover || item.album_img || '');
+  const album = { id: Number(item.album_id || 0), name: stripEm(item.album_name || '酷狗音乐'), picUrl: cover };
+  const dt = kugouDurationMs(item.duration || item.timelength || 0);
+  return {
+    ...item,
+    id: hash,
+    name,
+    picUrl: cover,
+    ar: artists,
+    artists,
+    al: album,
+    album,
+    dt,
+    duration: dt,
+    source: 'kugou',
+    hash,
+    song: { id: hash, name, artists, album, duration: dt }
+  };
+}
+
 
 async function relay(pathname: string, params: Record<string, any> = {}, text = false): Promise<any> {
   if (!current) throw new Error('relay not configured');
@@ -365,6 +507,62 @@ async function relay(pathname: string, params: Record<string, any> = {}, text = 
     } finally {
       clearTimeout(timer);
     }
+  }
+}
+
+/** 把中转的流式响应（B 站音频）透传给本机调用方，保留 Range / 206 */
+async function relayStreamToResponse(
+  req: express.Request,
+  res: express.Response,
+  pathname: string,
+  params: Record<string, any> = {}
+): Promise<void> {
+  if (!current) throw new Error('relay not configured');
+  if (!current.token && current.username && current.password && !sessionCookie) {
+    await relayLogin();
+  }
+  const url = new URL(pathname.replace(/^\//, ''), current.baseUrl.replace(/\/?$/, '/'));
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      url.searchParams.set(key, String(value));
+    }
+  }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const headers: Record<string, string> = { Accept: '*/*' };
+    if (current.token) headers['X-API-Token'] = current.token;
+    else if (sessionCookie) headers.Cookie = sessionCookie;
+    if (req.headers.range) headers.Range = String(req.headers.range);
+    const response = await fetch(url, { headers });
+    if (response.status === 401 && !current.token && attempt === 0) {
+      await relayLogin();
+      continue;
+    }
+    if (!response.ok && response.status !== 206) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    res.status(response.status);
+    for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+      const value = response.headers.get(name);
+      if (value) res.setHeader(name, value);
+    }
+    if (!response.headers.get('cache-control')) res.setHeader('cache-control', 'no-store');
+    const body = response.body as any;
+    if (!body) {
+      res.end();
+      return;
+    }
+    const reader = body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) res.write(Buffer.from(value));
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    res.end();
+    return;
   }
 }
 
@@ -435,9 +633,54 @@ async function resolveSongMid(id: string): Promise<string> {
   return id;
 }
 
+/** 从请求参数 / 歌曲 id 里解析 B 站 bvid 与 cid */
+function resolveBilibiliRef(req: express.Request, id: string): { bvid: string; cid: string } | null {
+  const parsed = parseBilibiliId(id);
+  const queryBvid = String(req.query.bvid || '').trim();
+  const queryCid = String(req.query.cid || '').trim();
+  const bvid =
+    queryBvid || parsed?.bvid || (/^BV[0-9A-Za-z]+$/.test(String(id || '').trim()) ? String(id).trim() : '');
+  const cid = queryCid || parsed?.cid || '';
+  if (!bvid) return null;
+  return { bvid, cid };
+}
+
+/** 解析出 B 站音频信息：缺少 cid 时先查视频详情取第一 P */
+async function resolveBilibiliAudio(
+  req: express.Request,
+  id: string
+): Promise<{ bvid: string; cid: string; audio: any }> {
+  const ref = resolveBilibiliRef(req, id);
+  if (!ref) throw new Error('无法解析 B 站视频 id');
+  let { bvid, cid } = ref;
+  if (!cid) {
+    const detailPayload = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
+    const detail = findDeep(detailPayload, 'data') || detailPayload?.data || {};
+    const pages = Array.isArray(detail.pages) ? detail.pages : [];
+    cid = String(pages[0]?.cid || detail.cid || '');
+  }
+  if (!cid) throw new Error('B 站视频没有可用分P');
+  const audioPayload = await relay(
+    `/v1/bili/audio/${encodeURIComponent(bvid)}/${encodeURIComponent(cid)}`
+  );
+  const audio = findDeep(audioPayload, 'data') || audioPayload?.data || {};
+  return { bvid, cid, audio };
+}
+
+/** 有 Token 时直接给 relay 音频流地址（带鉴权）；否则走本机代理 */ 
+function bilibiliStreamUrl(req: express.Request, bvid: string, cid: string): string {
+  const query = new URLSearchParams({ bvid, cid });
+  if (current?.token) {
+    query.set('token', current.token);
+    return `${current.baseUrl}/v1/bili/audio/stream?${query.toString()}`;
+  }
+  const host = req.get('host') || '127.0.0.1';
+  return `${req.protocol}://${host}/bili/audio/stream?${query.toString()}`;
+}
+
 function setupRoutes(appInstance: express.Application) {
   appInstance.use(cors());
-  appInstance.use(express.json());
+  appInstance.use(express.json({ limit: '8mb' }));
 
   const handle = (fn: (req: express.Request, res: express.Response) => Promise<void>) =>
     async (req: express.Request, res: express.Response) => {
@@ -488,6 +731,56 @@ function setupRoutes(appInstance: express.Application) {
       } finally {
         clearTimeout(timer);
       }
+    })
+  );
+
+  // Web 同源登录 / 注册 / 头像代理（本地 webSessionId 映射 relay Cookie）
+  registerWebAuthRoutes(appInstance);
+
+  // 公告：转发中转公开公告
+  appInstance.get(
+    '/api/announcement',
+    handle(async (_req, res) => {
+      const info = await fetchAnnouncement({
+        baseUrl: current?.baseUrl,
+        token: current?.token,
+        cookie: sessionCookie
+      });
+      res.json(info);
+    })
+  );
+
+  // 意见反馈：转发到中转，自动附带版本 / 客户端 / 日志
+  appInstance.post(
+    '/api/feedback',
+    handle(async (req, res) => {
+      const body = req.body || {};
+      const result = await submitFeedback(
+        {
+          content: body.content,
+          contact: body.contact,
+          includeLogs:
+            body.includeLogs !== undefined ? body.includeLogs : body.include_logs,
+          client: body.client || 'desktop',
+          logs: body.logs
+        },
+        {
+          baseUrl: current?.baseUrl,
+          token: current?.token,
+          cookie: sessionCookie
+        }
+      );
+      const status = result.success
+        ? 200
+        : result.code >= 400 && result.code < 600
+          ? result.code
+          : 400;
+      res.status(status).json({
+        code: result.success ? 0 : result.code,
+        success: result.success,
+        message: result.message,
+        data: result.data ?? null
+      });
     })
   );
 
@@ -637,6 +930,306 @@ function setupRoutes(appInstance: express.Application) {
     })
   );
 
+  // ---------------------------------------------------------------- 多音源：B 站 / 网易云 / 酷狗
+  appInstance.get(
+    '/bili/search',
+    handle(async (req, res) => {
+      const keyword = String(req.query.keyword || req.query.keywords || '').trim();
+      if (!keyword) {
+        res.json({ code: 400, message: 'keyword 不能为空' });
+        return;
+      }
+      const page = Math.max(Number(req.query.page || 1) || 1, 1);
+      const pageSize = Math.min(
+        Math.max(Number(req.query.page_size || req.query.limit || 20) || 20, 1),
+        50
+      );
+      const data = await relay('/v1/bili/search', { keyword, page, page_size: pageSize });
+      const raw = findDeep(data, 'results');
+      const list = Array.isArray(raw) ? raw : [];
+      // 单P直接用 bvid 作为 id；分P/合集展开成每 P 一首（bvid_cid）
+      const chunks = await Promise.all(
+        list.map(async (item: any) => {
+          const bvid = String(item?.bvid || '');
+          if (!bvid) return [];
+          const pageCount = Number(item.pages || 1);
+          if (pageCount > 1) {
+            try {
+              const detailData = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
+              const detail = findDeep(detailData, 'data') || detailData?.data || {};
+              const pages = Array.isArray(detail.pages) ? detail.pages : [];
+              if (pages.length) {
+                return pages.map((page: any) =>
+                  toNcmBiliSong({ ...item, ...detail, bvid }, page)
+                );
+              }
+            } catch {
+              /* 详情失败时退回一条视频，播放时再解析 cid */
+            }
+          }
+          return [toNcmBiliSong({ ...item, bvid }, null)];
+        })
+      );
+      const songs = chunks.flat();
+      res.json({
+        code: 200,
+        source: 'bilibili',
+        result: { songs, songCount: songs.length, hasMore: songs.length >= pageSize }
+      });
+    })
+  );
+
+  appInstance.get(
+    ['/bili/video', '/bili/video/:bvid'],
+    handle(async (req, res) => {
+      const bvid = String(req.params.bvid || req.query.bvid || '').trim();
+      if (!bvid) {
+        res.json({ code: 400, message: 'bvid 不能为空' });
+        return;
+      }
+      const payload = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
+      const detail = findDeep(payload, 'data') || payload?.data || {};
+      res.json({
+        code: 200,
+        source: 'bilibili',
+        data: detail,
+        bvid: detail.bvid,
+        title: detail.title,
+        cover: detail.cover,
+        owner: detail.owner,
+        duration: detail.duration,
+        pages: detail.pages || []
+      });
+    })
+  );
+
+  appInstance.get(
+    ['/bili/audio', '/bili/audio/:bvid/:cid'],
+    handle(async (req, res) => {
+      const bvid = String(req.params.bvid || req.query.bvid || '').trim();
+      const cid = String(req.params.cid || req.query.cid || '').trim();
+      if (!bvid || !cid) {
+        res.json({ code: 400, message: 'bvid 和 cid 不能为空' });
+        return;
+      }
+      const payload = await relay(
+        `/v1/bili/audio/${encodeURIComponent(bvid)}/${encodeURIComponent(cid)}`
+      );
+      const audio = findDeep(payload, 'data') || payload?.data || {};
+      res.json({
+        code: 200,
+        source: 'bilibili',
+        data: audio,
+        url: audio.url,
+        backup_url: audio.backup_url,
+        duration: audio.duration,
+        headers: audio.headers
+      });
+    })
+  );
+
+  // 本机音频流代理：由主进程携带中转鉴权与 Range 去请求 relay，避免把 token 写进播放器 URL
+  appInstance.get(
+    '/bili/audio/stream',
+    handle(async (req, res) => {
+      const bvid = String(req.query.bvid || '').trim();
+      const cid = String(req.query.cid || '').trim();
+      if (!bvid || !cid) {
+        res.status(400).json({ code: 400, message: 'bvid 和 cid 不能为空' });
+        return;
+      }
+      await relayStreamToResponse(req, res, '/v1/bili/audio/stream', { bvid, cid });
+    })
+  );
+
+  appInstance.get(
+    '/netease/search',
+    handle(async (req, res) => {
+      const keywords = String(req.query.keywords || req.query.keyword || '').trim();
+      if (!keywords) {
+        res.json({ code: 400, message: 'keywords 不能为空' });
+        return;
+      }
+      const limit = Math.min(Number(req.query.limit || 30) || 30, 100);
+      const offset = Math.max(Number(req.query.offset || 0) || 0, 0);
+      const type = Number(req.query.type || 1) || 1;
+      const data = await relay('/v1/netease/search', { keywords, limit, offset, type });
+      const raw = findDeep(data, 'songs');
+      const songs = (Array.isArray(raw) ? raw : []).map(toNcmNeteaseSong);
+      res.json({
+        code: 200,
+        source: 'netease',
+        result: {
+          songs,
+          songCount: Number(findDeep(data, 'songCount')) || songs.length,
+          hasMore: songs.length >= limit
+        }
+      });
+    })
+  );
+
+  appInstance.get(
+    '/netease/song/url',
+    handle(async (req, res) => {
+      const id = String(req.query.id || '');
+      const data = await relay('/v1/netease/song/url', { id });
+      const raw = findDeep(data, 'data');
+      const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+      res.json({
+        code: 200,
+        data: list.map((entry: any) => ({
+          ...entry,
+          id: entry.id ?? (id || 0),
+          url: entry.url || null,
+          code: entry.code ?? (entry.url ? 200 : 404),
+          source: 'netease'
+        }))
+      });
+    })
+  );
+
+  appInstance.get(
+    '/netease/lyric',
+    handle(async (req, res) => {
+      const id = String(req.query.id || '');
+      res.json(await relay('/v1/netease/lyric', { id }));
+    })
+  );
+
+  appInstance.get(
+    '/netease/playlist/detail',
+    handle(async (req, res) => {
+      const id = String(req.query.id || '');
+      const data = await relay('/v1/netease/playlist/detail', { id });
+      const playlist = findDeep(data, 'playlist') || {};
+      const rawTracks = Array.isArray(playlist.tracks)
+        ? playlist.tracks
+        : Array.isArray(playlist.songs)
+          ? playlist.songs
+          : [];
+      const songs = rawTracks.map(toNcmNeteaseSong);
+      if (rawTracks.length) playlist.tracks = songs;
+      res.json({
+        code: 200,
+        playlist,
+        songs,
+        privileges: data?.privileges || []
+      });
+    })
+  );
+
+  appInstance.get(
+    '/netease/toplist',
+    handle(async (_req, res) => {
+      res.json(await relay('/v1/netease/toplist'));
+    })
+  );
+
+  appInstance.get(
+    '/kugou/search',
+    handle(async (req, res) => {
+      const keywords = String(req.query.keywords || req.query.keyword || '').trim();
+      if (!keywords) {
+        res.json({ code: 400, message: 'keywords 不能为空' });
+        return;
+      }
+      const page = Math.max(Number(req.query.page || 1) || 1, 1);
+      const pagesize = Math.min(
+        Math.max(Number(req.query.pagesize || req.query.limit || 30) || 30, 1),
+        100
+      );
+      const data = await relay('/v1/kugou/search', { keywords, page, pagesize });
+      const raw = findDeep(data, 'info');
+      const songs = (Array.isArray(raw) ? raw : []).map(toNcmKugouSong);
+      res.json({
+        code: 200,
+        source: 'kugou',
+        result: {
+          songs,
+          songCount: Number(findDeep(data, 'total')) || songs.length,
+          hasMore: songs.length >= pagesize
+        }
+      });
+    })
+  );
+
+  appInstance.get(
+    '/kugou/song/url',
+    handle(async (req, res) => {
+      const id = String(req.query.hash || req.query.id || '');
+      const data = await relay('/v1/kugou/song/url', { hash: id, quality: req.query.quality });
+      const raw = findDeep(data, 'data');
+      const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+      const first = list[0] || {};
+      const url = String(first.url || findDeep(data, 'url') || '');
+      res.json({
+        code: 200,
+        data: [
+          {
+            id,
+            url: url || null,
+            br: Number(first.br || 0) || 0,
+            size: Number(first.size || 0) || 0,
+            code: url ? 200 : 404,
+            level: 'standard',
+            encodeType: /\.flac(\?|$)/i.test(url) ? 'flac' : 'mp3',
+            source: 'kugou'
+          }
+        ]
+      });
+    })
+  );
+
+  appInstance.get(
+    '/kugou/lyric',
+    handle(async (req, res) => {
+      const id = String(req.query.id || '');
+      const data = await relay('/v1/kugou/lyric', { id, decode: 1, fmt: 'lrc' });
+      const lyric = String(findDeep(data, 'decodeContent') || findDeep(data, 'content') || '');
+      res.json({ code: 200, lrc: { lyric }, tlyric: { lyric: '' }, raw: data });
+    })
+  );
+
+  appInstance.get(
+    ['/kugou/playlist/detail', '/kugou/playlist/track/all'],
+    handle(async (req, res) => {
+      const id = String(req.query.id || req.query.ids || '');
+      const pathname = req.path.includes('track/all')
+        ? '/v1/kugou/playlist/track/all'
+        : '/v1/kugou/playlist/detail';
+      const data = await relay(pathname, {
+        id,
+        page: req.query.page,
+        pagesize: req.query.pagesize
+      });
+      const raw = findDeep(data, 'info') || findDeep(data, 'songs') || [];
+      const songs = (Array.isArray(raw) ? raw : []).map(toNcmKugouSong);
+      res.json({ code: 200, data, songs });
+    })
+  );
+
+  appInstance.get(
+    '/kugou/rank/list',
+    handle(async (_req, res) => {
+      res.json(await relay('/v1/kugou/rank/list'));
+    })
+  );
+
+  appInstance.get(
+    '/kugou/rank/audio',
+    handle(async (req, res) => {
+      const rankid = String(req.query.rankid || req.query.rank_id || '');
+      const data = await relay('/v1/kugou/rank/audio', {
+        rankid,
+        page: req.query.page,
+        pagesize: req.query.pagesize
+      });
+      const raw = findDeep(data, 'info') || findDeep(data, 'songs') || [];
+      const songs = (Array.isArray(raw) ? raw : []).map(toNcmKugouSong);
+      res.json({ code: 200, data, songs, result: { songs, songCount: songs.length } });
+    })
+  );
+
   // ---------------------------------------------------------------- 歌曲
   appInstance.get(
     '/song/detail',
@@ -660,36 +1253,89 @@ function setupRoutes(appInstance: express.Application) {
   );
 
   appInstance.get(
-    ['/song/url/v1', '/song/download/url/v1'],
+    ['/song/url', '/song/url/v1', '/song/download/url/v1'],
     handle(async (req, res) => {
       const id = String(req.query.id || '');
       const level = String(req.query.level || 'higher');
       const quality = QUALITY_MAP[level] || '320';
-      const mid = await resolveSongMid(id);
-      const data = await relay(`/v1/song/${encodeURIComponent(mid)}/url`, { quality });
-      const info = (findDeep(data, 'midurlinfo') || [])[0] || {};
-      const purl = String(info.purl || '');
-      const sipRaw = findDeep(data, 'sip');
-      const sip =
-        (Array.isArray(sipRaw) ? sipRaw[0] : sipRaw) || 'https://isure.stream.qqmusic.qq.com/';
-      const url = purl
-        ? purl.startsWith('http')
-          ? purl
-          : `${String(sip).replace(/\/?$/, '/')}${purl.replace(/^\//, '')}`
-        : null;
+      const source = String(req.query.source || '').toLowerCase();
+      const biliRef = resolveBilibiliRef(req, id);
+
+      const biliEntry = (audio: any, bvid: string, cid: string) => {
+        const url = bilibiliStreamUrl(req, bvid, cid);
+        return {
+          id: id || bvid,
+          url,
+          br: Number(audio.bandwidth || 0) || 0,
+          size: 0,
+          code: url ? 200 : 404,
+          level,
+          encodeType: String(audio.mime_type || '').includes('flac') ? 'flac' : 'm4a',
+          freeTrialInfo: null,
+          source: 'bilibili',
+          urlSource: 'bilibili',
+          backup_url: audio.backup_url || [],
+          headers: audio.headers || {}
+        };
+      };
+
+      // 明确指定 B 站源：只走 B 站（支持 bvid / bvid_cid）
+      if (source === 'bilibili') {
+        if (!biliRef) {
+          res.json({ code: 200, data: [{ id, url: null, code: 404, source: 'bilibili' }] });
+          return;
+        }
+        const { bvid, cid, audio } = await resolveBilibiliAudio(req, id);
+        res.json({ code: 200, data: [biliEntry(audio, bvid, cid)] });
+        return;
+      }
+
+      // 其余情况保持原有 QQ 播放优先；QQ 失败/无地址且能解析出 B 站 id 时再回退 B 站
+      let qqError: any = null;
+      let qqUrl: string | null = null;
+      let purl = '';
+      try {
+        const mid = await resolveSongMid(id);
+        const data = await relay(`/v1/song/${encodeURIComponent(mid)}/url`, { quality });
+        const info = (findDeep(data, 'midurlinfo') || [])[0] || {};
+        purl = String(info.purl || '');
+        const sipRaw = findDeep(data, 'sip');
+        const sip =
+          (Array.isArray(sipRaw) ? sipRaw[0] : sipRaw) || 'https://isure.stream.qqmusic.qq.com/';
+        qqUrl = purl
+          ? purl.startsWith('http')
+            ? purl
+            : `${String(sip).replace(/\/?$/, '/')}${purl.replace(/^\//, '')}`
+          : null;
+      } catch (error) {
+        qqError = error;
+      }
+
+      if (!qqUrl && biliRef) {
+        try {
+          const { bvid, cid, audio } = await resolveBilibiliAudio(req, id);
+          res.json({ code: 200, data: [biliEntry(audio, bvid, cid)] });
+          return;
+        } catch (biliError) {
+          if (qqError) throw qqError;
+          throw biliError;
+        }
+      }
+      if (qqError) throw qqError;
       res.json({
         code: 200,
         data: [
           {
             id: Number(id) || id,
-            url,
+            url: qqUrl,
             br: quality === '128' ? 128000 : quality === '320' ? 320000 : 999000,
             size: 0,
-            code: url ? 200 : 404,
+            code: qqUrl ? 200 : 404,
             level,
             encodeType: purl.endsWith('.flac') ? 'flac' : 'mp3',
             freeTrialInfo: null,
-            urlSource: 'qq'
+            urlSource: 'qq',
+            source: 'qq'
           }
         ]
       });

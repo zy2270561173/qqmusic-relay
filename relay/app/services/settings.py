@@ -27,6 +27,16 @@ DEFAULTS: dict[str, Any] = {
     "sponsor_title": "赞助支持沄音",
     "sponsor_description": "如果这个项目帮到了你，可以扫码请我喝杯奶茶～",
     "sponsor_target": "",
+    "announcement_enabled": False,
+    "announcement_title": "",
+    "announcement_content": "",
+    "announcement_link": "",
+    "announcement_updated_at": 0,
+    # 多音源：网易云 / 酷狗概念版（需自行部署对应开源服务并填写 base）
+    "netease_api_base": "",
+    "netease_enabled": True,
+    "kugou_api_base": "",
+    "kugou_enabled": True,
 }
 
 SENSITIVE_KEYS = {"smtp_password"}
