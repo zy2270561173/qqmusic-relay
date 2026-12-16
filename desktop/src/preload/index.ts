@@ -52,7 +52,8 @@ const api = {
     ipcRenderer.removeAllListeners('app-update:state');
   },
   // 在线更新（GitHub Releases）：检查 / 下载 / 打开仓库
-  checkUpdate: () => ipcRenderer.invoke('check-update') as Promise<UpdateCheckResponse>,
+  checkUpdate: (mirror?: string) =>
+    ipcRenderer.invoke('check-update', mirror) as Promise<UpdateCheckResponse>,
   downloadUpdate: (request: UpdateDownloadRequest) =>
     ipcRenderer.invoke('download-update', request) as Promise<UpdateDownloadResult>,
   openGithub: () => ipcRenderer.invoke('open-github') as Promise<boolean>,

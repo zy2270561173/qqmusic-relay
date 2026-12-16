@@ -1534,6 +1534,15 @@
         text-overflow: ellipsis;
       }
 
+      .queue-item.locate-flash {
+        animation: queueLocateFlash 1.2s ease;
+      }
+
+      @keyframes queueLocateFlash {
+        0% { background: rgba(245, 158, 11, 0.28); }
+        100% { background: transparent; }
+      }
+
       .queue-item.is-current .q-name {
         color: var(--primary-color);
       }
@@ -6794,6 +6803,7 @@
                 <h3>已点队列</h3>
                 <div class="queue-head-actions">
                   <span id="queueCount" class="hint">0 首</span>
+                  <button id="locateQueueBtn" class="link-btn" type="button">定位当前</button>
                   <button id="clearQueueBtn" class="link-btn danger" type="button">清空队列</button>
                 </div>
               </div>
@@ -10549,6 +10559,46 @@
             item.appendChild(removeBtn);
             el.queueList.appendChild(item);
           });
+
+          var currentSongItem = list.find(function (song) {
+            return song.current;
+          });
+          var currentKey = currentSongItem
+            ? String(currentSongItem.id) + '|' + songSource(currentSongItem)
+            : '';
+          if (currentKey && currentKey !== lastLocatedCurrent) {
+            lastLocatedCurrent = currentKey;
+            if (isQueueViewActive()) {
+              setTimeout(scrollToCurrentQueueSong, 250);
+            }
+          }
+        }
+
+        var lastLocatedCurrent = '';
+
+        function scrollToCurrentQueueSong() {
+          var item = el.queueList.querySelector('.queue-item.is-current');
+          if (!item) {
+            toast('还没有正在播放的歌曲', 'error');
+            return;
+          }
+          item.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          item.classList.remove('locate-flash');
+          void item.offsetWidth;
+          item.classList.add('locate-flash');
+          setTimeout(function () {
+            item.classList.remove('locate-flash');
+          }, 1300);
+        }
+
+        (function () {
+          var btn = document.getElementById('locateQueueBtn');
+          if (btn) btn.addEventListener('click', scrollToCurrentQueueSong);
+        })();
+
+        function isQueueViewActive() {
+          var view = document.querySelector('.view[data-view="queue"]');
+          return !!(view && view.classList.contains('active'));
         }
 
         function renderMvQueue() {

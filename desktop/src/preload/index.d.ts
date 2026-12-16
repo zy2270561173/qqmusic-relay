@@ -41,7 +41,7 @@ interface API {
   onAppUpdateState: (callback: (state: AppUpdateState) => void) => void;
   removeAppUpdateListeners: () => void;
   /** 检查 GitHub 最新 Release（网络失败时返回 { error }） */
-  checkUpdate: () => Promise<UpdateCheckResponse>;
+  checkUpdate: (mirror?: string) => Promise<UpdateCheckResponse>;
   /** 下载 Windows x64 更新包到系统下载目录 */
   downloadUpdate: (request: UpdateDownloadRequest) => Promise<UpdateDownloadResult>;
   /** 打开 GitHub 仓库主页 */

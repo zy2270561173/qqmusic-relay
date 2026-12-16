@@ -479,6 +479,13 @@ scripts\run_unit_tests.bat
 
 ## 更新日志
 
+### 2026-12-16 · 5.19.0
+
+- GitHub 加速源切换为 gh-proxy.com / moeyy.cn/gh-proxy / ghproxy.homeboyc.cn / jsDelivr（jsDelivr 仅仓库文件）
+- 桌面更新与下载页支持“自动探测最快线路”，也可手动选择
+- Android 更新请求与 APK 下载按新镜像列表回退
+- 桌面 / Android 5.19.0；relay 0.10.0
+
 ### 2026-12-16 · 5.18.0
 
 - 推荐歌单支持网易云（QQ / 网易云 / 全部聚合），歌单详情按来源取曲目

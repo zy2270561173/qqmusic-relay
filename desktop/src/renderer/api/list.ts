@@ -32,8 +32,10 @@ export function getRecommendList(limit: number = 30) {
 }
 
 // 获取歌单详情
-export function getListDetail(id: number | string) {
-  return request.get<IListDetail>('/playlist/detail', { params: { id } });
+export function getListDetail(id: number | string, source?: string) {
+  return request.get<IListDetail>('/playlist/detail', {
+    params: { id, ...(source && source !== 'qq' ? { source } : {}) }
+  });
 }
 
 // 获取专辑内容

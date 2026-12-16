@@ -19,6 +19,8 @@ import {
   findWindowsUpdateAsset,
   normalizeVersion,
   UPDATE_GITHUB_LATEST_RELEASE_API,
+  UPDATE_MIRRORS,
+  buildMirrorDownloadUrl,
   UPDATE_GITHUB_LATEST_RELEASE_URL,
   UPDATE_GITHUB_REPO_URL,
   type GithubReleaseAsset,
@@ -129,14 +131,50 @@ const readResponseText = (response: IncomingMessage, timeoutMs: number): Promise
   });
 };
 
-const GH_PROXY_PREFIX = 'https://ghfast.top/';
-
-const toAcceleratedUrl = (rawUrl: string): string => {
-  if (!rawUrl) return rawUrl;
-  if (/^https:\/\/github\.com\//i.test(rawUrl)) {
-    return `${GH_PROXY_PREFIX}${rawUrl}`;
+const probeDownloadUrl = async (url: string): Promise<number | null> => {
+  const started = Date.now();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const response = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!response.ok) return null;
+    return Date.now() - started;
+  } catch {
+    return null;
   }
-  return rawUrl;
+};
+
+const resolveDownloadUrl = async (
+  originalUrl: string,
+  requestedMirror: string,
+  assetName: string,
+  tag: string
+): Promise<string> => {
+  if (!originalUrl) return originalUrl;
+  const manual = UPDATE_MIRRORS.find(
+    (item) => item.id === requestedMirror && item.id !== 'direct'
+  );
+  if (manual && requestedMirror !== 'auto' && manual.supportsRelease) {
+    const manualUrl = buildMirrorDownloadUrl(manual, originalUrl, assetName, tag);
+    if (await probeDownloadUrl(manualUrl)) return manualUrl;
+  }
+  const candidates = UPDATE_MIRRORS.filter((item) => item.supportsRelease);
+  const probes = await Promise.all(
+    candidates.map(async (mirror) => {
+      const url = buildMirrorDownloadUrl(mirror, originalUrl, assetName, tag);
+      return { mirror, url, latency: await probeDownloadUrl(url) };
+    })
+  );
+  const valid = probes
+    .filter((item) => item.latency !== null)
+    .sort((a, b) => (a.latency ?? 0) - (b.latency ?? 0));
+  if (valid.length) return valid[0].url;
+  return originalUrl;
 };
 
 const getHeaderNumber = (response: IncomingMessage, name: string): number => {
@@ -146,7 +184,7 @@ const getHeaderNumber = (response: IncomingMessage, name: string): number => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 };
 
-const checkForUpdate = async (): Promise<UpdateCheckResponse> => {
+const checkForUpdate = async (requestedMirror: string = 'auto'): Promise<UpdateCheckResponse> => {
   if (checkPromise) {
     return await checkPromise;
   }
@@ -178,7 +216,14 @@ const checkForUpdate = async (): Promise<UpdateCheckResponse> => {
         latest,
         hasUpdate: compareVersions(latest, current) > 0,
         notes: typeof release.body === 'string' ? release.body : '',
-        downloadUrl: asset?.browser_download_url ? toAcceleratedUrl(asset.browser_download_url) : '',
+        downloadUrl: asset?.browser_download_url
+          ? await resolveDownloadUrl(
+              asset.browser_download_url,
+              requestedMirror,
+              asset.name,
+              String(release.tag_name || '')
+            )
+          : '',
         publishedAt: release.published_at ?? '',
         releaseUrl: release.html_url || UPDATE_GITHUB_LATEST_RELEASE_URL,
         assetName: asset?.name ?? '',
@@ -212,6 +257,10 @@ const isAllowedDownloadUrl = (rawUrl: string): boolean => {
     return (
       url.hostname === 'github.com' ||
       url.hostname === 'ghfast.top' ||
+      url.hostname === 'gh-proxy.com' ||
+      url.hostname === 'moeyy.cn' ||
+      url.hostname === 'ghproxy.homeboyc.cn' ||
+      url.hostname === 'cdn.jsdelivr.net' ||
       url.hostname === 'api.github.com' ||
       url.hostname === 'githubusercontent.com' ||
       url.hostname.endsWith('.githubusercontent.com')
@@ -444,7 +493,9 @@ export function initializeUpdater(mainWindow?: BrowserWindow): void {
   }
   isInitialized = true;
 
-  ipcMain.handle('check-update', async () => await checkForUpdate());
+  ipcMain.handle('check-update', async (_event, mirror?: string) =>
+    await checkForUpdate(typeof mirror === 'string' && mirror ? mirror : 'auto')
+  );
   ipcMain.handle('download-update', async (event, request?: UpdateDownloadRequest) => {
     return await downloadUpdate(event, request);
   });

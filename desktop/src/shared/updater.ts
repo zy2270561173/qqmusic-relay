@@ -12,6 +12,61 @@ export const UPDATE_GITHUB_RELEASES_URL = `${UPDATE_GITHUB_REPO_URL}/releases`;
 export const UPDATE_GITHUB_LATEST_RELEASE_URL = `${UPDATE_GITHUB_RELEASES_URL}/latest`;
 export const UPDATE_GITHUB_LATEST_RELEASE_API = `https://api.github.com/repos/${UPDATE_GITHUB_OWNER}/${UPDATE_GITHUB_REPO}/releases/latest`;
 
+/** 更新下载加速源。prefix 型：前缀 + 原始 GitHub 链接 */
+export type UpdateMirror = {
+  id: string;
+  name: string;
+  prefix: string;
+  /** 是否支持 GitHub Release 资产；jsDelivr 只代理仓库文件 */
+  supportsRelease: boolean;
+  note?: string;
+};
+
+export const UPDATE_MIRRORS: UpdateMirror[] = [
+  {
+    id: 'gh-proxy',
+    name: 'gh-proxy.com',
+    prefix: 'https://gh-proxy.com/',
+    supportsRelease: true
+  },
+  {
+    id: 'moeyy',
+    name: 'moeyy.cn/gh-proxy',
+    prefix: 'https://moeyy.cn/gh-proxy/',
+    supportsRelease: true
+  },
+  {
+    id: 'homeboyc',
+    name: 'ghproxy.homeboyc.cn',
+    prefix: 'https://ghproxy.homeboyc.cn/',
+    supportsRelease: true
+  },
+  {
+    id: 'jsdelivr',
+    name: 'jsDelivr',
+    prefix: 'https://cdn.jsdelivr.net/',
+    supportsRelease: false,
+    note: 'jsDelivr 只代理仓库文件，不代理 Release 资产，更新包会自动回退'
+  },
+  {
+    id: 'direct',
+    name: 'GitHub 直连',
+    prefix: '',
+    supportsRelease: true
+  }
+];
+
+export function buildMirrorDownloadUrl(mirror: UpdateMirror, originalUrl: string, assetName = '', tag = ''): string {
+  if (!mirror.prefix) return originalUrl;
+  if (mirror.id === 'jsdelivr') {
+    // jsDelivr 只能取仓库里的文件；Release 资产通常不在仓库中，探测会失败并回退
+    const version = tag.replace(/^v/i, '');
+    return `https://cdn.jsdelivr.net/gh/${UPDATE_GITHUB_OWNER}/${UPDATE_GITHUB_REPO}@${version}/${assetName}`;
+  }
+  return `${mirror.prefix}${originalUrl}`;
+}
+
+
 /** 桌面端更新包命名：YunYin-<version>-win-x64.zip */
 export const UPDATE_WINDOWS_ASSET_PATTERN = /^YunYin-.+-win-x64\.zip$/i;
 

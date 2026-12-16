@@ -57,8 +57,8 @@ export const getBanners = (type: number = 0) => {
 };
 
 // 获取推荐歌单
-export const getPersonalizedPlaylist = (limit: number = 30) => {
-  return request.get<any>('/personalized', { params: { limit } });
+export const getPersonalizedPlaylist = (limit: number = 30, source: string = 'qq') => {
+  return request.get<any>('/playlists', { params: { limit, source } });
 };
 
 // 获取私人漫游（request 拦截器已自动添加 timestamp）

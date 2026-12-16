@@ -20,6 +20,18 @@
       </template>
       <template #action>
         <div class="flex flex-wrap items-center gap-2">
+          <select
+            v-model="updateMirror"
+            class="h-8 rounded-lg border border-gray-200 bg-white px-2 text-xs text-gray-600 outline-none dark:border-gray-700 dark:bg-neutral-900 dark:text-gray-300"
+            title="更新下载线路"
+            aria-label="更新下载线路"
+            @change="onMirrorChange"
+          >
+            <option value="auto">更新线路：自动（最快）</option>
+            <option v-for="mirror in UPDATE_MIRRORS" :key="mirror.id" :value="mirror.id">
+              {{ mirror.name }}{{ mirror.note ? '（仅仓库文件）' : '' }}
+            </option>
+          </select>
           <s-btn :loading="checking" :disabled="downloading" @click="checkForUpdates(true)">
             {{ checking ? t('settings.about.checking') : t('settings.about.checkUpdate') }}
           </s-btn>
@@ -175,6 +187,8 @@ import {
   UPDATE_GITHUB_LATEST_RELEASE_API,
   UPDATE_GITHUB_LATEST_RELEASE_URL,
   UPDATE_GITHUB_REPO_URL,
+  UPDATE_MIRRORS,
+  buildMirrorDownloadUrl,
   type GithubReleaseAsset,
   type UpdateCheckResponse,
   type UpdateCheckResult,
@@ -200,6 +214,18 @@ const checking = ref(false);
 const checkResult = ref<UpdateCheckResult | null>(null);
 const checkError = ref('');
 const currentVersion = ref(config.version);
+const UPDATE_MIRROR_KEY = 'yunyin.updateMirror';
+const updateMirror = ref<string>(
+  (typeof localStorage !== 'undefined' && localStorage.getItem(UPDATE_MIRROR_KEY)) || 'auto'
+);
+const onMirrorChange = () => {
+  try {
+    localStorage.setItem(UPDATE_MIRROR_KEY, updateMirror.value);
+  } catch {
+    /* ignore */
+  }
+  if (checkResult.value) void checkForUpdates(false);
+};
 
 const downloading = ref(false);
 const downloadProgress = ref<UpdateDownloadProgress>({ downloaded: 0, total: 0, percent: 0 });
@@ -271,6 +297,11 @@ const checkUpdateInBrowser = async (): Promise<UpdateCheckResponse> => {
     }
 
     const asset = findWindowsUpdateAsset(release.assets);
+    const manualMirror = UPDATE_MIRRORS.find((item) => item.id === updateMirror.value);
+    const mirror =
+      manualMirror && manualMirror.id !== 'auto' && manualMirror.supportsRelease
+        ? manualMirror
+        : UPDATE_MIRRORS.find((item) => item.id === 'gh-proxy') || UPDATE_MIRRORS[0];
     const current = config.version;
     return {
       current,
@@ -278,7 +309,12 @@ const checkUpdateInBrowser = async (): Promise<UpdateCheckResponse> => {
       hasUpdate: compareVersions(latest, current) > 0,
       notes: typeof release.body === 'string' ? release.body : '',
       downloadUrl: asset?.browser_download_url
-        ? `https://ghfast.top/${asset.browser_download_url}`
+        ? buildMirrorDownloadUrl(
+            mirror,
+            asset.browser_download_url,
+            asset.name,
+            String(release.tag_name || '')
+          )
         : '',
       publishedAt: release.published_at ?? '',
       releaseUrl: release.html_url || UPDATE_GITHUB_LATEST_RELEASE_URL,
@@ -301,7 +337,9 @@ const checkForUpdates = async (isClick = false) => {
   checking.value = true;
   checkError.value = '';
   try {
-    const result = isElectron ? await window.api.checkUpdate() : await checkUpdateInBrowser();
+    const result = isElectron
+      ? await window.api.checkUpdate(updateMirror.value)
+      : await checkUpdateInBrowser();
     if ('error' in result) {
       checkError.value = result.error || t('settings.about.messages.checkError');
       if (isClick) {

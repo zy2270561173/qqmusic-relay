@@ -1,7 +1,22 @@
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 const GH = 'https://github.com/zy2270561173/qqmusic-relay'
-const MIRROR = 'https://ghfast.top/'
-const v = '5.18.0'
+type Mirror = { id: string; name: string; prefix: string; supportsRelease: boolean; note?: string }
+const mirrors: Mirror[] = [
+  { id: 'gh-proxy', name: 'gh-proxy.com', prefix: 'https://gh-proxy.com/', supportsRelease: true },
+  { id: 'moeyy', name: 'moeyy.cn/gh-proxy', prefix: 'https://moeyy.cn/gh-proxy/', supportsRelease: true },
+  { id: 'homeboyc', name: 'ghproxy.homeboyc.cn', prefix: 'https://ghproxy.homeboyc.cn/', supportsRelease: true },
+  { id: 'jsdelivr', name: 'jsDelivr', prefix: 'https://cdn.jsdelivr.net/', supportsRelease: false, note: '仅仓库文件' },
+  { id: 'direct', name: 'GitHub 直连', prefix: '', supportsRelease: true }
+]
+const MIRROR_KEY = 'yunyin.downloadMirror'
+const selectedMirror = ref(
+  (typeof localStorage !== 'undefined' && localStorage.getItem(MIRROR_KEY)) || 'auto'
+)
+const activeMirror = ref<Mirror>(mirrors[0])
+const probing = ref(false)
+const mirrorNote = ref('')
+const v = '5.19.0'
 const tvv = '5.7.0'
 const relayv = '0.10.0'
 
@@ -30,9 +45,72 @@ const items = [
   }
 ]
 
-const link = (tag: string, file: string) => `${MIRROR}${GH}/releases/download/${tag}/${file}`
-const relay = `${MIRROR}${GH}/releases/download/v${v}/qqmusic-relay-${relayv}-20261215.zip`
-const sums = `${MIRROR}${GH}/releases/download/v${v}/SHA256SUMS.txt`
+const buildUrl = (mirror: Mirror, tag: string, file: string) =>
+  mirror.prefix ? `${mirror.prefix}${GH}/releases/download/${tag}/${file}` : `${GH}/releases/download/${tag}/${file}`
+const link = (tag: string, file: string) => buildUrl(activeMirror.value, tag, file)
+const relay = computed(
+  () => buildUrl(activeMirror.value, `v${v}`, `qqmusic-relay-${relayv}-20261216.zip`)
+)
+const sums = computed(() => buildUrl(activeMirror.value, `v${v}`, 'SHA256SUMS.txt'))
+
+const probeMirror = async (mirror: Mirror): Promise<number | null> => {
+  const started = performance.now()
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 3500)
+    await fetch(buildUrl(mirror, `v${v}`, `YunYin-${v}-win-x64.zip`), {
+      method: 'HEAD',
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: controller.signal
+    })
+    clearTimeout(timer)
+    return performance.now() - started
+  } catch {
+    return null
+  }
+}
+
+const pickFastestMirror = async () => {
+  probing.value = true
+  try {
+    const candidates = mirrors.filter((mirror) => mirror.supportsRelease)
+    const results = await Promise.all(
+      candidates.map(async (mirror) => ({ mirror, latency: await probeMirror(mirror) }))
+    )
+    const valid = results.filter((item) => item.latency !== null).sort((a, b) => (a.latency ?? 0) - (b.latency ?? 0))
+    activeMirror.value = valid[0]?.mirror || mirrors[0]
+    mirrorNote.value = `当前线路：${activeMirror.value.name}${selectedMirror.value === 'auto' ? '（自动测得最快）' : ''}`
+  } finally {
+    probing.value = false
+  }
+}
+
+const onMirrorChange = async () => {
+  try {
+    localStorage.setItem(MIRROR_KEY, selectedMirror.value)
+  } catch {
+    /* ignore */
+  }
+  if (selectedMirror.value === 'auto') {
+    await pickFastestMirror()
+    return
+  }
+  const chosen = mirrors.find((mirror) => mirror.id === selectedMirror.value)
+  if (chosen && chosen.supportsRelease) {
+    activeMirror.value = chosen
+    mirrorNote.value = `当前线路：${chosen.name}`
+  } else {
+    mirrorNote.value = 'jsDelivr 不代理 Release 资产，已自动回退到最快可用线路'
+    await pickFastestMirror()
+  }
+}
+
+onMounted(() => {
+  if (selectedMirror.value === 'auto') void pickFastestMirror()
+  else void onMirrorChange()
+})
+
 </script>
 
 <template>
@@ -40,7 +118,17 @@ const sums = `${MIRROR}${GH}/releases/download/v${v}/SHA256SUMS.txt`
     <div class="download-hero">
       <h1>下载沄音</h1>
       <p>选择你的设备，下载后登录 QQ 音乐中转账号即可使用。</p>
-      <a class="download-gh" :href="`${MIRROR}${GH}/releases/latest`" target="_blank" rel="noreferrer">
+      <div class="mirror-picker">
+        <span>下载线路</span>
+        <select v-model="selectedMirror" :disabled="probing" @change="onMirrorChange">
+          <option value="auto">自动（探测最快）</option>
+          <option v-for="mirror in mirrors" :key="mirror.id" :value="mirror.id">
+            {{ mirror.name }}{{ mirror.note ? `（${mirror.note}）` : '' }}
+          </option>
+        </select>
+        <span class="mirror-note">{{ probing ? '正在测速…' : mirrorNote }}</span>
+      </div>
+      <a class="download-gh" :href="activeMirror.prefix + GH + '/releases/latest'" target="_blank" rel="noreferrer">
         查看 GitHub 最新发布
       </a>
     </div>
@@ -76,7 +164,7 @@ const sums = `${MIRROR}${GH}/releases/download/v${v}/SHA256SUMS.txt`
         <a :href="sums" target="_blank" rel="noreferrer">SHA256SUMS.txt</a>
       </p>
       <p class="download-tip">
-        所有链接均通过 GitHub 加速镜像（ghfast.top）下载；若镜像不可用，可把链接前缀去掉直接走 GitHub。
+        所有链接均通过所选 GitHub 加速镜像下载；默认自动探测最快线路并记住手动选择。jsDelivr 只代理仓库文件，不适用于 Release 资产。
       </p>
     </div>
   </section>

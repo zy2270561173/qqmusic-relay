@@ -7,6 +7,17 @@
           {{ title }}
         </h2>
         <div class="h-1.5 w-1.5 rounded-full bg-primary" />
+        <div class="flex items-center gap-1 rounded-full bg-neutral-100 p-0.5 dark:bg-neutral-800">
+          <button
+            v-for="tab in sourceTabs"
+            :key="tab.value"
+            class="rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
+            :class="source === tab.value ? 'bg-white text-primary shadow-sm dark:bg-neutral-700' : 'text-neutral-500 hover:text-primary'"
+            @click="switchSource(tab.value)"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
       </div>
       <button
         class="group flex items-center gap-1.5 text-sm font-semibold text-neutral-400 transition-colors hover:text-primary dark:text-neutral-500 dark:hover:text-white"
@@ -40,7 +51,7 @@
         :animation-delay="calculateAnimationDelay(index, 0.04)"
         @click="handlePlaylistClick(item)"
         @play="playPlaylist(item)"
-        @mouseenter="isElectron && loadTracksOnHover(item.id)"
+        @mouseenter="isElectron && loadTracksOnHover(item)"
       />
     </div>
 
@@ -87,6 +98,12 @@ defineEmits<{
 const { t } = useI18n();
 const router = useRouter();
 const playlists = ref<any[]>([]);
+const source = ref<'qq' | 'netease' | 'aggregate'>('qq');
+const sourceTabs = [
+  { value: 'qq' as const, label: 'QQ音乐' },
+  { value: 'netease' as const, label: '网易云' },
+  { value: 'aggregate' as const, label: '全部' }
+];
 const loading = ref(true);
 const playlistTracksMap = reactive<Record<number, any[]>>({});
 
@@ -107,11 +124,19 @@ const gridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${effectiveColumns.value}, minmax(0, 1fr))`
 }));
 
+const switchSource = (value: 'qq' | 'netease' | 'aggregate') => {
+  if (source.value === value) return;
+  source.value = value;
+  loading.value = true;
+  Object.keys(playlistTracksMap).forEach((key) => delete playlistTracksMap[Number(key)]);
+  fetchPlaylists();
+};
+
 const fetchPlaylists = async () => {
   try {
-    const { data } = await getPersonalizedPlaylist(props.limit || displayCount.value + 5);
+    const { data } = await getPersonalizedPlaylist(props.limit || displayCount.value + 5, source.value);
     if (data.code === 200) {
-      playlists.value = data.result || [];
+      playlists.value = data.result || data.playlists || [];
     }
   } catch (error) {
     console.error('Failed to fetch playlists:', error);
@@ -121,10 +146,11 @@ const fetchPlaylists = async () => {
 };
 
 /** Lazy load tracks for a single playlist on hover */
-const loadTracksOnHover = async (id: number) => {
+const loadTracksOnHover = async (item: any) => {
+  const id = item.id as number;
   if (playlistTracksMap[id]) return;
   try {
-    const { data } = await getListDetail(id);
+    const { data } = await getListDetail(id, item.source || source.value);
     if (data.playlist?.tracks) {
       playlistTracksMap[id] = data.playlist.tracks.slice(0, 3).map((s: any) => ({
         id: s.id,
@@ -152,7 +178,7 @@ const handlePlaylistClick = async (item: any) => {
 
 const playPlaylist = async (item: any) => {
   try {
-    const { data } = await getListDetail(item.id);
+    const { data } = await getListDetail(item.id, item.source || source.value);
     if (data.playlist?.tracks?.length > 0) {
       const playerCore = usePlayerCoreStore();
       const playlistStore = usePlaylistStore();
@@ -161,7 +187,7 @@ const playPlaylist = async (item: any) => {
         id: s.id,
         name: s.name,
         picUrl: s.al?.picUrl || item.picUrl,
-        source: 'netease',
+        source: item.source || source.value,
         song: s,
         ...s,
         playLoading: false
