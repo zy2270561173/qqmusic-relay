@@ -785,7 +785,7 @@ private fun SourceSelector(
                 )
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                SearchSource.entries.forEach { item ->
+                SearchSource.uiEntries.forEach { item ->
                     DropdownMenuItem(
                         text = { Text(item.label) },
                         onClick = {

@@ -140,9 +140,7 @@ class MusicRepository(
                 .map { list -> list.map { it.copy(source = source.id) } }
         }
         return coroutineScope {
-            val sources = listOf(
-                SearchSource.QQ, SearchSource.NETEASE, SearchSource.KUGOU, SearchSource.BILI
-            )
+            val sources = SearchSource.aggregateSources
             val deferred = sources.map { src ->
                 async {
                     runCatching {

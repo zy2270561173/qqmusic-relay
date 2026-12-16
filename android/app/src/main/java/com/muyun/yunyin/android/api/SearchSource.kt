@@ -21,6 +21,12 @@ enum class SearchSource(val id: String, val label: String) {
     companion object {
         fun fromId(id: String?): SearchSource =
             entries.firstOrNull { it.id == id } ?: AGGREGATE
+
+        /** UI 下拉中展示的来源（不包含已下线的酷狗） */
+        val uiEntries: List<SearchSource> = listOf(AGGREGATE, QQ, NETEASE, BILI)
+
+        /** 聚合搜索实际请求的来源（不再请求酷狗） */
+        val aggregateSources: List<SearchSource> = listOf(QQ, NETEASE, BILI)
     }
 }
 
@@ -28,13 +34,14 @@ enum class SearchSource(val id: String, val label: String) {
 fun sourceShortLabel(source: String): String = when (source.lowercase()) {
     "qq" -> "QQ"
     "netease" -> "网易云"
-    "kugou" -> "酷狗"
+    // 酷狗已下线：旧数据仍可解析，但不再显示来源标签
+    "kugou" -> ""
     "bili" -> "B站"
     else -> ""
 }
 
 /**
- * 聚合去重：QQ 优先，其次网易云 / 酷狗 / B站。
+ * 聚合去重：QQ 优先，其次网易云 / B站（酷狗已下线）。
  * 按 id 与「歌名+歌手」两个维度去重，保留第一次出现的项（含 source）。
  */
 fun mergeAggregated(perSource: List<List<Song>>): List<Song> {
@@ -57,7 +64,7 @@ fun mergeAggregated(perSource: List<List<Song>>): List<Song> {
 }
 
 /**
- * 解析各源搜索 JSON（网易云 / 酷狗 / B站 / 兼容 QQ 结构）为歌曲列表。
+ * 解析各源搜索 JSON（网易云 / B站 / 兼容 QQ 与旧酷狗结构）为歌曲列表。
  * 兼容 `{data:{results:[...]}}`、`{data:{songs:[...]}}`、`{data:{body:{item_song:[...]}}}` 等。
  */
 fun parseSourceSongs(element: JsonElement, source: String): List<Song> {

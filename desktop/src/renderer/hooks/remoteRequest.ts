@@ -286,6 +286,18 @@ export function initRemoteRequest() {
     sendQueueSnapshot();
   });
 
+  // 远程页拖动进度
+  window.electron.ipcRenderer.on('remote:seek', (_event: unknown, payload: any) => {
+    const position = Number(payload?.position);
+    if (!Number.isFinite(position) || position < 0) return;
+    audioService.seek(position);
+  });
+
+  // 远程页切换播放模式（顺序/随机/单曲循环）
+  window.electron.ipcRenderer.on('remote:toggle-play-mode', () => {
+    void playlistStore.togglePlayMode();
+  });
+
   // ==================== 均衡器同步 ====================
   const sendEqualizerState = () => {
     window.electron?.ipcRenderer.send('update-equalizer', {

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 
-export type SearchSource = 'aggregate' | 'qq' | 'netease' | 'kugou' | 'bilibili';
+export type SearchSource = 'aggregate' | 'qq' | 'netease' | 'bilibili';
 
 export const useSearchStore = defineStore('search', () => {
   const searchValue = ref('');

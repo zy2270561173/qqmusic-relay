@@ -2,7 +2,7 @@
   <div class="multi-source h-full overflow-y-auto p-5">
     <div class="ms-head">
       <h1 class="ms-title">多音源</h1>
-      <p class="ms-sub">B 站（听视频）/ 网易云 / 酷狗概念版，需要先在管理台配置对应上游</p>
+      <p class="ms-sub">B 站（听视频）/ 网易云，需要先在管理台配置对应上游</p>
     </div>
 
     <div class="ms-tabs">
@@ -62,8 +62,7 @@ const playerStore = usePlayerStore();
 
 const sources = [
   { value: 'bilibili', label: 'B 站（听视频）' },
-  { value: 'netease', label: '网易云' },
-  { value: 'kugou', label: '酷狗概念版' }
+  { value: 'netease', label: '网易云' }
 ];
 const source = ref('bilibili');
 const keyword = ref('');
@@ -74,7 +73,6 @@ const searched = ref(false);
 const sourceLabel = (value: string) => {
   if (value === 'bilibili') return 'B站';
   if (value === 'netease') return '网易云';
-  if (value === 'kugou') return '酷狗';
   return value || 'QQ';
 };
 
@@ -94,18 +92,11 @@ const doSearch = async () => {
   loading.value = true;
   searched.value = true;
   try {
-    const url =
-      source.value === 'bilibili'
-        ? '/bili/search'
-        : source.value === 'netease'
-          ? '/netease/search'
-          : '/kugou/search';
+    const url = source.value === 'bilibili' ? '/bili/search' : '/netease/search';
     const params =
       source.value === 'bilibili'
         ? { keyword: kw, page: 1, page_size: 30 }
-        : source.value === 'netease'
-          ? { keywords: kw, limit: 30, offset: 0 }
-          : { keywords: kw, page: 1, pagesize: 30 };
+        : { keywords: kw, limit: 30, offset: 0 };
     const res = await request.get(url, { params });
     const list = res.data?.result?.songs || res.data?.result || [];
     songs.value = Array.isArray(list) ? list : [];

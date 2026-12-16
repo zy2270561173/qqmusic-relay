@@ -315,8 +315,17 @@ function normalizeRemoteSearchSource(value: unknown): string {
   const text = String(value ?? '')
     .trim()
     .toLowerCase();
-  if (['qq', 'netease', 'kugou', 'bilibili', 'aggregate'].includes(text)) return text;
+  if (['qq', 'netease', 'bilibili', 'aggregate'].includes(text)) return text;
   if (text === 'bili' || text === 'b站') return 'bilibili';
+  // 酷狗已从桌面/网页来源中移除，旧参数按聚合处理
+  return 'aggregate';
+}
+
+function normalizeRemotePlaylistSource(value: unknown): string {
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  if (text === 'qq' || text === 'netease') return text;
   return 'aggregate';
 }
 
@@ -669,6 +678,15 @@ async function handleRemoteCommand(action: string, payload: any) {
   switch (action) {
     case 'toggle':
       sendShortcut('togglePlay');
+      break;
+    case 'seek': {
+      const position = Number(data.position);
+      if (!Number.isFinite(position) || position < 0) throw new Error('播放位置参数不合法');
+      requireMainWindow().webContents.send('remote:seek', { position });
+      break;
+    }
+    case 'toggle-play-mode':
+      requireMainWindow().webContents.send('remote:toggle-play-mode');
       break;
     case 'prev':
       sendShortcut('prevPlay');
@@ -1422,14 +1440,23 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     }
   });
 
-  // 手机点歌：按歌单 ID 取整张歌单的曲目
+  // 手机点歌：按歌单 ID 取整张歌单的曲目（source=qq|netease）
   app.get('/api/playlist', async (req, res) => {
     const id = String(req.query.id || '').trim();
     if (!id) return res.json({ code: 400, songs: [], message: '缺少歌单 ID' });
+    const source = String(req.query.source || 'qq')
+      .trim()
+      .toLowerCase() === 'netease'
+      ? 'netease'
+      : 'qq';
     try {
       const store = getStore() as any;
       const port = Number(store.get('set.qqMusicApiPort')) || 30489;
-      const response = await fetch(`http://127.0.0.1:${port}/playlist/detail?id=${encodeURIComponent(id)}`);
+      const response = await fetch(
+        `http://127.0.0.1:${port}/playlist/detail?id=${encodeURIComponent(
+          id
+        )}&source=${encodeURIComponent(source)}`
+      );
       const data: any = await response.json();
       const tracks = data?.playlist?.tracks || data?.songs || [];
       const songs = tracks.map((song: any) => ({
@@ -1437,21 +1464,30 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         name: song.name,
         artist: (song.ar || []).map((item: any) => item.name).join(' / '),
         album: song.al?.name || '',
-        picUrl: song.picUrl || '',
-        duration: song.dt || 0
+        picUrl: song.picUrl || song.al?.picUrl || '',
+        duration: song.dt || 0,
+        source: song.source || data?.source || source
       }));
-      res.json({ code: 200, name: data?.playlist?.name || '', songs });
+      res.json({
+        code: 200,
+        source: data?.source || source,
+        name: data?.playlist?.name || '',
+        songs
+      });
     } catch (error) {
       console.error('获取歌单失败:', error);
       res.json({ code: 500, songs: [], message: '获取歌单失败' });
     }
   });
 
-  // 推荐歌单：代理本机适配层 /personalized，供远程页卡片区使用
+  // 推荐歌单：代理本机适配层 /playlists（qq / netease / aggregate），供远程页卡片区使用
   app.get('/api/playlists', async (req, res) => {
+    const source = normalizeRemotePlaylistSource(req.query.source);
     const limit = Math.min(Math.max(Number(req.query.limit || 12), 1), 30);
     try {
-      const response = await fetch(`${getAdapterBaseUrl()}/personalized?limit=${limit}`);
+      const response = await fetch(
+        `${getAdapterBaseUrl()}/playlists?source=${encodeURIComponent(source)}&limit=${limit}`
+      );
       const data: any = await response.json();
       const items = data?.playlists || data?.result || [];
       const playlists = (Array.isArray(items) ? items : []).slice(0, limit).map((item: any) => ({
@@ -1460,12 +1496,13 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         picUrl: item.picUrl || item.coverImgUrl || '',
         trackCount: Number(item.trackCount || 0),
         playCount: Number(item.playCount || 0),
-        description: item.description || item.copywriter || ''
+        description: item.description || item.copywriter || '',
+        source: item.source || source
       }));
-      res.json({ code: 200, playlists });
+      res.json({ code: 200, source: data?.source || source, playlists });
     } catch (error) {
       console.error('获取推荐歌单失败:', error);
-      res.json({ code: 500, playlists: [], message: '获取推荐歌单失败' });
+      res.json({ code: 500, source, playlists: [], message: '获取推荐歌单失败' });
     }
   });
 

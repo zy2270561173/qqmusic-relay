@@ -36,6 +36,7 @@ WHITELIST: dict[str, str] = {
     "song/url": "/song/url",
     "lyric": "/lyric",
     "playlist/detail": "/playlist/detail",
+    "playlists": "/personalized",
     "toplist": "/toplist",
 }
 
@@ -428,8 +429,11 @@ class NeteaseClient:
     # ------------------------------------------------------------ 原生接口
 
     async def handle(self, key: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        self._require_bound()
         data = params or {}
+        # 推荐歌单是公开接口（weapi require_auth=False），未绑定网易云也能出结果
+        if key == "playlists":
+            return await self.playlists(data)
+        self._require_bound()
         if key == "search":
             return await self.search(data)
         if key == "song/url":
@@ -530,7 +534,7 @@ class NeteaseClient:
         playlist_id = str(params.get("id") or "").strip()
         if not playlist_id:
             raise BadRequest("id 不能为空")
-        return await self._weapi(
+        payload = await self._weapi(
             "/weapi/v3/playlist/detail",
             {
                 "id": playlist_id,
@@ -538,6 +542,46 @@ class NeteaseClient:
                 "s": _to_int(params.get("s"), 8) or 8,
             },
         )
+        playlist = payload.get("playlist") or {}
+        tracks = playlist.get("tracks") or []
+        if isinstance(tracks, list) and tracks:
+            await self._enrich_song_covers(tracks)
+        return payload
+
+    async def playlists(self, params: dict[str, Any]) -> dict[str, Any]:
+        """推荐歌单：公开 weapi，未绑定也可用；输出统一歌单卡片字段。"""
+        limit = max(1, min(_to_int(params.get("limit"), 12) or 12, 100))
+        offset = max(_to_int(params.get("offset"), 0), 0)
+        payload = await self._weapi(
+            "/weapi/personalized/playlist",
+            {"limit": limit, "offset": offset, "total": True},
+            require_auth=False,
+        )
+        raw = payload.get("result") or payload.get("playlists")
+        if not isinstance(raw, list):
+            raw = (payload.get("data") or {}).get("playlists") or []
+        playlists: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            creator = item.get("creator")
+            if not isinstance(creator, dict):
+                creator = {"nickname": str(creator or "")}
+            playlists.append(
+                {
+                    "id": item.get("id") or item.get("playlistId") or 0,
+                    "name": item.get("name") or item.get("title") or "",
+                    "picUrl": item.get("picUrl") or item.get("coverImgUrl") or "",
+                    "playCount": _to_int(item.get("playCount") or item.get("playcount") or 0),
+                    "trackCount": _to_int(item.get("trackCount") or item.get("trackcount") or 0),
+                    "creator": creator,
+                }
+            )
+        return {
+            "code": 0,
+            "source": "netease",
+            "data": {"playlists": playlists, "total": len(playlists)},
+        }
 
     async def toplist(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._weapi("/weapi/toplist", {})

@@ -81,4 +81,21 @@ class SearchSourceTest {
         assertNotNull(extractWebLoginKey("yunyin://web-login?key=ab12cd34&from=web"))
         assertEquals(null, extractWebLoginKey("abc"))
     }
+
+    @Test
+    fun `酷狗不再出现在下拉与聚合来源中`() {
+        assertTrue(SearchSource.uiEntries.none { it == SearchSource.KUGOU })
+        assertEquals(
+            listOf(SearchSource.AGGREGATE, SearchSource.QQ, SearchSource.NETEASE, SearchSource.BILI),
+            SearchSource.uiEntries
+        )
+        assertTrue(SearchSource.aggregateSources.none { it == SearchSource.KUGOU })
+        assertEquals(
+            listOf(SearchSource.QQ, SearchSource.NETEASE, SearchSource.BILI),
+            SearchSource.aggregateSources
+        )
+        // 旧数据兼容：枚举仍可解析，但不再显示标签
+        assertEquals(SearchSource.KUGOU, SearchSource.fromId("kugou"))
+        assertEquals("", sourceShortLabel("kugou"))
+    }
 }

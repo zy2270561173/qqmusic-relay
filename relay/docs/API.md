@@ -511,7 +511,8 @@ QQ 音乐 MV / 音频地址同样直出官方 CDN，后端不做中转。
 | `GET /v1/netease/search` | `keywords`、`limit`、`offset`、`type=1` | `/weapi/search/get` |
 | `GET /v1/netease/song/url` | `id`、`level?` | `/weapi/song/enhance/player/url/v1` |
 | `GET /v1/netease/lyric` | `id` | `/weapi/song/lyric` |
-| `GET /v1/netease/playlist/detail` | `id` | `/weapi/v3/playlist/detail` |
+| `GET /v1/netease/playlists` | `limit=12`、`offset=0` | `/weapi/personalized/playlist`（公开接口，未绑定也可用） |
+| `GET /v1/netease/playlist/detail` | `id` | `/weapi/v3/playlist/detail`（track 缺封面时补查 `/weapi/v3/song/detail`） |
 | `GET /v1/netease/toplist` | 无 | `/weapi/toplist` |
 
 | relay 路径 | 常用参数 | 酷狗原生上游 |

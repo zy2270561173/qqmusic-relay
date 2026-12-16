@@ -4606,11 +4606,6 @@
         color: #dc2626;
       }
 
-      .source-tag.source-kugou {
-        background: rgba(59, 130, 246, 0.12);
-        color: #2563eb;
-      }
-
       .source-tag.source-bilibili {
         background: rgba(236, 72, 153, 0.12);
         color: #db2777;
@@ -4627,10 +4622,6 @@
 
       html[data-theme='dark'] .source-tag.source-netease {
         color: #fca5a5;
-      }
-
-      html[data-theme='dark'] .source-tag.source-kugou {
-        color: #93c5fd;
       }
 
       html[data-theme='dark'] .source-tag.source-bilibili {
@@ -6282,6 +6273,162 @@
         }
       }
 
+      /* ==================== 5.18 搜索历史 / 歌单来源 / 收藏 ==================== */
+      .search-history {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: -4px 0 14px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg-input);
+      }
+
+      .search-history-label {
+        flex: none;
+        color: var(--text-3);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+
+      .search-history-chips {
+        display: flex;
+        flex: 1;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .search-history-chip {
+        max-width: 190px;
+        padding: 4px 10px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--bg-card);
+        color: var(--text-2);
+        font-size: 12px;
+        line-height: 1.4;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition:
+          border-color 0.15s ease,
+          color 0.15s ease,
+          background 0.15s ease;
+      }
+
+      .search-history-chip:hover {
+        border-color: var(--primary-color);
+        background: var(--primary-soft);
+        color: var(--primary-color);
+      }
+
+      .search-history-clear {
+        flex: none;
+        padding: 4px 5px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-3);
+        font-size: 11px;
+      }
+
+      .search-history-clear:hover {
+        background: var(--bg-hover);
+        color: var(--danger-color);
+      }
+
+      .playlist-source-select {
+        flex: none;
+        height: 32px;
+        max-width: 132px;
+        padding: 0 26px 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--bg-input);
+        color: var(--text-2);
+        font-family: inherit;
+        font-size: 12px;
+        outline: none;
+      }
+
+      .playlist-source-select:focus {
+        border-color: var(--primary-color);
+        background: var(--bg-card);
+        box-shadow: 0 0 0 3px var(--primary-soft);
+      }
+
+      .playlist-source-tag {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        z-index: 1;
+        pointer-events: none;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+      }
+
+      .playlist-detail-source-tag {
+        flex: none;
+      }
+
+      .fs-transport .tbtn.fav {
+        color: var(--fs-muted);
+      }
+
+      .fs-transport .tbtn.fav.active {
+        color: var(--danger-color);
+      }
+
+      @media (max-width: 600px) {
+        .card-head,
+        .head-actions,
+        .view-head-actions {
+          flex-wrap: wrap;
+        }
+
+        .head-actions {
+          justify-content: flex-end;
+        }
+
+        .search-history {
+          align-items: flex-start;
+          gap: 6px;
+          padding: 8px;
+        }
+
+        .search-history-chips {
+          flex-basis: calc(100% - 44px);
+        }
+
+        .search-history-chip {
+          max-width: 150px;
+          font-size: 11px;
+        }
+
+        .playlist-source-select {
+          height: 30px;
+          max-width: 118px;
+          padding-right: 22px;
+          font-size: 11px;
+        }
+      }
+
+      /* 5.18：推荐歌单来源切换在窄列中可换行 */
+      .card-head {
+        flex-wrap: wrap;
+      }
+
+      .head-actions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+
+      .view-head-actions {
+        flex-wrap: wrap;
+      }
+
     </style>
   </head>
   <body>
@@ -6388,7 +6535,6 @@
               <option value="aggregate" selected>聚合智能</option>
               <option value="qq">QQ音乐</option>
               <option value="netease">网易云</option>
-              <option value="kugou">酷狗</option>
               <option value="bilibili">B站</option>
             </select>
             <div id="topSuggest" class="suggest-panel" role="listbox" aria-label="搜索联想" hidden></div>
@@ -6443,7 +6589,6 @@
                       <option value="aggregate" selected>聚合智能</option>
                       <option value="qq">QQ音乐</option>
                       <option value="netease">网易云</option>
-                      <option value="kugou">酷狗</option>
                       <option value="bilibili">B站</option>
                     </select>
                     <button class="btn-accent" type="submit">搜索点歌</button>
@@ -6459,6 +6604,11 @@
                   <div class="card-head">
                     <h3>推荐歌单</h3>
                     <div class="head-actions">
+                      <select id="homePlaylistSource" class="select playlist-source-select" title="歌单来源" aria-label="歌单来源">
+                        <option value="qq" selected>QQ音乐</option>
+                        <option value="netease">网易云</option>
+                        <option value="aggregate">全部（聚合）</option>
+                      </select>
                       <button id="homePlaylistsRefresh" class="link-btn" type="button">换一批</button>
                       <button class="link-btn" type="button" data-view="playlists">查看全部</button>
                     </div>
@@ -6501,7 +6651,7 @@
             <div class="view-head">
               <div>
                 <h2>搜索点歌</h2>
-                <p>支持 QQ 音乐、网易云、酷狗、B站与聚合智能搜索；点「点歌」加入桌面端播放队列，也可以直接发送到本机播放。</p>
+                <p>支持 QQ 音乐、网易云、B站与聚合智能搜索；点「点歌」加入桌面端播放队列，也可以直接发送到本机播放。</p>
               </div>
             </div>
             <section class="card">
@@ -6514,7 +6664,6 @@
                   <option value="aggregate" selected>聚合智能</option>
                   <option value="qq">QQ音乐</option>
                   <option value="netease">网易云</option>
-                  <option value="kugou">酷狗</option>
                   <option value="bilibili">B站</option>
                 </select>
                 <select id="priority" class="select" aria-label="点歌优先级">
@@ -6522,6 +6671,11 @@
                   <option value="end">加到队列末尾</option>
                 </select>
                 <button id="searchBtn" class="btn-accent" type="button">搜索</button>
+              </div>
+              <div id="searchHistoryRow" class="search-history" hidden>
+                <span class="search-history-label">搜索历史</span>
+                <div id="searchHistoryChips" class="search-history-chips"></div>
+                <button id="searchHistoryClear" class="search-history-clear" type="button">清空</button>
               </div>
               <div id="searchResults" class="song-list"></div>
               <div id="searchFooter" class="list-footer" hidden>
@@ -6563,9 +6717,14 @@
             <div class="view-head">
               <div>
                 <h2>推荐歌单</h2>
-                <p>来自桌面端的推荐歌单，点开可整单点歌或挑选单曲。</p>
+                <p>来自桌面端的推荐歌单，可按 QQ音乐 / 网易云 / 全部切换，点开可整单点歌或挑选单曲。</p>
               </div>
               <div class="view-head-actions">
+                <select id="playlistSource" class="select playlist-source-select" title="歌单来源" aria-label="歌单来源">
+                  <option value="qq" selected>QQ音乐</option>
+                  <option value="netease">网易云</option>
+                  <option value="aggregate">全部（聚合）</option>
+                </select>
                 <button id="playlistsRefresh" class="btn btn-outline" type="button">换一批</button>
               </div>
             </div>
@@ -6826,7 +6985,10 @@
               <button id="nextBtn" class="tbtn" type="button" aria-label="下一首">
                 <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
               </button>
-              <button id="favoriteBtn" class="tbtn fav" type="button" title="收藏" aria-label="收藏">
+              <button id="playModeBtn" class="tbtn" type="button" title="切换播放模式" aria-label="切换播放模式">
+                <svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z" /></svg>
+              </button>
+              <button id="favoriteBtn" class="tbtn fav" type="button" title="收藏当前歌曲" aria-label="收藏当前歌曲" aria-pressed="false">
                 <svg viewBox="0 0 24 24">
                   <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
                 </svg>
@@ -6926,6 +7088,9 @@
               </button>
               <button id="fsNext" class="tbtn fs-tbtn" type="button" aria-label="下一首">
                 <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+              </button>
+              <button id="fsFavoriteBtn" class="tbtn fs-tbtn fav" type="button" title="收藏当前歌曲" aria-label="收藏当前歌曲" aria-pressed="false">
+                <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" /></svg>
               </button>
             </div>
             <div class="fs-eq">
@@ -7093,7 +7258,7 @@
             </div>
             <div class="onboarding-feature">
               <span class="onboarding-feature-icon ob-blue"><svg class="ico"><use href="#i-search"></use></svg></span>
-              <div><strong>独立搜索</strong><p>支持聚合智能、QQ 音乐、网易云、酷狗和 B 站来源。</p></div>
+              <div><strong>独立搜索</strong><p>支持聚合智能、QQ 音乐、网易云和 B 站来源。</p></div>
             </div>
             <div class="onboarding-feature">
               <span class="onboarding-feature-icon ob-amber"><svg class="ico"><use href="#i-disc"></use></svg></span>
@@ -7318,21 +7483,18 @@
           { value: 'aggregate', label: '聚合智能' },
           { value: 'qq', label: 'QQ音乐' },
           { value: 'netease', label: '网易云' },
-          { value: 'kugou', label: '酷狗' },
           { value: 'bilibili', label: 'B站' }
         ];
         var SOURCE_LABELS = {
           aggregate: '聚合',
           qq: 'QQ',
           netease: '网易云',
-          kugou: '酷狗',
           bilibili: 'B站'
         };
         var SOURCE_FULL_LABELS = {
           aggregate: '聚合智能',
           qq: 'QQ音乐',
           netease: '网易云',
-          kugou: '酷狗',
           bilibili: 'B站'
         };
 
@@ -7428,11 +7590,15 @@
           homeSourceSelect: $('homeSourceSelect'),
           homeSuggest: $('homeSuggest'),
           homePlaylistCards: $('homePlaylistCards'),
+          homePlaylistSource: $('homePlaylistSource'),
           homePlaylistsRefresh: $('homePlaylistsRefresh'),
           homeQueue: $('homeQueue'),
           homeQueueCount: $('homeQueueCount'),
           priority: $('priority'),
           searchInput: $('searchInput'),
+          searchHistoryRow: $('searchHistoryRow'),
+          searchHistoryChips: $('searchHistoryChips'),
+          searchHistoryClear: $('searchHistoryClear'),
           searchSource: $('searchSource'),
           searchSuggest: $('searchSuggest'),
           searchBtn: $('searchBtn'),
@@ -7445,6 +7611,7 @@
           recommendList: $('recommendList'),
           recommendRefresh: $('recommendRefresh'),
           playlistsRefresh: $('playlistsRefresh'),
+          playlistSource: $('playlistSource'),
           playlistCards: $('playlistCards'),
           playlistDetail: $('playlistDetail'),
           playlistDetailHead: $('playlistDetailHead'),
@@ -7609,6 +7776,7 @@
           fsPrev: $('fsPrev'),
           fsPlay: $('fsPlay'),
           fsNext: $('fsNext'),
+          fsFavoriteBtn: $('fsFavoriteBtn'),
           fsVolumeDown: $('fsVolumeDown'),
           fsVolumeUp: $('fsVolumeUp'),
           fsLyricList: $('fsLyricList'),
@@ -7634,6 +7802,9 @@
           mvQueue: [],
           currentMv: null,
           mvActive: false,
+          favoriteSongId: '',
+          favoriteActive: false,
+          favoriteBusy: false,
           dragging: false,
           queueLockUntil: 0,
           online: null,
@@ -7651,6 +7822,7 @@
             limit: 50,
             hasMore: false,
             songs: [],
+            history: [],
             loading: false
           },
           library: {
@@ -7691,6 +7863,8 @@
           appearance: loadAppearance(),
           view: 'home',
           playlistReturn: 'home',
+          playlistSource: 'qq',
+          playlistLoadId: 0,
           account: {
             user: null,
             checked: false,
@@ -7952,7 +8126,7 @@
           ) {
             return 'netease';
           }
-          if (value === 'kugou' || value === 'kg' || value === '酷狗' || value === '酷狗音乐') {
+          if (value === 'kugou' || value === 'kg') {
             return 'kugou';
           }
           if (
@@ -7982,7 +8156,7 @@
         function setSourceTag(tag, rawSource) {
           if (!tag) return;
           var source = normalizeSource(rawSource);
-          if (!source) {
+          if (!source || !SOURCE_LABELS[source]) {
             tag.hidden = true;
             tag.textContent = '';
             tag.className = 'source-tag';
@@ -7990,14 +8164,14 @@
             return;
           }
           tag.hidden = false;
-          tag.textContent = SOURCE_LABELS[source] || source;
+          tag.textContent = SOURCE_LABELS[source];
           tag.className = 'source-tag source-' + source;
           tag.title = '来源：' + (SOURCE_FULL_LABELS[source] || source);
         }
 
         function createSourceTag(rawSource) {
           var source = normalizeSource(rawSource);
-          if (!source) return null;
+          if (!source || !SOURCE_LABELS[source]) return null;
           var tag = document.createElement('span');
           setSourceTag(tag, source);
           return tag;
@@ -8194,12 +8368,51 @@
         }
 
 
+        function updateFavoriteButtons() {
+          [el.favoriteBtn, el.fsFavoriteBtn].forEach(function (button) {
+            if (!button) return;
+            button.classList.toggle('active', !!state.favoriteActive);
+            button.setAttribute('aria-pressed', state.favoriteActive ? 'true' : 'false');
+            button.title = state.favoriteActive ? '取消收藏当前歌曲' : '收藏当前歌曲';
+          });
+        }
+
+        async function toggleFavorite() {
+          if (!state.currentSong || !state.currentSong.id) {
+            toast('还没有正在播放的歌曲', 'error');
+            return;
+          }
+          if (state.favoriteBusy) return;
+          state.favoriteBusy = true;
+          var next = !state.favoriteActive;
+          state.favoriteActive = next;
+          state.favoriteSongId = String(state.currentSong.id);
+          updateFavoriteButtons();
+          try {
+            var data = await api('/api/toggle-favorite', { method: 'POST' });
+            toast(data.message || (next ? '已收藏当前歌曲' : '已取消收藏'));
+          } catch (error) {
+            state.favoriteActive = !next;
+            updateFavoriteButtons();
+            toast(error.message || '收藏失败', 'error');
+          } finally {
+            state.favoriteBusy = false;
+          }
+        }
+
         function renderNowPlaying() {
           var song = state.currentSong;
           var hasSong = !!(song && song.id);
           var artist = songArtist(song);
           var name = hasSong ? songNameOf(song) || '未知歌曲' : '未在播放';
           var source = hasSong ? songSource(song) : '';
+
+          var favoriteSongId = hasSong ? String(song.id) : '';
+          if (favoriteSongId !== state.favoriteSongId) {
+            state.favoriteSongId = favoriteSongId;
+            state.favoriteActive = false;
+            updateFavoriteButtons();
+          }
 
           el.songTitle.textContent = name;
           el.songArtist.textContent = hasSong ? artist || '未知歌手' : '--';
@@ -8312,6 +8525,43 @@
             toast(error.message || '操作失败', 'error');
           }
         }
+
+        // ==================== 进度拖动 / 播放模式 ====================
+        (function setupPlayerEnhancements() {
+          var modeBtn = document.getElementById('playModeBtn');
+          if (modeBtn) {
+            modeBtn.addEventListener('click', async function () {
+              try {
+                await wsCommand('toggle-play-mode', {});
+                toast('已切换播放模式');
+              } catch (error) {
+                toast((error && error.message) || '切换播放模式失败', 'error');
+              }
+            });
+          }
+          var bars = document.querySelectorAll('.progress-bar');
+          bars.forEach(function (bar) {
+            bar.style.cursor = 'pointer';
+            bar.addEventListener('click', async function (event) {
+              var rect = bar.getBoundingClientRect();
+              if (!rect.width) return;
+              var ratio = (event.clientX - rect.left) / rect.width;
+              ratio = Math.max(0, Math.min(1, ratio));
+              var dur = Number(state.duration || 0);
+              if (!(dur > 0) && state.currentSong) {
+                var raw = Number(state.currentSong.dt || state.currentSong.duration || 0);
+                dur = raw > 1000 ? raw / 1000 : raw;
+              }
+              if (!(dur > 0)) return;
+              try {
+                await wsCommand('seek', { position: dur * ratio });
+                loadStatus(true);
+              } catch (error) {
+                toast((error && error.message) || '跳转失败', 'error');
+              }
+            });
+          });
+        })();
 
         // ==================== 歌词 ====================
         function parseLrcText(text) {
@@ -8870,11 +9120,13 @@
           }
           var search = state.search;
           if (search.loading) return;
+          if (typeof closeAllSuggestionPanels === 'function') closeAllSuggestionPanels();
 
           el.topSearchInput.value = keywords;
           el.homeSearchInput.value = keywords;
           search.keywords = keywords;
           search.source = currentSearchSource();
+          recordSearchHistory(keywords);
           search.page = 0;
           search.songs = [];
           search.hasMore = true;
@@ -8893,6 +9145,86 @@
           void fetchSearchPage(target);
         }
 
+
+        // ==================== 搜索历史 ====================
+        var SEARCH_HISTORY_KEY = 'yunyin.remote.searchHistory';
+        var SEARCH_HISTORY_MAX = 8;
+
+        function readSearchHistory() {
+          try {
+            var raw = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]');
+            if (!Array.isArray(raw)) return [];
+            var list = [];
+            raw.forEach(function (item) {
+              var word = String(item || '').trim();
+              if (word && list.indexOf(word) < 0) list.push(word);
+            });
+            return list.slice(0, SEARCH_HISTORY_MAX);
+          } catch (error) {
+            return [];
+          }
+        }
+
+        function persistSearchHistory() {
+          try {
+            localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(state.search.history || []));
+          } catch (error) {
+            /* 隐私模式或存储已满时忽略 */
+          }
+        }
+
+        function renderSearchHistory() {
+          if (!el.searchHistoryRow) return;
+          var history = Array.isArray(state.search.history) ? state.search.history : [];
+          el.searchHistoryRow.hidden = !history.length;
+          if (!history.length) return;
+          el.searchHistoryChips.innerHTML = '';
+          history.forEach(function (word) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'search-history-chip';
+            button.textContent = word;
+            button.title = '再次搜索：' + word;
+            button.addEventListener('click', function () {
+              el.searchInput.value = word;
+              el.topSearchInput.value = word;
+              el.homeSearchInput.value = word;
+              if (typeof closeAllSuggestionPanels === 'function') closeAllSuggestionPanels();
+              doSearch(true);
+            });
+            el.searchHistoryChips.appendChild(button);
+          });
+        }
+
+        function recordSearchHistory(keyword) {
+          var word = String(keyword || '').trim();
+          if (!word) return;
+          var history = Array.isArray(state.search.history) ? state.search.history.slice() : [];
+          var index = history.indexOf(word);
+          if (index >= 0) history.splice(index, 1);
+          history.unshift(word);
+          state.search.history = history.slice(0, SEARCH_HISTORY_MAX);
+          persistSearchHistory();
+          renderSearchHistory();
+        }
+
+        function clearSearchHistory() {
+          state.search.history = [];
+          try {
+            localStorage.removeItem(SEARCH_HISTORY_KEY);
+          } catch (error) {
+            /* ignore */
+          }
+          renderSearchHistory();
+        }
+
+        function initSearchHistory() {
+          state.search.history = readSearchHistory();
+          renderSearchHistory();
+          if (el.searchHistoryClear) {
+            el.searchHistoryClear.addEventListener('click', clearSearchHistory);
+          }
+        }
 
         // ==================== 接口源 / 搜索联想 ====================
         var suggestionControllers = [];
@@ -9001,6 +9333,15 @@
             active = -1;
           }
 
+          function cancel() {
+            if (timer) {
+              clearTimeout(timer);
+              timer = null;
+            }
+            seq += 1;
+            close();
+          }
+
           function render() {
             panel.innerHTML = '';
             var fragment = document.createDocumentFragment();
@@ -9091,6 +9432,7 @@
                   var list = normalizeSuggestions(data);
                   cache[cacheKey] = list;
                   if (input.value.trim() !== keyword) return;
+                  if (document.activeElement !== input) return;
                   showItems(list);
                 })
                 .catch(function (error) {
@@ -9153,7 +9495,7 @@
             }, 120);
           });
 
-          suggestionControllers.push({ close: close });
+          suggestionControllers.push({ close: cancel });
         }
 
         function initSearchFeatures() {
@@ -9552,18 +9894,86 @@
         // ==================== 推荐歌单 ====================
         var recommendPlaylists = [];
 
+        function normalizePlaylistSource(value) {
+          var source = normalizeSource(value);
+          if (source === 'qq' || source === 'netease' || source === 'aggregate') {
+            return source;
+          }
+          return 'qq';
+        }
+
+        function playlistItemSource(item, fallback) {
+          var direct = normalizeSource(
+            item && (item.source || item.provider || item.platform || item.sourceType)
+          );
+          if (direct === 'qq' || direct === 'netease') return direct;
+          var fb = normalizePlaylistSource(fallback);
+          if (fb === 'qq' || fb === 'netease') return fb;
+          return '';
+        }
+
+        function syncPlaylistSourceSelects() {
+          var source = normalizePlaylistSource(state.playlistSource);
+          state.playlistSource = source;
+          [el.homePlaylistSource, el.playlistSource].forEach(function (select) {
+            if (select) select.value = source;
+          });
+        }
+
+        function setPlaylistSource(value) {
+          var source = normalizePlaylistSource(value);
+          state.playlistSource = source;
+          syncPlaylistSourceSelects();
+          void loadPlaylists();
+        }
+
+        function initPlaylistSourceControls() {
+          syncPlaylistSourceSelects();
+          if (el.homePlaylistSource) {
+            el.homePlaylistSource.addEventListener('change', function () {
+              setPlaylistSource(this.value);
+            });
+          }
+          if (el.playlistSource) {
+            el.playlistSource.addEventListener('change', function () {
+              setPlaylistSource(this.value);
+            });
+          }
+        }
+
         async function loadPlaylists() {
+          var source = normalizePlaylistSource(state.playlistSource);
+          state.playlistSource = source;
+          syncPlaylistSourceSelects();
+          var loadId = (state.playlistLoadId || 0) + 1;
+          state.playlistLoadId = loadId;
           var loading = '<div class="empty">加载中…</div>';
           el.playlistCards.innerHTML = loading;
           el.homePlaylistCards.innerHTML = loading;
           try {
-            var data = await api('/api/playlists?limit=12');
+            var data = await api(
+              '/api/playlists?source=' +
+                encodeURIComponent(source) +
+                '&limit=12'
+            );
+            if (loadId !== state.playlistLoadId) return;
             if (data.code && data.code !== 200) {
               throw new Error(data.message || '获取推荐歌单失败');
             }
-            recommendPlaylists = Array.isArray(data.playlists) ? data.playlists : [];
+            var raw =
+              Array.isArray(data.playlists)
+                ? data.playlists
+                : data.data && Array.isArray(data.data.playlists)
+                  ? data.data.playlists
+                  : [];
+            recommendPlaylists = raw.map(function (item) {
+              var copy = Object.assign({}, item);
+              copy.source = playlistItemSource(copy, source) || '';
+              return copy;
+            });
             renderPlaylistCards();
           } catch (error) {
+            if (loadId !== state.playlistLoadId) return;
             el.playlistCards.innerHTML = '';
             el.homePlaylistCards.innerHTML = '';
             var node = document.createElement('div');
@@ -9591,6 +10001,11 @@
           badge.className = 'playlist-count-badge';
           badge.textContent = (Number(item.trackCount || 0) || 0) + ' 首';
           cover.appendChild(img);
+          var sourceTag = createSourceTag(item.source);
+          if (sourceTag) {
+            sourceTag.classList.add('playlist-source-tag');
+            cover.appendChild(sourceTag);
+          }
           cover.appendChild(badge);
 
           var name = document.createElement('div');
@@ -9637,6 +10052,9 @@
         async function openPlaylist(item) {
           var id = item.id;
           if (!id) return;
+          var assignedSource = playlistItemSource(item, state.playlistSource);
+          var fallbackSource = normalizePlaylistSource(state.playlistSource);
+          var detailSource = assignedSource || (fallbackSource === 'netease' ? 'netease' : 'qq');
           state.playlistReturn = state.view === 'home' ? 'home' : 'playlists';
           navigateTo('playlist');
           el.playlistDetail.hidden = false;
@@ -9644,13 +10062,28 @@
           el.playlistDetailSongs.innerHTML = '';
 
           try {
-            var data = await api('/api/playlist?id=' + encodeURIComponent(id));
+            var data = await api(
+              '/api/playlist?id=' +
+                encodeURIComponent(id) +
+                '&source=' +
+                encodeURIComponent(detailSource)
+            );
             if (data.code && data.code !== 200) {
               throw new Error(data.message || '获取歌单失败');
             }
-            var songs = (data.songs || []).filter(function (song) {
-              return song && song.id && song.name;
-            });
+            var rawSongs =
+              Array.isArray(data.songs)
+                ? data.songs
+                : data.data && Array.isArray(data.data.songs)
+                  ? data.data.songs
+                  : [];
+            var songs = rawSongs
+              .filter(function (song) {
+                return song && song.id && song.name;
+              })
+              .map(function (song) {
+                return prepareSearchSong(song, detailSource);
+              });
 
             el.playlistDetailHead.innerHTML = '';
             var back = document.createElement('button');
@@ -9664,7 +10097,13 @@
 
             var title = document.createElement('div');
             title.className = 'lib-detail-title';
-            title.textContent = data.name || item.name || '歌单';
+            title.textContent =
+              data.name || (data.data && data.data.name) || item.name || '歌单';
+
+            var detailTag = createSourceTag(detailSource);
+            if (detailTag) {
+              detailTag.classList.add('playlist-detail-source-tag');
+            }
 
             var count = document.createElement('span');
             count.className = 'lib-count';
@@ -9681,11 +10120,13 @@
 
             el.playlistDetailHead.appendChild(back);
             el.playlistDetailHead.appendChild(title);
+            if (detailTag) el.playlistDetailHead.appendChild(detailTag);
             el.playlistDetailHead.appendChild(count);
             el.playlistDetailHead.appendChild(requestAll);
 
             renderSongRows(el.playlistDetailSongs, songs.slice(0, 80), {
-              emptyText: '歌单里没有可点的歌曲'
+              emptyText: '歌单里没有可点的歌曲',
+              fallbackSource: detailSource
             });
             if (songs.length > 80) {
               var more = document.createElement('div');
@@ -13964,15 +14405,8 @@
           el.playBtn.addEventListener('click', function () {
             sendCommand('toggle-play');
           });
-          el.favoriteBtn.addEventListener('click', async function () {
-            el.favoriteBtn.classList.toggle('active');
-            try {
-              var data = await api('/api/toggle-favorite', { method: 'POST' });
-              toast(data.message || '已发送收藏指令');
-            } catch (error) {
-              toast(error.message || '收藏失败', 'error');
-            }
-          });
+          el.favoriteBtn.addEventListener('click', toggleFavorite);
+          if (el.fsFavoriteBtn) el.fsFavoriteBtn.addEventListener('click', toggleFavorite);
           el.volumeUpBtn.addEventListener('click', function () {
             sendCommand('volume-up');
           });
@@ -14187,6 +14621,8 @@
           bindNavigation();
           bindEvents();
           initSearchFeatures();
+          initSearchHistory();
+          initPlaylistSourceControls();
           initMvControls();
           initAccountControls();
           initChatControls();

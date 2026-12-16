@@ -1164,6 +1164,123 @@ class NeteaseNativeTests(unittest.TestCase):
 
             asyncio.run(run())
 
+    def test_playlists_and_detail_cover_mock(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import httpx
+
+        import app.relay.netease as netease_module
+        from app.relay.netease import NeteaseClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths: list[str] = []
+
+            def handler(request: httpx.Request) -> httpx.Response:
+                path = request.url.path
+                paths.append(path)
+                if path == "/weapi/personalized/playlist":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "code": 200,
+                            "result": [
+                                {
+                                    "id": 101,
+                                    "name": "推荐歌单",
+                                    "picUrl": "https://img.example/playlist.jpg",
+                                    "playCount": 12345,
+                                    "trackCount": 20,
+                                    "creator": {"userId": 9, "nickname": "官方"},
+                                }
+                            ],
+                        },
+                    )
+                if path == "/weapi/v3/playlist/detail":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "code": 200,
+                            "playlist": {
+                                "id": 101,
+                                "name": "推荐歌单",
+                                "tracks": [
+                                    {
+                                        "id": 1001,
+                                        "name": "晴天",
+                                        "ar": [{"id": 2, "name": "周杰伦"}],
+                                        "al": {"id": 3, "name": "叶惠美", "picUrl": ""},
+                                    }
+                                ],
+                            },
+                        },
+                    )
+                if path == "/weapi/v3/song/detail":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "code": 200,
+                            "songs": [
+                                {
+                                    "id": 1001,
+                                    "al": {
+                                        "id": 3,
+                                        "name": "叶惠美",
+                                        "picUrl": "https://img.example/cover.jpg",
+                                    },
+                                }
+                            ],
+                        },
+                    )
+                return httpx.Response(404, json={"code": 404})
+
+            async def run() -> None:
+                with patch.object(
+                    netease_module, "get_settings", return_value=SimpleNamespace(data_dir=Path(tmp))
+                ):
+                    client = NeteaseClient()
+                    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                    try:
+                        # 推荐歌单是公开接口，未绑定也应可用
+                        self.assertFalse(client._bound)
+                        payload = await client.handle("playlists", {"limit": 12, "offset": 0})
+                        self.assertEqual(payload["code"], 0)
+                        self.assertEqual(payload["source"], "netease")
+                        item = payload["data"]["playlists"][0]
+                        self.assertEqual(item["id"], 101)
+                        self.assertEqual(item["name"], "推荐歌单")
+                        self.assertEqual(item["picUrl"], "https://img.example/playlist.jpg")
+                        self.assertEqual(item["playCount"], 12345)
+                        self.assertEqual(item["trackCount"], 20)
+                        self.assertEqual(item["creator"]["nickname"], "官方")
+                        self.assertIn("/weapi/personalized/playlist", paths)
+
+                        # 歌单详情仍需登录态：写入临时会话文件后再查
+                        session_path = Path(tmp) / "netease_session.json"
+                        session_path.write_text(
+                            json.dumps(
+                                {
+                                    "bound": True,
+                                    "cookies": {},
+                                    "profile": {"nickname": "测试"},
+                                    "updated_at": 0,
+                                },
+                                ensure_ascii=False,
+                            ),
+                            encoding="utf-8",
+                        )
+                        client._load_session()
+                        self.assertTrue(client._bound)
+                        detail = await client.playlist_detail({"id": "101"})
+                        track = detail["playlist"]["tracks"][0]
+                        self.assertEqual(track["al"]["picUrl"], "https://img.example/cover.jpg")
+                        self.assertEqual(track["picUrl"], "https://img.example/cover.jpg")
+                        self.assertIn("/weapi/v3/song/detail", paths)
+                    finally:
+                        await client.close()
+
+            asyncio.run(run())
+
     def test_native_search_and_song_url_mock(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -1204,9 +1321,22 @@ class NeteaseNativeTests(unittest.TestCase):
                 with patch.object(
                     netease_module, "get_settings", return_value=SimpleNamespace(data_dir=Path(tmp))
                 ):
+                    session_path = Path(tmp) / "netease_session.json"
+                    session_path.write_text(
+                        json.dumps(
+                            {
+                                "bound": True,
+                                "cookies": {},
+                                "profile": {"nickname": "测试"},
+                                "updated_at": 0,
+                            },
+                            ensure_ascii=False,
+                        ),
+                        encoding="utf-8",
+                    )
                     client = NeteaseClient()
-                    client._bound = True
                     client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                    client._load_session()
                     try:
                         search = await client.search({"keywords": "晴天", "limit": 5})
                         self.assertEqual(search["result"]["songs"][0]["name"], "晴天")

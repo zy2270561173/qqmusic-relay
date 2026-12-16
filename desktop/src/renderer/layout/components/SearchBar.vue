@@ -413,7 +413,6 @@ const SEARCH_SOURCE_OPTIONS = [
   { label: '聚合智能', key: 'aggregate' },
   { label: 'QQ 音乐', key: 'qq' },
   { label: '网易云', key: 'netease' },
-  { label: '酷狗', key: 'kugou' },
   { label: 'B 站', key: 'bilibili' }
 ];
 
@@ -421,7 +420,6 @@ const SEARCH_SOURCE_LABELS: Record<string, string> = {
   aggregate: '聚合智能',
   qq: 'QQ 音乐',
   netease: '网易云',
-  kugou: '酷狗',
   bilibili: 'B 站'
 };
 

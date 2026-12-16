@@ -697,7 +697,7 @@ function bilibiliStreamUrl(req: express.Request, bvid: string, cid: string): str
 
 // ---------------------------------------------------------------- 统一搜索 / 聚合 / 联想
 
-type UnifiedSearchSource = 'qq' | 'netease' | 'kugou' | 'bilibili' | 'aggregate';
+type UnifiedSearchSource = 'qq' | 'netease' | 'bilibili' | 'aggregate';
 
 interface UnifiedSearchResult {
   songs: any[];
@@ -715,10 +715,11 @@ function normalizeUnifiedSource(value: unknown): UnifiedSearchSource {
   const text = String(value ?? '')
     .trim()
     .toLowerCase();
-  if (text === 'qq' || text === 'netease' || text === 'kugou' || text === 'bilibili' || text === 'aggregate') {
+  if (text === 'qq' || text === 'netease' || text === 'bilibili' || text === 'aggregate') {
     return text;
   }
   if (text === 'bili' || text === 'b站') return 'bilibili';
+  // 酷狗已从桌面端来源中移除；旧调用传入时按聚合处理
   return 'aggregate';
 }
 
@@ -853,7 +854,6 @@ async function aggregateSearchSongs(
   const tasks = [
     searchQqSongs(keyword, limit, page),
     searchNeteaseSongs(keyword, limit, offset, 1),
-    searchKugouSongs(keyword, page, Math.min(limit, 100)),
     searchBiliSongs(keyword, page, Math.min(limit, 50))
   ];
   const settled = await Promise.allSettled(tasks);
@@ -1098,11 +1098,13 @@ function extractSuggestionItems(data: any, defaultSource: string): SearchSuggest
   const result: SearchSuggestion[] = [];
   for (const item of list) {
     if (typeof item === 'string') {
+      if (defaultSource.toLowerCase() === 'kugou') continue;
       const text = stripEm(item);
       if (text) result.push({ text, source: defaultSource, type: 'song' });
       continue;
     }
     if (!item || typeof item !== 'object') continue;
+    if (String(item.source || defaultSource).toLowerCase() === 'kugou') continue;
     const text = stripEm(
       item.text ?? item.keyword ?? item.name ?? item.query ?? item.searchWord ?? item.value ?? item.word ?? ''
     );
@@ -1152,6 +1154,108 @@ async function fetchRelaySuggestions(
     }
   }
   return dedupeSuggestions(items, limit);
+}
+
+// ---------------------------------------------------------------- 推荐歌单 / 歌单详情（QQ + 网易云）
+
+async function fetchQqPlaylists(limit: number): Promise<any[]> {
+  const data = await relay('/v1/recommend', { type: 'songlist', num: limit });
+  const items = findDeep(data, 'List') || [];
+  return (Array.isArray(items) ? items : []).map((item: any) => {
+    const basic = item?.Playlist?.basic || item?.basic || {};
+    const cover = basic.cover;
+    const coverUrl =
+      typeof cover === 'string'
+        ? cover
+        : cover?.medium_url || cover?.small_url || cover?.big_url || cover?.default_url || '';
+    return {
+      id: Number(basic.tid || basic.dirid || basic.id || 0),
+      name: stripEm(basic.title),
+      picUrl: coverUrl,
+      coverImgUrl: coverUrl,
+      playCount: Number(basic.play_cnt || 0),
+      trackCount: Number(basic.song_cnt || 0),
+      copywriter: stripEm(basic.creator?.nick),
+      description: stripEm(basic.desc),
+      creator: basic.creator || { nickname: stripEm(basic.creator?.nick) },
+      type: 'qq',
+      source: 'qq'
+    };
+  });
+}
+
+async function fetchNeteasePlaylists(limit: number, offset = 0): Promise<any[]> {
+  const data = await relay('/v1/netease/playlists', { limit, offset });
+  const items = findDeep(data, 'playlists') || [];
+  return (Array.isArray(items) ? items : []).map((item: any) => {
+    const creator =
+      item?.creator && typeof item.creator === 'object'
+        ? item.creator
+        : { nickname: String(item?.creator || '') };
+    const picUrl = String(item?.picUrl || item?.coverImgUrl || '');
+    return {
+      id: Number(item?.id || 0),
+      name: stripEm(item?.name || item?.title || ''),
+      picUrl,
+      coverImgUrl: picUrl,
+      playCount: Number(item?.playCount || item?.playcount || 0),
+      trackCount: Number(item?.trackCount || item?.trackcount || 0),
+      copywriter: stripEm(creator?.nickname || ''),
+      description: stripEm(item?.description || ''),
+      creator,
+      source: 'netease'
+    };
+  });
+}
+
+/** QQ 优先并交替合并，limit 内尽量同时露出两个来源 */
+function mergePlaylists(qq: any[], netease: any[], limit: number): any[] {
+  const result: any[] = [];
+  const maxLength = Math.max(qq.length, netease.length);
+  for (let index = 0; index < maxLength && result.length < limit; index += 1) {
+    if (qq[index]) result.push(qq[index]);
+    if (netease[index] && result.length < limit) result.push(netease[index]);
+  }
+  return result;
+}
+
+async function fetchNeteasePlaylistDetail(id: string): Promise<{
+  playlist: any;
+  songs: any[];
+  privileges: any[];
+}> {
+  const data = await relay('/v1/netease/playlist/detail', { id });
+  const rawPlaylist = findDeep(data, 'playlist') || {};
+  const rawTracks = Array.isArray(rawPlaylist.tracks)
+    ? rawPlaylist.tracks
+    : Array.isArray(rawPlaylist.songs)
+      ? rawPlaylist.songs
+      : [];
+  const songs = rawTracks.map((item: any) => {
+    const mapped = toNcmNeteaseSong(item);
+    const artists = Array.isArray(mapped.ar) ? mapped.ar : [];
+    return {
+      ...mapped,
+      source: 'netease',
+      picUrl: mapped.picUrl || mapped.al?.picUrl || '',
+      artist: artists.map((artist: any) => artist?.name || '').filter(Boolean).join(' / ')
+    };
+  });
+  const playlist = {
+    id: Number(rawPlaylist.id || id) || 0,
+    name: stripEm(rawPlaylist.name || rawPlaylist.title || ''),
+    coverImgUrl: rawPlaylist.coverImgUrl || rawPlaylist.coverUrl || '',
+    description: stripEm(rawPlaylist.description || ''),
+    trackCount: Number(rawPlaylist.trackCount || songs.length),
+    playCount: Number(rawPlaylist.playCount || 0),
+    creator:
+      rawPlaylist.creator && typeof rawPlaylist.creator === 'object'
+        ? rawPlaylist.creator
+        : { userId: 0, nickname: '' },
+    tracks: songs,
+    trackIds: songs.map((song: any) => ({ id: song.id }))
+  };
+  return { playlist, songs, privileges: data?.privileges || [] };
 }
 
 function setupRoutes(appInstance: express.Application) {
@@ -1350,11 +1454,6 @@ function setupRoutes(appInstance: express.Application) {
         if (source === 'netease') {
           const result = await searchNeteaseSongs(keywords, limit, offset, 1);
           res.json({ code: 200, source: 'netease', result });
-          return;
-        }
-        if (source === 'kugou') {
-          const result = await searchKugouSongs(keywords, page, Math.min(limit, 100));
-          res.json({ code: 200, source: 'kugou', result });
           return;
         }
         if (source === 'bilibili') {
@@ -1670,6 +1769,25 @@ function setupRoutes(appInstance: express.Application) {
   );
 
   appInstance.get(
+    '/netease/playlists',
+    handle(async (req, res) => {
+      const rawLimit = Math.floor(Number(req.query.limit || 12));
+      const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 12, 1), 50);
+      const rawOffset = Math.floor(Number(req.query.offset || 0));
+      const offset = Math.max(Number.isFinite(rawOffset) ? rawOffset : 0, 0);
+      const playlists = await fetchNeteasePlaylists(limit, offset);
+      res.json({
+        code: 200,
+        source: 'netease',
+        result: playlists,
+        playlists,
+        data: { playlists },
+        total: playlists.length
+      });
+    })
+  );
+
+  appInstance.get(
     '/netease/playlist/detail',
     handle(async (req, res) => {
       const id = String(req.query.id || '');
@@ -1680,10 +1798,22 @@ function setupRoutes(appInstance: express.Application) {
         : Array.isArray(playlist.songs)
           ? playlist.songs
           : [];
-      const songs = rawTracks.map(toNcmNeteaseSong);
+      const songs = rawTracks.map((item: any) => {
+        const mapped = toNcmNeteaseSong(item);
+        return {
+          ...mapped,
+          source: 'netease',
+          picUrl: mapped.picUrl || mapped.al?.picUrl || '',
+          artist: (Array.isArray(mapped.ar) ? mapped.ar : [])
+            .map((artist: any) => artist?.name || '')
+            .filter(Boolean)
+            .join(' / ')
+        };
+      });
       if (rawTracks.length) playlist.tracks = songs;
       res.json({
         code: 200,
+        source: 'netease',
         playlist,
         songs,
         privileges: data?.privileges || []
@@ -1988,6 +2118,14 @@ function setupRoutes(appInstance: express.Application) {
     ['/playlist/detail', '/playlist/track/all'],
     handle(async (req, res) => {
       const id = String(req.query.id || '');
+      const source = String(req.query.source || 'qq')
+        .trim()
+        .toLowerCase();
+      if (source === 'netease') {
+        const detail = await fetchNeteasePlaylistDetail(id);
+        res.json({ code: 200, source: 'netease', ...detail });
+        return;
+      }
       const data = await relay(`/v1/songlist/${encodeURIComponent(id)}`, { num: 100 });
       const info = findDeep(data, 'dirinfo') || {};
       const list = findDeep(data, 'songlist') || [];
@@ -2169,28 +2307,40 @@ function setupRoutes(appInstance: express.Application) {
     ['/personalized', '/top/playlist', '/top/playlist/highquality'],
     handle(async (req, res) => {
       const limit = Math.min(Number(req.query.limit || 30), 50);
-      const data = await relay('/v1/recommend', { type: 'songlist', num: limit });
-      const items = findDeep(data, 'List') || [];
-      const playlists = (Array.isArray(items) ? items : []).map((item: any) => {
-        const basic = item.Playlist?.basic || item.basic || {};
-        const cover = basic.cover;
-        const coverUrl =
-          typeof cover === 'string'
-            ? cover
-            : cover?.medium_url || cover?.small_url || cover?.big_url || cover?.default_url || '';
-        return {
-          id: Number(basic.tid || basic.dirid || basic.id || 0),
-          name: stripEm(basic.title),
-          picUrl: coverUrl,
-          coverImgUrl: coverUrl,
-          playCount: Number(basic.play_cnt || 0),
-          trackCount: Number(basic.song_cnt || 0),
-          copywriter: stripEm(basic.creator?.nick),
-          description: stripEm(basic.desc),
-          type: 'qq'
-        };
-      });
-      res.json({ code: 200, result: playlists, playlists, total: playlists.length });
+      const playlists = await fetchQqPlaylists(limit);
+      res.json({ code: 200, source: 'qq', result: playlists, playlists, total: playlists.length });
+    })
+  );
+
+  // 统一推荐歌单：qq / netease / aggregate（默认聚合，单源失败不影响整体）
+  appInstance.get(
+    '/playlists',
+    handle(async (req, res) => {
+      const rawSource = String(req.query.source || 'aggregate')
+        .trim()
+        .toLowerCase();
+      const source =
+        rawSource === 'qq' ? 'qq' : rawSource === 'netease' ? 'netease' : 'aggregate';
+      const rawLimit = Math.floor(Number(req.query.limit || 12));
+      const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 12, 1), 50);
+      const rawOffset = Math.floor(Number(req.query.offset || 0));
+      const offset = Math.max(Number.isFinite(rawOffset) ? rawOffset : 0, 0);
+
+      let playlists: any[] = [];
+      if (source === 'qq') {
+        playlists = (await fetchQqPlaylists(limit)).slice(0, limit);
+      } else if (source === 'netease') {
+        playlists = (await fetchNeteasePlaylists(limit, offset)).slice(0, limit);
+      } else {
+        const [qqResult, neteaseResult] = await Promise.allSettled([
+          fetchQqPlaylists(limit),
+          fetchNeteasePlaylists(limit, offset)
+        ]);
+        const qq = qqResult.status === 'fulfilled' ? qqResult.value : [];
+        const netease = neteaseResult.status === 'fulfilled' ? neteaseResult.value : [];
+        playlists = mergePlaylists(qq, netease, limit);
+      }
+      res.json({ code: 200, source, result: playlists, playlists, total: playlists.length });
     })
   );
 

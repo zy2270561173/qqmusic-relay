@@ -284,7 +284,7 @@ const page = ref(0);
 const hasMore = ref(true);
 const isLoadingMore = ref(false);
 const currentKeyword = computed(() => (route.query.keyword as string) || '');
-const SEARCH_SOURCES = ['aggregate', 'qq', 'netease', 'kugou', 'bilibili'];
+const SEARCH_SOURCES = ['aggregate', 'qq', 'netease', 'bilibili'];
 const currentSource = computed(() => {
   const value = String(route.query.source || searchStore.searchSource || 'aggregate');
   return SEARCH_SOURCES.includes(value) ? value : 'aggregate';
