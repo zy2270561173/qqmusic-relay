@@ -27,7 +27,7 @@
             aria-label="更新下载线路"
             @change="onMirrorChange"
           >
-            <option value="auto">更新线路：自动（最快）</option>
+            <option value="auto">更新线路：自动（优先自建，其次最快）</option>
             <option v-for="mirror in UPDATE_MIRRORS" :key="mirror.id" :value="mirror.id">
               {{ mirror.name }}{{ mirror.note ? '（仅仓库文件）' : '' }}
             </option>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 const GH = 'https://github.com/zy2270561173/qqmusic-relay'
-type Mirror = { id: string; name: string; prefix: string; supportsRelease: boolean; note?: string }
+type Mirror = { id: string; name: string; prefix: string; supportsRelease: boolean; preferred?: boolean; note?: string }
 const mirrors: Mirror[] = [
+  { id: 'muysky', name: 'gh.muysky.cn/gh（自建·最稳）', prefix: 'https://gh.muysky.cn/gh/', supportsRelease: true, preferred: true },
   { id: 'gh-proxy', name: 'gh-proxy.com', prefix: 'https://gh-proxy.com/', supportsRelease: true },
   { id: 'moeyy', name: 'moeyy.cn/gh-proxy', prefix: 'https://moeyy.cn/gh-proxy/', supportsRelease: true },
   { id: 'homeboyc', name: 'ghproxy.homeboyc.cn', prefix: 'https://ghproxy.homeboyc.cn/', supportsRelease: true },
@@ -79,8 +80,8 @@ const pickFastestMirror = async () => {
       candidates.map(async (mirror) => ({ mirror, latency: await probeMirror(mirror) }))
     )
     const valid = results.filter((item) => item.latency !== null).sort((a, b) => (a.latency ?? 0) - (b.latency ?? 0))
-    activeMirror.value = valid[0]?.mirror || mirrors[0]
-    mirrorNote.value = `当前线路：${activeMirror.value.name}${selectedMirror.value === 'auto' ? '（自动测得最快）' : ''}`
+    activeMirror.value = valid.find((item) => item.mirror.preferred)?.mirror || valid[0]?.mirror || mirrors[0]
+    mirrorNote.value = `当前线路：${activeMirror.value.name}${selectedMirror.value === 'auto' ? '（自动：自建优先）' : ''}`
   } finally {
     probing.value = false
   }
@@ -121,7 +122,7 @@ onMounted(() => {
       <div class="mirror-picker">
         <span>下载线路</span>
         <select v-model="selectedMirror" :disabled="probing" @change="onMirrorChange">
-          <option value="auto">自动（探测最快）</option>
+          <option value="auto">自动（自建优先，其次最快）</option>
           <option v-for="mirror in mirrors" :key="mirror.id" :value="mirror.id">
             {{ mirror.name }}{{ mirror.note ? `（${mirror.note}）` : '' }}
           </option>

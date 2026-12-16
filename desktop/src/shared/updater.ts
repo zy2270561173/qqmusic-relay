@@ -19,10 +19,19 @@ export type UpdateMirror = {
   prefix: string;
   /** 是否支持 GitHub Release 资产；jsDelivr 只代理仓库文件 */
   supportsRelease: boolean;
+  /** 自动模式优先（自建源最稳） */
+  preferred?: boolean;
   note?: string;
 };
 
 export const UPDATE_MIRRORS: UpdateMirror[] = [
+  {
+    id: 'muysky',
+    name: 'gh.muysky.cn/gh（自建·最稳）',
+    prefix: 'https://gh.muysky.cn/gh/',
+    supportsRelease: true,
+    preferred: true
+  },
   {
     id: 'gh-proxy',
     name: 'gh-proxy.com',

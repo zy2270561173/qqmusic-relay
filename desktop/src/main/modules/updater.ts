@@ -173,6 +173,9 @@ const resolveDownloadUrl = async (
   const valid = probes
     .filter((item) => item.latency !== null)
     .sort((a, b) => (a.latency ?? 0) - (b.latency ?? 0));
+  // 自动模式优先自建源（最稳），自建不可用再选延迟最低
+  const preferred = valid.find((item) => item.mirror.preferred);
+  if (preferred) return preferred.url;
   if (valid.length) return valid[0].url;
   return originalUrl;
 };
@@ -258,6 +261,7 @@ const isAllowedDownloadUrl = (rawUrl: string): boolean => {
       url.hostname === 'github.com' ||
       url.hostname === 'ghfast.top' ||
       url.hostname === 'gh-proxy.com' ||
+      url.hostname === 'gh.muysky.cn' ||
       url.hostname === 'moeyy.cn' ||
       url.hostname === 'ghproxy.homeboyc.cn' ||
       url.hostname === 'cdn.jsdelivr.net' ||
