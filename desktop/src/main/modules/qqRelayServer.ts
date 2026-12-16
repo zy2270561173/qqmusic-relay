@@ -689,12 +689,10 @@ async function resolveBilibiliAudio(
 /** 有 Token 时直接给 relay 音频流地址（带鉴权）；否则走本机代理 */ 
 function bilibiliStreamUrl(req: express.Request, bvid: string, cid: string): string {
   const query = new URLSearchParams({ bvid, cid });
-  if (current?.token) {
-    query.set('token', current.token);
-    return `${current.baseUrl}/v1/bili/audio/stream?${query.toString()}`;
-  }
-  const host = req.get('host') || '127.0.0.1';
-  return `${req.protocol}://${host}/bili/audio/stream?${query.toString()}`;
+  // 必须带 .m4a 后缀：Howler 按 URL 扩展名判断音频格式，否则报
+  // "No codec support for selected audio sources" 并自动跳歌。
+  const host = req.get('host') || `127.0.0.1:${current?.port || 30489}`;
+  return `${req.protocol}://${host}/bili/audio/stream.m4a?${query.toString()}`;
 }
 
 // ---------------------------------------------------------------- 统一搜索 / 聚合 / 联想
@@ -1575,7 +1573,7 @@ function setupRoutes(appInstance: express.Application) {
         bvid,
         cid,
         data,
-        audioStreamUrl: `${req.protocol}://${host}/bili/audio/stream?bvid=${encodeURIComponent(
+        audioStreamUrl: `${req.protocol}://${host}/bili/audio/stream.m4a?bvid=${encodeURIComponent(
           bvid
         )}&cid=${encodeURIComponent(cid)}`
       });
@@ -1609,7 +1607,7 @@ function setupRoutes(appInstance: express.Application) {
 
   // 本机音频流代理：由主进程携带中转鉴权与 Range 去请求 relay，避免把 token 写进播放器 URL
   appInstance.get(
-    '/bili/audio/stream',
+    ['/bili/audio/stream', '/bili/audio/stream.m4a'],
     handle(async (req, res) => {
       const bvid = String(req.query.bvid || '').trim();
       const cid = String(req.query.cid || '').trim();

@@ -19,7 +19,7 @@ import { getStore } from './config';
 import { getOnboardingState, markOnboardingSeen } from './onboarding';
 import { fetchAnnouncement, submitFeedback } from './support';
 import { changeSystemVolume, getSystemVolume, setSystemVolume } from './systemVolume';
-import { registerWebAuthRoutes } from './webAuth';
+import { getWebRelayCookie, registerWebAuthRoutes } from './webAuth';
 
 // 定义远程控制相关接口
 export interface RemoteControlConfig {
@@ -1356,13 +1356,28 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
   });
 
   // 成员歌单列表：转发本机适配层（未登录时返回 code=401）
-  app.get('/api/library/playlists', async (_req, res) => {
+  const fetchWebRelayJson = async (req: express.Request, pathname: string) => {
+    const cookie = getWebRelayCookie(req);
+    if (!cookie) return { status: 401, data: { code: 401, data: null, message: '请先登录网页账号' } };
+    const baseUrl = String((getStore() as any)?.get('set.qqRelayUrl') || '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (!baseUrl) return { status: 503, data: { code: 503, data: null, message: '未配置中转地址' } };
+    const response = await fetch(`${baseUrl}${pathname}`, { headers: { Cookie: cookie } });
+    const data = await response.json().catch(() => ({ code: response.status, data: null }));
+    return { status: response.status, data };
+  };
+
+  app.get('/api/library/playlists', async (req, res) => {
     try {
-      const response = await fetch(`${getAdapterBaseUrl()}/library/playlists`);
-      res.json(await response.json());
+      const result = await fetchWebRelayJson(req, '/api/playlists');
+      if (result.status === 401) {
+        return res.json({ code: 401, data: [], message: '请先登录网页账号' });
+      }
+      res.json(result.data);
     } catch (error) {
-      console.error('获取成员歌单失败:', error);
-      res.json({ code: 500, data: [], message: '无法连接中转服务，请确认桌面端已启动' });
+      console.error('获取网页用户歌单失败:', error);
+      res.json({ code: 500, data: [], message: '无法获取网页账号歌单' });
     }
   });
 
@@ -1371,24 +1386,28 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     const id = String(req.params.id || '').trim();
     if (!id) return res.json({ code: 400, data: null, message: '缺少歌单 ID' });
     try {
-      const response = await fetch(
-        `${getAdapterBaseUrl()}/library/playlists/${encodeURIComponent(id)}`
-      );
-      res.json(await response.json());
+      const result = await fetchWebRelayJson(req, `/api/playlists/${encodeURIComponent(id)}`);
+      if (result.status === 401) {
+        return res.json({ code: 401, data: null, message: '请先登录网页账号' });
+      }
+      res.json(result.data);
     } catch (error) {
-      console.error('获取成员歌单详情失败:', error);
-      res.json({ code: 500, data: null, message: '无法连接中转服务，请确认桌面端已启动' });
+      console.error('获取网页用户歌单详情失败:', error);
+      res.json({ code: 500, data: null, message: '无法获取网页账号歌单' });
     }
   });
 
   // 我的收藏：转发本机适配层（未登录时返回 code=401）
-  app.get('/api/library/favorites', async (_req, res) => {
+  app.get('/api/library/favorites', async (req, res) => {
     try {
-      const response = await fetch(`${getAdapterBaseUrl()}/library/favorites`);
-      res.json(await response.json());
+      const result = await fetchWebRelayJson(req, '/api/favorites');
+      if (result.status === 401) {
+        return res.json({ code: 401, data: [], message: '请先登录网页账号' });
+      }
+      res.json(result.data);
     } catch (error) {
-      console.error('获取收藏失败:', error);
-      res.json({ code: 500, data: [], message: '无法连接中转服务，请确认桌面端已启动' });
+      console.error('获取网页用户收藏失败:', error);
+      res.json({ code: 500, data: [], message: '无法获取网页账号收藏' });
     }
   });
 

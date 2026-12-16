@@ -1,4 +1,7 @@
 import { randomBytes } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import { app } from 'electron';
 import type { Application, Request, Response } from 'express';
 
 import { getStore } from './config';
@@ -30,6 +33,47 @@ type RelayResult = {
 };
 
 const sessions = new Map<string, WebSession>();
+
+function sessionsFilePath(): string {
+  return path.join(app.getPath('userData'), 'web-sessions.json');
+}
+
+function loadSessions(): void {
+  try {
+    const file = sessionsFilePath();
+    if (!fs.existsSync(file)) return;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (raw && typeof raw === 'object') {
+      for (const [id, session] of Object.entries(raw as Record<string, WebSession>)) {
+        if (session && typeof session.relayCookie === 'string') {
+          sessions.set(id, session);
+        }
+      }
+    }
+  } catch (error) {
+    console.error('加载 Web 会话失败:', error);
+  }
+}
+
+function saveSessions(): void {
+  try {
+    const file = sessionsFilePath();
+    const object: Record<string, WebSession> = {};
+    for (const [id, session] of sessions) object[id] = session;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(object), 'utf8');
+  } catch (error) {
+    console.error('保存 Web 会话失败:', error);
+  }
+}
+
+loadSessions();
+
+/** 取当前网页登录用户对应的 relay Cookie（供 Web 歌单/收藏使用，不用桌面端账号） */
+export function getWebRelayCookie(req: Request): string | null {
+  const local = getLocalSession(req);
+  return local?.session.relayCookie || null;
+}
 
 class RelayAuthError extends Error {
   status: number;
@@ -100,6 +144,7 @@ function createSession(
     lastUsedAt: now
   };
   sessions.set(id, session);
+  saveSessions();
   return { id, session };
 }
 
@@ -399,6 +444,7 @@ async function handleMe(req: Request, res: Response): Promise<void> {
     if (failure) {
       if (failure.status === 401) {
         sessions.delete(local.id);
+  saveSessions();
         clearSessionCookie(res);
       }
       sendFailure(res, failure.status, failure.message);
@@ -427,6 +473,7 @@ async function handleLogout(req: Request, res: Response): Promise<void> {
     return;
   }
   sessions.delete(local.id);
+  saveSessions();
   clearSessionCookie(res);
   try {
     const result = await callRelay('POST', '/api/logout', {

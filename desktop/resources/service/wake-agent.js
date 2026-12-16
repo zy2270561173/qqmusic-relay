@@ -36,31 +36,78 @@ function launchApp() {
   }
 }
 
+let sessionCookie = '';
+
+function captureCookies(res) {
+  try {
+    const list = typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+    const pairs = list.map((item) => String(item).split(';')[0]).filter(Boolean);
+    if (pairs.length) sessionCookie = pairs.join('; ');
+    return pairs.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function loginWithPassword(baseUrl, username, password) {
+  if (!username || !password) return false;
+  try {
+    const res = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) {
+      log(`login failed HTTP ${res.status}`);
+      return false;
+    }
+    const ok = captureCookies(res);
+    log(ok ? 'relay login ok' : 'relay login returned no cookie');
+    return ok;
+  } catch (e) {
+    log(`login error: ${e && e.message}`);
+    return false;
+  }
+}
+
 async function main() {
   log('wake agent started');
-  let lastTokenWarn = 0;
+  let lastWarn = 0;
   for (;;) {
     try {
       const cfg = readConfig();
       const set = (cfg && cfg.set) || {};
       const baseUrl = String(process.env.YUNYIN_RELAY || set.qqRelayUrl || 'https://qqmr.muysky.cn').replace(/\/+$/, '');
       const token = String(set.qqRelayToken || '');
-      if (!token || token.length < 8) {
-        if (Date.now() - lastTokenWarn > 600000) {
-          log('missing relay token, wait for desktop login');
-          lastTokenWarn = Date.now();
+      const username = String(set.qqRelayUser || '');
+      const password = String(set.qqRelayPassword || '');
+      if (!sessionCookie && (!token || token.length < 8)) {
+        await loginWithPassword(baseUrl, username, password);
+      }
+      if (!sessionCookie && (!token || token.length < 8)) {
+        if (Date.now() - lastWarn > 600000) {
+          log('missing relay token/password, wait for desktop login');
+          lastWarn = Date.now();
         }
       } else {
+        const headers = token && token.length >= 8
+          ? { 'X-API-Token': token }
+          : { Cookie: sessionCookie };
         const res = await fetch(`${baseUrl}/api/wake/poll`, {
-          headers: { 'X-API-Token': token },
+          headers,
           signal: AbortSignal.timeout(10000)
         });
         if (res.ok) {
           const data = await res.json();
           if (data && data.data && data.data.wake) launchApp();
-        } else if (res.status === 401 && Date.now() - lastTokenWarn > 600000) {
-          log('relay token invalid (401)');
-          lastTokenWarn = Date.now();
+        } else if (res.status === 401 && Date.now() - lastWarn > 60000) {
+          log('relay auth invalid (401), retry login');
+          sessionCookie = '';
+          await loginWithPassword(baseUrl, username, password);
+          lastWarn = Date.now();
         }
       }
     } catch (e) {

@@ -356,13 +356,56 @@ function readLatestLogText(): { filePath: string; text: string } | null {
 }
 
 /** 初始化崩溃日志、播放日志与 Electron crashReporter（可重复调用） */
+/** 下次启动时把未上传的崩溃日志自动发到中转「意见反馈」，管理台可查看（含公司电脑） */
+async function uploadPendingCrashes(): Promise<void> {
+  try {
+    const dir = getLogsDirectory();
+    const baseUrl = String((getStore() as any)?.get('set.qqRelayUrl') || '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (!dir || !baseUrl || !fs.existsSync(dir)) return;
+    const files = fs
+      .readdirSync(dir)
+      .filter((name) => name.startsWith('crash-') && name.endsWith('.log'))
+      .filter((name) => !fs.existsSync(path.join(dir, `${name}.uploaded`)))
+      .sort()
+      .slice(-5);
+    for (const name of files) {
+      try {
+        const filePath = path.join(dir, name);
+        const logs = fs.readFileSync(filePath, 'utf8').slice(0, 190 * 1024);
+        const response = await fetch(`${baseUrl}/api/feedback`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            content: `自动崩溃上报：${name}（桌面端 ${app.getVersion()}）`,
+            contact: 'auto-crash',
+            client: 'desktop',
+            version: app.getVersion(),
+            logs
+          })
+        });
+        if (response.ok) {
+          fs.writeFileSync(`${filePath}.uploaded`, new Date().toISOString(), 'utf8');
+        }
+      } catch (error) {
+        console.warn('上传崩溃日志失败:', error);
+      }
+    }
+  } catch (error) {
+    console.warn('扫描崩溃日志失败:', error);
+  }
+}
+
 export function initializeDiagnostics(): void {
   if (initialized) return;
   initialized = true;
   hookConsole();
 
   try {
-    crashReporter.start({
+    void uploadPendingCrashes();
+
+  crashReporter.start({
       productName: app.getName(),
       companyName: '慕沄',
       submitURL: '',
