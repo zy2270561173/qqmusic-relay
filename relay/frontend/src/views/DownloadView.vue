@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const GH = 'https://github.com/zy2270561173/qqmusic-relay'
 const MIRROR = 'https://ghfast.top/'
-const v = '5.16.0'
+const v = '5.17.0'
 const tvv = '5.7.0'
 const relayv = '0.9.4'
 

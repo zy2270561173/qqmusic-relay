@@ -129,6 +129,16 @@ const readResponseText = (response: IncomingMessage, timeoutMs: number): Promise
   });
 };
 
+const GH_PROXY_PREFIX = 'https://ghfast.top/';
+
+const toAcceleratedUrl = (rawUrl: string): string => {
+  if (!rawUrl) return rawUrl;
+  if (/^https:\/\/github\.com\//i.test(rawUrl)) {
+    return `${GH_PROXY_PREFIX}${rawUrl}`;
+  }
+  return rawUrl;
+};
+
 const getHeaderNumber = (response: IncomingMessage, name: string): number => {
   const value = response.headers[name];
   const raw = Array.isArray(value) ? value[0] : value;
@@ -168,7 +178,7 @@ const checkForUpdate = async (): Promise<UpdateCheckResponse> => {
         latest,
         hasUpdate: compareVersions(latest, current) > 0,
         notes: typeof release.body === 'string' ? release.body : '',
-        downloadUrl: asset?.browser_download_url ?? '',
+        downloadUrl: asset?.browser_download_url ? toAcceleratedUrl(asset.browser_download_url) : '',
         publishedAt: release.published_at ?? '',
         releaseUrl: release.html_url || UPDATE_GITHUB_LATEST_RELEASE_URL,
         assetName: asset?.name ?? '',
@@ -201,6 +211,7 @@ const isAllowedDownloadUrl = (rawUrl: string): boolean => {
     }
     return (
       url.hostname === 'github.com' ||
+      url.hostname === 'ghfast.top' ||
       url.hostname === 'api.github.com' ||
       url.hostname === 'githubusercontent.com' ||
       url.hostname.endsWith('.githubusercontent.com')

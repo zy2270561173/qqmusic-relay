@@ -277,7 +277,9 @@ const checkUpdateInBrowser = async (): Promise<UpdateCheckResponse> => {
       latest,
       hasUpdate: compareVersions(latest, current) > 0,
       notes: typeof release.body === 'string' ? release.body : '',
-      downloadUrl: asset?.browser_download_url ?? '',
+      downloadUrl: asset?.browser_download_url
+        ? `https://ghfast.top/${asset.browser_download_url}`
+        : '',
       publishedAt: release.published_at ?? '',
       releaseUrl: release.html_url || UPDATE_GITHUB_LATEST_RELEASE_URL,
       assetName: asset?.name ?? '',
