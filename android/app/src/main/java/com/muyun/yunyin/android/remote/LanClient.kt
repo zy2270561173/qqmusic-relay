@@ -317,7 +317,8 @@ fun com.muyun.yunyin.android.model.Song.toLanSong(): LanSong = LanSong(
     album = albumName,
     picUrl = coverUrl(500),
     durationSec = intervalSec,
-    mid = mid
+    mid = mid,
+    source = source.ifBlank { "qq" }
 )
 
 /** 组装 `/api/request` 的请求体（单独抽出便于单元测试）。 */
@@ -342,7 +343,7 @@ fun LanSong.toRequestJson(): JsonObject = buildJsonObject {
     put("album", album)
     put("picUrl", picUrl)
     put("duration", durationSec)
-    put("source", "qq")
+    put("source", source.ifBlank { "qq" })
     if (requester.isNotBlank()) put("requester", requester)
 }
 

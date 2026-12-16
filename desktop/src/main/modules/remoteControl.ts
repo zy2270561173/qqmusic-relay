@@ -1852,6 +1852,7 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       const finalPath = isDev ? htmlPath : path.join(resourcesPath, 'html', 'remote-control.html');
 
       if (fs.existsSync(finalPath)) {
+        res.setHeader('Cache-Control', 'no-store, max-age=0');
         res.sendFile(finalPath);
       } else {
         res.status(404).send('远程控制界面文件未找到');

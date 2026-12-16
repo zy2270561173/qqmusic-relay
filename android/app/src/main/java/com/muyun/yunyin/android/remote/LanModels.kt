@@ -61,6 +61,8 @@ data class LanSong(
     val picUrl: String = "",
     val durationSec: Int = 0,
     val mid: String = "",
+    /** 音源来源：qq / netease / kugou / bilibili */
+    val source: String = "qq",
     /** 点歌人（当前登录账号昵称/用户名） */
     val requester: String = ""
 ) {
