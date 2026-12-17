@@ -310,16 +310,25 @@ class LanClient {
 }
 
 /** 把 App 内歌曲映射成桌面端点歌结构（含 id 与 mid，兼容两种主键）。 */
-fun com.muyun.yunyin.android.model.Song.toLanSong(): LanSong = LanSong(
-    id = if (id > 0) id.toString() else mid,
-    name = name,
-    artist = artistText,
-    album = albumName,
-    picUrl = coverUrl(500),
-    durationSec = intervalSec,
-    mid = mid,
-    source = source.ifBlank { "qq" }
-)
+fun com.muyun.yunyin.android.model.Song.toLanSong(): LanSong {
+    val isBilibili = source == "bili" || source == "bilibili"
+    val normalizedSource = when (source) {
+        "", "qq" -> "qq"
+        "bili", "bilibili" -> "bilibili"
+        else -> source
+    }
+    return LanSong(
+        // B 站的数字 id 是 aid，桌面播放器需要 bvid；统一用 mid（bvid）
+        id = if (isBilibili) mid else if (id > 0) id.toString() else mid,
+        name = name,
+        artist = artistText,
+        album = albumName,
+        picUrl = coverUrl(500),
+        durationSec = intervalSec,
+        mid = mid,
+        source = normalizedSource
+    )
+}
 
 /** 组装 `/api/request` 的请求体（单独抽出便于单元测试）。 */
 fun buildRequestPayload(

@@ -352,6 +352,29 @@ function parseBilibiliId(raw: unknown): { bvid: string; cid: string } | null {
   return null;
 }
 
+async function resolveBilibiliAid(id: string): Promise<{ bvid: string; cid: string } | null> {
+  if (!/^\d{6,}$/.test(id.trim())) return null;
+  try {
+    const response = await fetch(
+      `https://api.bilibili.com/x/web-interface/view?aid=${encodeURIComponent(id.trim())}`,
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+          Referer: 'https://www.bilibili.com/'
+        }
+      }
+    );
+    const payload: any = await response.json();
+    const data = payload?.data || {};
+    if (payload?.code === 0 && data.bvid) {
+      return { bvid: String(data.bvid), cid: String(data.cid || '') };
+    }
+  } catch {
+    /* 忽略 */
+  }
+  return null;
+}
+
 function toNcmBiliSong(video: any, page?: any): any {
   const data = video && typeof video === 'object' ? video : {};
   const pages = Array.isArray(data.pages) ? data.pages : [];
@@ -669,7 +692,7 @@ async function resolveBilibiliAudio(
   req: express.Request,
   id: string
 ): Promise<{ bvid: string; cid: string; audio: any }> {
-  const ref = resolveBilibiliRef(req, id);
+  const ref = resolveBilibiliRef(req, id) || (await resolveBilibiliAid(id));
   if (!ref) throw new Error('无法解析 B 站视频 id');
   let { bvid, cid } = ref;
   if (!cid) {
@@ -1265,7 +1288,7 @@ async function fetchBilibiliSubtitleById(
   queryBvid?: string,
   queryCid?: string
 ): Promise<{ bvid: string; cid: string; lrc: string; data: any }> {
-  const ref = parseBilibiliId(id);
+  const ref = parseBilibiliId(id) || (await resolveBilibiliAid(id));
   const bvid = String(
     queryBvid || ref?.bvid || (/^BV[0-9A-Za-z]+$/.test(id.trim()) ? id.trim() : '')
   ).trim();
@@ -1991,7 +2014,8 @@ function setupRoutes(appInstance: express.Application) {
       const id = String(req.query.id || '');
       const level = String(req.query.level || 'higher');
       const quality = QUALITY_MAP[level] || '320';
-      const source = String(req.query.source || '').toLowerCase();
+      const rawSource = String(req.query.source || '').toLowerCase();
+      const source = rawSource === 'bili' ? 'bilibili' : rawSource;
       const biliRef = resolveBilibiliRef(req, id);
 
       const biliEntry = (audio: any, bvid: string, cid: string) => {
@@ -2049,13 +2073,15 @@ function setupRoutes(appInstance: express.Application) {
 
       // 明确指定 B 站源：只走 B 站（支持 bvid / bvid_cid）
       if (source === 'bilibili') {
-        if (!biliRef) {
-          res.json({ code: 200, data: [{ id, url: null, code: 404, source: 'bilibili' }] });
+        try {
+          const { bvid, cid, audio } = await resolveBilibiliAudio(req, id);
+          res.json({ code: 200, data: [biliEntry(audio, bvid, cid)] });
+          return;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          res.json({ code: 200, data: [{ id, url: null, code: 404, source: 'bilibili', message }] });
           return;
         }
-        const { bvid, cid, audio } = await resolveBilibiliAudio(req, id);
-        res.json({ code: 200, data: [biliEntry(audio, bvid, cid)] });
-        return;
       }
 
       // 其余情况保持原有 QQ 播放优先；QQ 失败/无地址且能解析出 B 站 id 时再回退 B 站
@@ -2123,7 +2149,8 @@ function setupRoutes(appInstance: express.Application) {
     ['/lyric/new', '/lyric'],
     handle(async (req, res) => {
       const id = String(req.query.id || '');
-      const source = String(req.query.source || '').toLowerCase();
+      const rawSource = String(req.query.source || '').toLowerCase();
+      const source = rawSource === 'bili' ? 'bilibili' : rawSource;
       let lrc = '';
       let trans = '';
       if (source === 'netease') {

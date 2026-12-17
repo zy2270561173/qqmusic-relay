@@ -479,6 +479,12 @@ scripts\run_unit_tests.bat
 
 ## 更新日志
 
+### 2026-12-17 · 5.24.0
+
+- 修复 App 投送 B 站歌曲解析失败：兼容 source=bili 与数字 aid（自动换 bvid）
+- Android 投送 B 站歌曲改用 bvid + bilibili 来源
+- 桌面 / Android 5.24.0；relay 0.11.0
+
 ### 2026-12-17 · 5.23.0
 
 - Android 更新 APK 使用 4 段 Range 并行下载，缓解自建镜像单连接限速
