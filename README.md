@@ -479,6 +479,11 @@ scripts\run_unit_tests.bat
 
 ## 更新日志
 
+### 2026-12-17 · 5.23.0
+
+- Android 更新 APK 使用 4 段 Range 并行下载，缓解自建镜像单连接限速
+- 桌面 / Android 5.23.0；relay 0.11.0
+
 ### 2026-12-17 · 5.22.0
 
 - 唤醒服务改为独立 PowerShell 后台进程，不再占用 YunYin.exe，不随桌面端关闭

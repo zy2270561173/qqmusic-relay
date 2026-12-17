@@ -15,8 +15,8 @@ android {
         applicationId = "com.muyun.yunyin.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 720
-        versionName = "5.22.0"
+        versionCode = 730
+        versionName = "5.23.0"
 
         vectorDrawables { useSupportLibrary = true }
     }
