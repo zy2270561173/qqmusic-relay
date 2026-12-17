@@ -1258,6 +1258,31 @@ async function fetchNeteasePlaylistDetail(id: string): Promise<{
   return { playlist, songs, privileges: data?.privileges || [] };
 }
 
+// ---------------------------------------------------------------- B 站字幕 / 歌词
+
+async function fetchBilibiliSubtitleById(
+  id: string,
+  queryBvid?: string,
+  queryCid?: string
+): Promise<{ bvid: string; cid: string; lrc: string; data: any }> {
+  const ref = parseBilibiliId(id);
+  const bvid = String(
+    queryBvid || ref?.bvid || (/^BV[0-9A-Za-z]+$/.test(id.trim()) ? id.trim() : '')
+  ).trim();
+  let cid = String(queryCid || ref?.cid || '').trim();
+  if (!bvid) return { bvid: '', cid: '', lrc: '', data: null };
+  if (!cid) {
+    const detailPayload = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
+    const detail = findDeep(detailPayload, 'data') || detailPayload?.data || {};
+    const pages = Array.isArray(detail.pages) ? detail.pages : [];
+    cid = String(pages[0]?.cid || detail.cid || '');
+  }
+  if (!cid) return { bvid, cid: '', lrc: '', data: null };
+  const payload = await relay('/v1/bili/subtitle', { bvid, cid });
+  const data = findDeep(payload, 'data') || payload?.data || {};
+  return { bvid, cid, lrc: String(data.lrc || ''), data };
+}
+
 function setupRoutes(appInstance: express.Application) {
   appInstance.use(cors());
   appInstance.use(express.json({ limit: '8mb' }));
@@ -1725,6 +1750,21 @@ function setupRoutes(appInstance: express.Application) {
   );
 
   appInstance.get(
+    '/bili/subtitle',
+    handle(async (req, res) => {
+      const bvid = String(req.query.bvid || '').trim();
+      const cid = String(req.query.cid || '').trim();
+      if (!bvid || !cid) {
+        res.json({ code: 400, message: 'bvid 和 cid 不能为空' });
+        return;
+      }
+      const payload = await relay('/v1/bili/subtitle', { bvid, cid });
+      const data = findDeep(payload, 'data') || payload?.data || {};
+      res.json({ code: 200, source: 'bilibili', data });
+    })
+  );
+
+  appInstance.get(
     '/netease/search',
     handle(async (req, res) => {
       const keywords = String(req.query.keywords || req.query.keyword || '').trim();
@@ -2091,6 +2131,14 @@ function setupRoutes(appInstance: express.Application) {
         const body = data?.data && typeof data.data === 'object' ? data.data : data;
         lrc = String(body?.lrc?.lyric || '');
         trans = String(body?.tlyric?.lyric || '');
+      } else if (source === 'bilibili') {
+        const result = await fetchBilibiliSubtitleById(
+          id,
+          String(req.query.bvid || ''),
+          String(req.query.cid || '')
+        );
+        lrc = result.lrc;
+        trans = '';
       } else if (source === 'kugou') {
         const data = await relay('/v1/kugou/lyric', { id, decode: 1, fmt: 'lrc' });
         lrc = String(findDeep(data, 'decodeContent') || findDeep(data, 'content') || '');

@@ -530,6 +530,99 @@ class BiliClient:
         finally:
             await response.aclose()
 
+    # ------------------------------------------------------------ 字幕 / 歌词
+
+    @staticmethod
+    def _format_lrc_time(seconds: Any) -> str:
+        """秒 -> LRC 时间戳 [mm:ss.xx]（百分秒）。"""
+        try:
+            centiseconds = max(0, int(round(float(seconds) * 100)))
+        except (TypeError, ValueError):
+            centiseconds = 0
+        minutes, rest = divmod(centiseconds, 6000)
+        secs, cs = divmod(rest, 100)
+        return f"[{minutes:02d}:{secs:02d}.{cs:02d}]"
+
+    @staticmethod
+    def _select_chinese_subtitle(subtitles: list[Any]) -> dict[str, Any] | None:
+        """优先 ai-zh，其次任意含 zh 的中文轨，最后回退第一条可用字幕。"""
+        usable = [
+            item
+            for item in subtitles
+            if isinstance(item, dict) and str(item.get("subtitle_url") or "").strip()
+        ]
+        if not usable:
+            return None
+        for item in usable:
+            lan = str(item.get("lan") or "").strip().lower()
+            if lan == "ai-zh":
+                return item
+        for item in usable:
+            lan = str(item.get("lan") or "").strip().lower()
+            if "zh" in lan or lan.startswith("ai-zh"):
+                return item
+        return usable[0]
+
+    async def subtitle(self, bvid: str, cid: int) -> dict[str, Any]:
+        """获取 B 站 AI/人工字幕并转成 LRC；无字幕返回空结构不报错。"""
+        try:
+            response = await self.http.get(
+                "https://api.bilibili.com/x/player/v2",
+                params={"bvid": bvid, "cid": cid},
+            )
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise UpstreamError(f"B 站字幕信息获取失败：{exc}") from exc
+        if payload.get("code") != 0:
+            raise UpstreamError(f"B 站字幕信息获取失败：{payload.get('message') or payload.get('code')}")
+        data = payload.get("data") or {}
+        subtitle_data = data.get("subtitle") or {}
+        subtitles = [
+            item
+            for item in (subtitle_data.get("subtitles") or [])
+            if isinstance(item, dict)
+        ]
+        empty = {
+            "lan": "",
+            "lan_doc": "",
+            "lrc": "",
+            "lines": [],
+            "subtitles": [],
+        }
+        chosen = self._select_chinese_subtitle(subtitles)
+        if chosen is None:
+            return empty
+        subtitle_url = str(chosen.get("subtitle_url") or "").strip()
+        if subtitle_url.startswith("//"):
+            subtitle_url = "https:" + subtitle_url
+        try:
+            response = await self.http.get(
+                subtitle_url,
+                headers={"Referer": REFERER, "User-Agent": USER_AGENT},
+            )
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            return empty
+        raw_lines = body.get("body") if isinstance(body, dict) else None
+        lines: list[dict[str, Any]] = []
+        lrc_lines: list[str] = []
+        for item in raw_lines or []:
+            if not isinstance(item, dict):
+                continue
+            content = str(item.get("content") or "").strip()
+            start = item.get("from")
+            end = item.get("to")
+            lines.append({"from": start, "to": end, "content": content})
+            if content:
+                lrc_lines.append(f"{self._format_lrc_time(start)}{content}")
+        return {
+            "lan": str(chosen.get("lan") or ""),
+            "lan_doc": str(chosen.get("lan_doc") or ""),
+            "lrc": "\n".join(lrc_lines),
+            "lines": lines,
+            "subtitles": subtitles,
+        }
+
     # ------------------------------------------------------------ 图片代理
 
     @staticmethod

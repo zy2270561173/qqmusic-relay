@@ -7,6 +7,8 @@ import { isElectron } from '@/utils'; // 导入isElectron常量
 class AudioService {
   private currentSound: Howl | null = null;
   private pendingSound: Howl | null = null;
+  /** 已被新播放请求替换、但底层 Howler 对象还没释放的旧实例 */
+  private staleSounds: WeakSet<Howl> = new WeakSet();
 
   private currentTrack: SongResult | null = null;
 
@@ -116,6 +118,26 @@ class AudioService {
       // 这里需要通过回调通知外部
       this.emit('nexttrack');
     });
+  }
+
+  /**
+   * 标记当前音频为旧实例。切歌时旧实例可能还会迟到地发出 pause / end 事件，
+   * 不标记会让它把新歌刚设置的自动播放状态覆盖成暂停。
+   */
+  public markCurrentSoundStale(): void {
+    if (this.currentSound) {
+      this.staleSounds.add(this.currentSound);
+    }
+  }
+
+  private markSoundStale(sound: Howl | null | undefined): void {
+    if (sound) {
+      this.staleSounds.add(sound);
+    }
+  }
+
+  private isActiveSound(soundInstance: Howl): boolean {
+    return this.currentSound === soundInstance && !this.staleSounds.has(soundInstance);
   }
 
   private updateMediaSessionMetadata(track: SongResult) {
@@ -598,6 +620,7 @@ class AudioService {
               clearTimeout(this.seekDebounceTimer);
               this.seekLock = false;
             }
+            this.markSoundStale(this.currentSound);
             this.currentSound.stop();
             this.currentSound.unload();
             this.currentSound = null;
@@ -706,11 +729,13 @@ class AudioService {
 
                   // 5. 停止旧音频
                   if (this.currentSound) {
+                    this.markSoundStale(this.currentSound);
                     this.currentSound.stop();
                     this.currentSound.unload();
                   }
 
                   // 6. 更新引用
+                  this.staleSounds.delete(newSound);
                   this.currentSound = newSound;
                   this.currentTrack = track;
                   this.pendingSound = null;
@@ -719,6 +744,7 @@ class AudioService {
                 } else {
                   // 普通加载逻辑
                   await this.setupEQ(newSound);
+                  this.staleSounds.delete(newSound);
                   this.currentSound = newSound;
                 }
 
@@ -771,6 +797,7 @@ class AudioService {
           if (isHotSwap) {
             this.pendingSound = newSound;
           } else {
+            this.staleSounds.delete(newSound);
             this.currentSound = newSound;
           }
 
@@ -785,27 +812,27 @@ class AudioService {
             soundInstance.off('seek');
 
             soundInstance.on('play', () => {
-              if (this.currentSound === soundInstance) {
+              if (this.isActiveSound(soundInstance)) {
                 this.updateMediaSessionState(true);
                 this.emit('play');
               }
             });
 
             soundInstance.on('pause', () => {
-              if (this.currentSound === soundInstance) {
+              if (this.isActiveSound(soundInstance)) {
                 this.updateMediaSessionState(false);
                 this.emit('pause');
               }
             });
 
             soundInstance.on('end', () => {
-              if (this.currentSound === soundInstance) {
+              if (this.isActiveSound(soundInstance)) {
                 this.emit('end');
               }
             });
 
             soundInstance.on('seek', () => {
-              if (this.currentSound === soundInstance) {
+              if (this.isActiveSound(soundInstance)) {
                 this.updateMediaSessionPositionState();
                 this.emit('seek');
               }

@@ -2,6 +2,7 @@ import { cloneDeep } from 'lodash';
 import { createDiscreteApi } from 'naive-ui';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import type { Howl } from 'howler';
 
 import i18n from '@/../i18n/renderer';
 import { getParsingMusicUrl } from '@/api/music';
@@ -46,12 +47,32 @@ export const usePlayerCoreStore = defineStore(
     let checkPlayTime: NodeJS.Timeout | null = null;
     let checkPlaybackRetryCount = 0;
     const MAX_CHECKPLAYBACK_RETRIES = 3;
+    let autoPlayRetryTimer: NodeJS.Timeout | null = null;
+    const AUTO_PLAY_RETRY_DELAY = 450;
 
     // ==================== Computed ====================
     const currentSong = computed(() => playMusic.value);
     const isPlaying = computed(() => isPlay.value);
 
     // ==================== Actions ====================
+
+    const clearAutoPlayRetry = () => {
+      if (autoPlayRetryTimer) {
+        clearTimeout(autoPlayRetryTimer);
+        autoPlayRetryTimer = null;
+      }
+    };
+
+    /** 读取 Howler html5 模式下的底层媒体节点，用来判断是否真的开始播放 */
+    const getSoundMediaNode = (sound: Howl | null | undefined): HTMLMediaElement | null => {
+      try {
+        const sounds = (sound as any)?._sounds;
+        const node = Array.isArray(sounds) ? sounds[0]?._node : null;
+        return node instanceof HTMLMediaElement ? node : null;
+      } catch {
+        return null;
+      }
+    };
 
     /** 记录播放错误到主进程 playback.log，便于排查长时间运行后的闪退 */
     const logPlaybackError = (stage: string, error?: unknown) => {
@@ -72,6 +93,7 @@ export const usePlayerCoreStore = defineStore(
      * 设置播放状态
      */
     const setIsPlay = (value: boolean) => {
+      clearAutoPlayRetry();
       isPlay.value = value;
       play.value = value;
       window.electron?.ipcRenderer.send('update-play-state', value);
@@ -254,9 +276,52 @@ export const usePlayerCoreStore = defineStore(
     };
 
     /**
+     * 切歌后兜底：音频已经 ready 但尚未真正开始播放时，短延迟重试一次 play()。
+     * 只在用户仍然希望播放时执行，用户主动暂停会被 play/userPlayIntent 拦住。
+     */
+    const scheduleAutoPlayRetry = (sound: Howl, requestId?: string) => {
+      clearAutoPlayRetry();
+      const songSnapshot = playMusic.value;
+      autoPlayRetryTimer = setTimeout(() => {
+        autoPlayRetryTimer = null;
+        try {
+          if (!play.value || !userPlayIntent.value) return;
+          if (requestId && !playbackRequestManager.isRequestValid(requestId)) return;
+          if (audioService.getCurrentSound() !== sound) return;
+          if (audioService.isActuallyPlaying()) return;
+
+          const node = getSoundMediaNode(sound);
+          if (!node) return;
+          if (node.ended || !node.paused || node.readyState < 3) return;
+
+          console.warn(
+            `[playAudio] 音频已就绪但未播放，重试 play 一次: ${songSnapshot?.name || ''}`
+          );
+          try {
+            window.api?.logPlayback?.('autoplay-retry', {
+              song: {
+                id: songSnapshot?.id,
+                name: songSnapshot?.name,
+                source: songSnapshot?.source
+              },
+              reason: 'audio-ready-not-playing'
+            });
+          } catch {
+            // 日志失败不影响兜底播放
+          }
+          sound.play();
+        } catch (error) {
+          console.warn('[playAudio] 自动播放兜底重试失败:', error);
+        }
+      }, AUTO_PLAY_RETRY_DELAY);
+    };
+
+    /**
      * 核心播放处理函数
      */
     const handlePlayMusic = async (music: SongResult, shouldPlay: boolean = true) => {
+      clearAutoPlayRetry();
+
       // 如果是新歌曲，重置已尝试的音源和重试计数
       if (music.id !== playMusic.value.id) {
         SongSourceConfigManager.clearTriedSources(music.id);
@@ -270,6 +335,8 @@ export const usePlayerCoreStore = defineStore(
       const currentSound = audioService.getCurrentSound();
       if (currentSound) {
         console.log('主动停止并卸载当前音频实例');
+        // 标记旧实例：切换期间它迟到的 pause/end 不能覆盖新歌的播放状态
+        audioService.markCurrentSoundStale();
         currentSound.stop();
         currentSound.unload();
       }
@@ -419,6 +486,7 @@ export const usePlayerCoreStore = defineStore(
      */
     const playAudio = async (requestId?: string) => {
       if (!playMusicUrl.value || !playMusic.value) return null;
+      clearAutoPlayRetry();
 
       // 如果提供了 requestId，验证请求是否仍然有效
       if (requestId && !playbackRequestManager.isRequestValid(requestId)) {
@@ -486,6 +554,7 @@ export const usePlayerCoreStore = defineStore(
         // 添加播放状态检测
         if (shouldPlay && requestId) {
           checkPlaybackState(playMusic.value, requestId);
+          scheduleAutoPlayRetry(newSound, requestId);
         }
 
         // 发布音频就绪事件

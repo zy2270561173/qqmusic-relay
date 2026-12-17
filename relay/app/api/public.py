@@ -685,6 +685,19 @@ async def bili_audio_stream(
     )
 
 
+@router.get("/bili/subtitle")
+async def bili_subtitle(
+    bvid: str = Query(..., min_length=1),
+    cid: int = Query(..., ge=1),
+    _: dict = Depends(api_auth),
+) -> JSONResponse:
+    """B 站 AI/人工字幕 -> LRC；无字幕返回空 lrc/subtitles。"""
+    if not (await bili.status())["bound"]:
+        raise ServiceUnavailable("尚未绑定 B 站账号")
+    data = await bili.subtitle(bvid, cid)
+    return _json({"code": 0, "source": "bilibili", "data": data})
+
+
 @router.get("/bili/me")
 async def bili_me(_: dict = Depends(api_auth)) -> JSONResponse:
     return _json({"code": 0, "data": await bili.status()})

@@ -6,7 +6,8 @@ import type {
   UpdateCheckResult,
   UpdateDownloadProgress,
   UpdateDownloadRequest,
-  UpdateDownloadResult
+  UpdateDownloadResult,
+  UpdateInstallStatus
 } from '../shared/updater';
 
 interface QqBridgeStatus {
@@ -42,7 +43,7 @@ interface API {
   removeAppUpdateListeners: () => void;
   /** 检查 GitHub 最新 Release（网络失败时返回 { error }） */
   checkUpdate: (mirror?: string) => Promise<UpdateCheckResponse>;
-  /** 下载 Windows x64 更新包到系统下载目录 */
+  /** 下载 Windows x64 更新包到临时目录，解压后自动安装并重启 */
   downloadUpdate: (request: UpdateDownloadRequest) => Promise<UpdateDownloadResult>;
   /** 打开 GitHub 仓库主页 */
   openGithub: () => Promise<boolean>;
@@ -51,6 +52,9 @@ interface API {
   /** 监听更新包下载进度 */
   onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => void;
   removeUpdateDownloadListeners: () => void;
+  /** 监听下载完成后的自动安装阶段 */
+  onUpdateInstallStatus: (callback: (status: UpdateInstallStatus) => void) => void;
+  removeUpdateInstallListeners: () => void;
   /** 监听启动静默检查发现的新版本通知 */
   onUpdateAvailable: (callback: (result: UpdateCheckResult) => void) => void;
   removeUpdateAvailableListeners: () => void;

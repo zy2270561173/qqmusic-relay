@@ -8,7 +8,8 @@ import type {
   UpdateCheckResult,
   UpdateDownloadProgress,
   UpdateDownloadRequest,
-  UpdateDownloadResult
+  UpdateDownloadResult,
+  UpdateInstallStatus
 } from '../shared/updater';
 
 // Custom APIs for renderer
@@ -65,6 +66,14 @@ const api = {
   },
   removeUpdateDownloadListeners: () => {
     ipcRenderer.removeAllListeners('update-download-progress');
+  },
+  onUpdateInstallStatus: (callback: (status: UpdateInstallStatus) => void) => {
+    ipcRenderer.on('update-install-status', (_event, status: UpdateInstallStatus) => {
+      callback(status);
+    });
+  },
+  removeUpdateInstallListeners: () => {
+    ipcRenderer.removeAllListeners('update-install-status');
   },
   onUpdateAvailable: (callback: (result: UpdateCheckResult) => void) => {
     ipcRenderer.on('update-available', (_event, result: UpdateCheckResult) => {

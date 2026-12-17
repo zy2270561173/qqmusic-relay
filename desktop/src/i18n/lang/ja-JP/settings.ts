@@ -283,8 +283,9 @@ export default {
     noNotes: '更新内容はありません',
     downloadUpdate: 'アップデートをダウンロード',
     downloading: 'ダウンロード中...',
-    downloaded: 'ダウンロード完了。ダウンロードフォルダをご確認ください。',
-    downloadFailed: 'アップデートのダウンロードに失敗しました',
+    installing: 'アップデートをインストール中...',
+    restarting: 'アップデートをインストールしています。アプリは再起動します。',
+    installFailed: 'アップデートのインストールに失敗しました。もう一度お試しください。',
     viewRelease: 'リリースページを見る',
     assetMissing:
       'Windows x64 用パッケージが見つかりません。リリースページから手動でダウンロードしてください。',

@@ -17,9 +17,9 @@ const selectedMirror = ref(
 const activeMirror = ref<Mirror>(mirrors[0])
 const probing = ref(false)
 const mirrorNote = ref('')
-const v = '5.19.0'
+const v = '5.20.0'
 const tvv = '5.7.0'
-const relayv = '0.10.0'
+const relayv = '0.11.0'
 
 const items = [
   {
@@ -50,7 +50,7 @@ const buildUrl = (mirror: Mirror, tag: string, file: string) =>
   mirror.prefix ? `${mirror.prefix}${GH}/releases/download/${tag}/${file}` : `${GH}/releases/download/${tag}/${file}`
 const link = (tag: string, file: string) => buildUrl(activeMirror.value, tag, file)
 const relay = computed(
-  () => buildUrl(activeMirror.value, `v${v}`, `qqmusic-relay-${relayv}-20261216.zip`)
+  () => buildUrl(activeMirror.value, `v${v}`, `qqmusic-relay-${relayv}-20261217.zip`)
 )
 const sums = computed(() => buildUrl(activeMirror.value, `v${v}`, 'SHA256SUMS.txt'))
 

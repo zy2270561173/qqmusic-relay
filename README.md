@@ -479,6 +479,14 @@ scripts\run_unit_tests.bat
 
 ## 更新日志
 
+### 2026-12-17 · 5.20.0
+
+- 桌面端自动更新：下载后自动解压、退出并替换安装目录、重启
+- B站听视频接入 AI 字幕/字幕作为歌词（relay 0.11.0）
+- 修复自动切歌后偶尔不自动播放（旧音频事件覆盖、ready 后重试）
+- Android 更新只使用自建源 `gh.muysky.cn/gh/`
+- 桌面 / Android 5.20.0；relay 0.11.0
+
 ### 2026-12-16 · 5.19.0
 
 - GitHub 加速源切换为 gh-proxy.com / moeyy.cn/gh-proxy / ghproxy.homeboyc.cn / jsDelivr（jsDelivr 仅仓库文件）

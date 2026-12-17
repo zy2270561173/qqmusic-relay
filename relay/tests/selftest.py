@@ -968,6 +968,96 @@ class BiliMediaTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_subtitle_mock(self) -> None:
+        from types import SimpleNamespace
+
+        class FakeHttp:
+            def __init__(self, subtitles, body):
+                self.subtitles = subtitles
+                self.body = body
+                self.urls: list[str] = []
+
+            async def get(self, url: str, params=None, headers=None):
+                self.urls.append(url)
+                if "x/player/v2" in url:
+                    payload = {
+                        "code": 0,
+                        "data": {"subtitle": {"subtitles": self.subtitles}},
+                    }
+                elif url.startswith("https://up.example/"):
+                    payload = {"body": self.body}
+                else:
+                    raise AssertionError(f"unexpected url: {url}")
+                return SimpleNamespace(json=lambda: payload)
+
+        lines = [
+            {"from": 0.0, "to": 1.2, "content": "你好"},
+            {"from": 61.234, "to": 62.0, "content": "世界"},
+        ]
+
+        async def run() -> None:
+            # 1) 有 ai-zh 时优先 ai-zh，且 // 字幕地址补成 https
+            fake = FakeHttp(
+                [
+                    {
+                        "lan": "en-US",
+                        "lan_doc": "English",
+                        "subtitle_url": "//up.example/en.json",
+                    },
+                    {
+                        "lan": "zh-CN",
+                        "lan_doc": "中文（简体）",
+                        "subtitle_url": "//up.example/zh.json",
+                    },
+                    {
+                        "lan": "ai-zh",
+                        "lan_doc": "中文（自动生成）",
+                        "subtitle_url": "//up.example/ai-zh.json",
+                    },
+                ],
+                lines,
+            )
+            client = BiliClient()
+            client._http = fake
+            data = await client.subtitle("BV1xx411c7mD", 111)
+            self.assertEqual(data["lan"], "ai-zh")
+            self.assertEqual(data["lan_doc"], "中文（自动生成）")
+            self.assertEqual(data["lrc"], "[00:00.00]你好\n[01:01.23]世界")
+            self.assertEqual(len(data["lines"]), 2)
+            self.assertIn("https://up.example/ai-zh.json", fake.urls)
+
+            # 2) 没有 ai-zh 时选中其他中文轨
+            fake_zh = FakeHttp(
+                [
+                    {
+                        "lan": "en-US",
+                        "lan_doc": "English",
+                        "subtitle_url": "//up.example/en.json",
+                    },
+                    {
+                        "lan": "zh-CN",
+                        "lan_doc": "中文（简体）",
+                        "subtitle_url": "//up.example/zh.json",
+                    },
+                ],
+                lines,
+            )
+            client_zh = BiliClient()
+            client_zh._http = fake_zh
+            data_zh = await client_zh.subtitle("BV1xx411c7mD", 111)
+            self.assertEqual(data_zh["lan"], "zh-CN")
+            self.assertIn("https://up.example/zh.json", fake_zh.urls)
+
+            # 3) 无字幕返回空结构，不抛错
+            fake_empty = FakeHttp([], [])
+            client_empty = BiliClient()
+            client_empty._http = fake_empty
+            empty = await client_empty.subtitle("BV1xx411c7mD", 111)
+            self.assertEqual(empty["lrc"], "")
+            self.assertEqual(empty["subtitles"], [])
+
+        asyncio.run(run())
+
     def test_endpoints_return_normalized_pages_and_audio(self) -> None:
         from unittest.mock import AsyncMock, patch
 
@@ -1013,6 +1103,14 @@ class BiliMediaTests(unittest.TestCase):
                     return None
 
             open_audio = AsyncMock(return_value=FakeStream())
+            subtitle = {
+                "lan": "ai-zh",
+                "lan_doc": "中文（自动生成）",
+                "lrc": "[00:00.00]你好",
+                "lines": [{"from": 0, "to": 1, "content": "你好"}],
+                "subtitles": [],
+            }
+            subtitle_mock = AsyncMock(return_value=subtitle)
             client = TestClient(app)
             try:
                 with (
@@ -1020,6 +1118,7 @@ class BiliMediaTests(unittest.TestCase):
                     patch.object(bili, "video_detail", new=AsyncMock(return_value=detail)),
                     patch.object(bili, "audio", new=AsyncMock(return_value=audio)),
                     patch.object(bili, "open_audio", new=open_audio),
+                    patch.object(bili, "subtitle", new=subtitle_mock),
                 ):
                     video = client.get("/v1/bili/video/BV1xx411c7mD")
                     self.assertEqual(video.status_code, 200, video.text)
@@ -1046,6 +1145,17 @@ class BiliMediaTests(unittest.TestCase):
                     self.assertEqual(stream.headers.get("content-range"), "bytes 0-3/10")
                     self.assertEqual(stream.headers.get("accept-ranges"), "bytes")
                     self.assertEqual(open_audio.await_args.args[2], "bytes=0-3")
+
+                    subtitle_resp = client.get(
+                        "/v1/bili/subtitle",
+                        params={"bvid": "BV1xx411c7mD", "cid": 111},
+                    )
+                    self.assertEqual(subtitle_resp.status_code, 200, subtitle_resp.text)
+                    subtitle_body = subtitle_resp.json()
+                    self.assertEqual(subtitle_body["source"], "bilibili")
+                    self.assertEqual(subtitle_body["data"]["lan"], "ai-zh")
+                    self.assertEqual(subtitle_body["data"]["lrc"], "[00:00.00]你好")
+                    self.assertEqual(subtitle_mock.await_args.args, ("BV1xx411c7mD", 111))
             finally:
                 client.close()
 

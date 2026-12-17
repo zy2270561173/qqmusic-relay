@@ -268,24 +268,34 @@ const parseLyrics = (lyricsString: string): { lyrics: ILyricText[]; times: numbe
  */
 export const loadLrc = async (id: string | number, source?: string): Promise<ILyric> => {
   try {
-    const numericId = typeof id === 'string' ? parseInt(id, 10) : id;
+    const normalizedSource = String(source || 'qq')
+      .trim()
+      .toLowerCase();
+    // B 站歌曲 id 是 BV 号字符串，不能 parseInt；其他来源的数字 id 仍保持数值
+    const rawId = typeof id === 'string' ? id : String(id);
+    const requestId: string | number =
+      normalizedSource === 'bilibili' || !/^\d+$/.test(rawId) ? id : parseInt(rawId, 10);
     let lyricData: any;
 
     if (isElectron) {
       try {
-        lyricData = await window.electron.ipcRenderer.invoke('get-cached-lyric', numericId);
+        lyricData = await window.electron.ipcRenderer.invoke(
+          'get-cached-lyric',
+          requestId,
+          normalizedSource
+        );
       } catch (error) {
         console.warn('读取磁盘歌词缓存失败:', error);
       }
     }
 
     if (!lyricData) {
-      const { data } = await getMusicLrc(numericId, source);
+      const { data } = await getMusicLrc(requestId, source);
       lyricData = data;
 
       if (isElectron && lyricData) {
         void window.electron.ipcRenderer
-          .invoke('cache-lyric', numericId, lyricData)
+          .invoke('cache-lyric', requestId, lyricData, normalizedSource)
           .catch((error) => console.warn('写入磁盘歌词缓存失败:', error));
       }
     }

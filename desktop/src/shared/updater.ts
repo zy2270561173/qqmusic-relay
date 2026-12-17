@@ -1,8 +1,9 @@
 /**
  * 桌面端在线更新（GitHub Releases）相关的共享常量与类型。
  *
- * 这里只做「检查 + 下载 + 打开目录」，不使用 electron-updater 的静默替换：
- * 当前 Release 资产是 zip 压缩包，无法在运行中覆盖已安装的 exe。
+ * 不使用 electron-updater 自动替换：Release 资产是包含 win-unpacked 的 zip。
+ * 主进程下载并解压后，会启动一个独立的 PowerShell 脚本，等应用退出后
+ * 用 robocopy 覆盖安装目录并重启应用。
  */
 
 export const UPDATE_GITHUB_OWNER = 'zy2270561173';
@@ -65,7 +66,12 @@ export const UPDATE_MIRRORS: UpdateMirror[] = [
   }
 ];
 
-export function buildMirrorDownloadUrl(mirror: UpdateMirror, originalUrl: string, assetName = '', tag = ''): string {
+export function buildMirrorDownloadUrl(
+  mirror: UpdateMirror,
+  originalUrl: string,
+  assetName = '',
+  tag = ''
+): string {
   if (!mirror.prefix) return originalUrl;
   if (mirror.id === 'jsdelivr') {
     // jsDelivr 只能取仓库里的文件；Release 资产通常不在仓库中，探测会失败并回退
@@ -74,7 +80,6 @@ export function buildMirrorDownloadUrl(mirror: UpdateMirror, originalUrl: string
   }
   return `${mirror.prefix}${originalUrl}`;
 }
-
 
 /** 桌面端更新包命名：YunYin-<version>-win-x64.zip */
 export const UPDATE_WINDOWS_ASSET_PATTERN = /^YunYin-.+-win-x64\.zip$/i;
@@ -127,6 +132,7 @@ export type UpdateDownloadResult =
   | {
       success: true;
       version: string;
+      /** 下载到临时目录的更新包路径（安装脚本会负责清理） */
       path: string;
       downloaded: number;
       total: number;
@@ -135,6 +141,14 @@ export type UpdateDownloadResult =
       success: false;
       error: string;
     };
+
+/** 自动安装更新的阶段 */
+export type UpdateInstallStage = 'extracting' | 'installing' | 'restarting' | 'failed';
+
+export type UpdateInstallStatus = {
+  stage: UpdateInstallStage;
+  message?: string;
+};
 
 /** 去掉 v 前缀、构建元数据与首尾空白 */
 export function normalizeVersion(rawVersion: string): string {

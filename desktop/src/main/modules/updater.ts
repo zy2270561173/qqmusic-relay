@@ -1,35 +1,36 @@
 import {
   app,
   BrowserWindow,
+  type IncomingMessage,
   ipcMain,
+  type IpcMainInvokeEvent,
   net,
   Notification,
-  shell,
-  type IncomingMessage,
-  type IpcMainInvokeEvent
-} from 'electron';
+  shell} from 'electron';
 import { createWriteStream } from 'fs';
 import { mkdir, rename, rm } from 'fs/promises';
-import { join } from 'path';
-import { pipeline } from 'stream/promises';
+import { basename, dirname, join } from 'path';
 import type { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 
 import {
+  buildMirrorDownloadUrl,
   compareVersions,
   findWindowsUpdateAsset,
+  type GithubReleaseAsset,
   normalizeVersion,
   UPDATE_GITHUB_LATEST_RELEASE_API,
-  UPDATE_MIRRORS,
-  buildMirrorDownloadUrl,
   UPDATE_GITHUB_LATEST_RELEASE_URL,
   UPDATE_GITHUB_REPO_URL,
-  type GithubReleaseAsset,
+  UPDATE_MIRRORS,
   type UpdateCheckResponse,
   type UpdateCheckResult,
   type UpdateDownloadProgress,
   type UpdateDownloadRequest,
-  type UpdateDownloadResult
+  type UpdateDownloadResult,
+  type UpdateInstallStatus
 } from '../../shared/updater';
+import { prepareUpdateInstaller } from './updateInstaller';
 
 type GithubLatestRelease = {
   tag_name?: string;
@@ -48,6 +49,7 @@ type DownloadTarget = {
 const CHECK_REQUEST_TIMEOUT = 15_000;
 const SILENT_CHECK_DELAY = 4_000;
 const PROGRESS_THROTTLE = 150;
+const AUTO_INSTALL_QUIT_DELAY = 1000;
 
 let isInitialized = false;
 let checkPromise: Promise<UpdateCheckResponse> | null = null;
@@ -156,9 +158,7 @@ const resolveDownloadUrl = async (
   tag: string
 ): Promise<string> => {
   if (!originalUrl) return originalUrl;
-  const manual = UPDATE_MIRRORS.find(
-    (item) => item.id === requestedMirror && item.id !== 'direct'
-  );
+  const manual = UPDATE_MIRRORS.find((item) => item.id === requestedMirror && item.id !== 'direct');
   if (manual && requestedMirror !== 'auto' && manual.supportsRelease) {
     const manualUrl = buildMirrorDownloadUrl(manual, originalUrl, assetName, tag);
     if (await probeDownloadUrl(manualUrl)) return manualUrl;
@@ -316,6 +316,24 @@ const emitDownloadProgress = (
   event.sender.send('update-download-progress', progress);
 };
 
+const emitInstallStatus = (event: IpcMainInvokeEvent, status: UpdateInstallStatus): void => {
+  if (event.sender.isDestroyed()) {
+    return;
+  }
+  event.sender.send('update-install-status', status);
+};
+
+const isAutoInstallSupported = (): boolean => process.platform === 'win32' && app.isPackaged;
+
+/** 脚本已启动：稍等 IPC 结果回到渲染层后退出应用，让脚本接管安装 */
+const scheduleQuitAfterInstall = (): void => {
+  setTimeout(() => {
+    app.quit();
+    // 极端情况下 quit 被阻塞时强制退出，避免更新脚本一直等待
+    setTimeout(() => app.exit(0), 5000);
+  }, AUTO_INSTALL_QUIT_DELAY);
+};
+
 const downloadUpdate = async (
   event: IpcMainInvokeEvent,
   request?: UpdateDownloadRequest
@@ -325,28 +343,47 @@ const downloadUpdate = async (
   }
 
   downloadPromise = (async (): Promise<UpdateDownloadResult> => {
+    let tempDir = '';
     let partPath = '';
+    let downloaded = 0;
+    let total = 0;
     try {
+      if (!isAutoInstallSupported()) {
+        throw new Error(
+          process.platform !== 'win32'
+            ? '仅 Windows 支持自动安装更新，请前往发布页手动下载'
+            : '开发模式下不支持自动安装更新，请使用打包后的应用'
+        );
+      }
+
       const target = await resolveDownloadTarget(request);
       if ('error' in target) {
         return { success: false, error: target.error };
       }
 
+      // 当前版本优先取共享 updater 检查结果里的 current，未检查过时回退到 app.getVersion()
+      const currentVersion = lastCheckResult?.current || app.getVersion();
+      if (compareVersions(target.version, currentVersion) <= 0) {
+        return {
+          success: false,
+          error: `当前已是最新版本（${currentVersion}），无需安装更新`
+        };
+      }
+
       const version = sanitizeVersionForFileName(target.version);
       const fileName = `YunYin-${version}-win-x64.zip`;
-      const downloadDir = app.getPath('downloads');
-      await mkdir(downloadDir, { recursive: true });
-      const filePath = join(downloadDir, fileName);
-      partPath = `${filePath}.part`;
-      await rm(partPath, { force: true });
+      tempDir = join(app.getPath('temp'), 'YunYin-update', version);
+      await rm(tempDir, { recursive: true, force: true });
+      await mkdir(tempDir, { recursive: true });
+      const zipPath = join(tempDir, fileName);
+      partPath = `${zipPath}.part`;
 
       const response = await requestStream(target.downloadUrl, CHECK_REQUEST_TIMEOUT);
       if (response.statusCode !== 200) {
         throw new Error(`下载更新包失败，HTTP ${response.statusCode}`);
       }
 
-      const total = getHeaderNumber(response, 'content-length') || target.size;
-      let downloaded = 0;
+      total = getHeaderNumber(response, 'content-length') || target.size;
       let lastEmitAt = 0;
 
       const sendProgress = (force = false) => {
@@ -375,23 +412,32 @@ const downloadUpdate = async (
         throw new Error('更新包下载不完整，请重试');
       }
 
-      await rename(partPath, filePath);
+      await rename(partPath, zipPath);
       partPath = '';
       emitDownloadProgress(event, {
         downloaded,
         total: total || downloaded,
         percent: 100
       });
-      try {
-        shell.showItemInFolder(filePath);
-      } catch (error) {
-        console.warn('[updater] 打开下载目录失败:', error);
-      }
+
+      // 下载完成后自动解压并准备替换；任何一步失败都不会退出应用
+      const exePath = app.getPath('exe');
+      await prepareUpdateInstaller({
+        zipPath,
+        installDir: dirname(exePath),
+        exeName: basename(exePath),
+        tempDir,
+        appPid: process.pid,
+        logFile: join(app.getPath('temp'), 'YunYin-update-install.log'),
+        onStage: (stage) => emitInstallStatus(event, { stage })
+      });
+      emitInstallStatus(event, { stage: 'restarting' });
+      scheduleQuitAfterInstall();
 
       return {
         success: true,
         version: target.version,
-        path: filePath,
+        path: zipPath,
         downloaded,
         total: total || downloaded
       };
@@ -399,9 +445,14 @@ const downloadUpdate = async (
       if (partPath) {
         await rm(partPath, { force: true }).catch(() => undefined);
       }
+      if (tempDir) {
+        await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+      const message = getErrorMessage(error, '安装更新失败，请稍后重试');
+      emitInstallStatus(event, { stage: 'failed', message });
       return {
         success: false,
-        error: getErrorMessage(error, '下载更新失败，请稍后重试')
+        error: message
       };
     } finally {
       downloadPromise = null;
@@ -487,7 +538,7 @@ const scheduleSilentCheck = (mainWindow?: BrowserWindow): void => {
 /**
  * 注册在线更新相关 IPC：
  * - check-update：检查 GitHub 最新 Release
- * - download-update：下载 Windows x64 更新包到系统下载目录
+ * - download-update：下载 Windows x64 更新包到临时目录，解压后启动安装脚本并重启
  * - open-github：打开仓库主页
  * - open-release：打开最新 Release 页面
  */
@@ -497,8 +548,10 @@ export function initializeUpdater(mainWindow?: BrowserWindow): void {
   }
   isInitialized = true;
 
-  ipcMain.handle('check-update', async (_event, mirror?: string) =>
-    await checkForUpdate(typeof mirror === 'string' && mirror ? mirror : 'auto')
+  ipcMain.handle(
+    'check-update',
+    async (_event, mirror?: string) =>
+      await checkForUpdate(typeof mirror === 'string' && mirror ? mirror : 'auto')
   );
   ipcMain.handle('download-update', async (event, request?: UpdateDownloadRequest) => {
     return await downloadUpdate(event, request);

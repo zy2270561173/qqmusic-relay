@@ -284,8 +284,9 @@ export default {
     noNotes: 'No release notes',
     downloadUpdate: 'Download Update',
     downloading: 'Downloading...',
-    downloaded: 'Downloaded. Check your Downloads folder.',
-    downloadFailed: 'Failed to download update',
+    installing: 'Installing update...',
+    restarting: 'Installing update. The app will restart.',
+    installFailed: 'Failed to install update. Please try again.',
     viewRelease: 'View Release',
     assetMissing:
       'No Windows x64 package found. Please download it manually from the release page.',

@@ -37,7 +37,7 @@ type MusicCacheEntry = {
 
 type LyricCacheEntry = {
   key: string;
-  songId: number;
+  songId: number | string;
   filePath: string;
   size: number;
   createdAt: number;
@@ -693,8 +693,10 @@ class DiskCacheManager {
     return `${songId}_${safeSource}`;
   }
 
-  private buildLyricKey(songId: number): string {
-    return String(songId);
+  private buildLyricKey(songId: number | string, source?: string): string {
+    const safeId = String(songId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeSource = (source || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `${safeId}_${safeSource}`;
   }
 
   private buildUrlHash(url: string): string {
@@ -1106,7 +1108,11 @@ class DiskCacheManager {
     };
   }
 
-  public async cacheLyric(songId: number, lyricData: unknown): Promise<boolean> {
+  public async cacheLyric(
+    songId: number | string,
+    lyricData: unknown,
+    source?: string
+  ): Promise<boolean> {
     try {
       await this.migrationPromise;
       const config = this.getCacheConfig();
@@ -1115,7 +1121,7 @@ class DiskCacheManager {
       }
 
       this.ensureDirectories(config);
-      const key = this.buildLyricKey(songId);
+      const key = this.buildLyricKey(songId, source);
       const lyricDir = this.getLyricCacheDir(config.directory);
       const filePath = path.join(lyricDir, `${key}.json`);
       const content = JSON.stringify(lyricData);
@@ -1142,7 +1148,10 @@ class DiskCacheManager {
     }
   }
 
-  public async getCachedLyric(songId: number): Promise<unknown | undefined> {
+  public async getCachedLyric(
+    songId: number | string,
+    source?: string
+  ): Promise<unknown | undefined> {
     try {
       await this.migrationPromise;
       const config = this.getCacheConfig();
@@ -1150,9 +1159,17 @@ class DiskCacheManager {
         return undefined;
       }
 
-      const key = this.buildLyricKey(songId);
       const entries = this.getLyricEntries();
-      const entry = entries[key];
+      let key = this.buildLyricKey(songId, source);
+      let entry = entries[key];
+      if (!entry) {
+        // 兼容旧版不含 source 的歌词缓存键
+        const legacyKey = String(songId);
+        if (legacyKey !== key && entries[legacyKey]) {
+          key = legacyKey;
+          entry = entries[legacyKey];
+        }
+      }
       if (!entry) {
         return undefined;
       }
@@ -1243,12 +1260,15 @@ export function initializeCacheManager(): void {
   const CLEAR_LYRIC_CHANNELS = ['clear-lyric-cache', 'clear-lyrics-cache'] as const;
   cacheManager.initialize();
 
-  ipcMain.handle('cache-lyric', async (_, id: number, lyricData: unknown) => {
-    return await cacheManager.cacheLyric(id, lyricData);
-  });
+  ipcMain.handle(
+    'cache-lyric',
+    async (_, id: number | string, lyricData: unknown, source?: string) => {
+      return await cacheManager.cacheLyric(id, lyricData, source);
+    }
+  );
 
-  ipcMain.handle('get-cached-lyric', async (_, id: number) => {
-    return await cacheManager.getCachedLyric(id);
+  ipcMain.handle('get-cached-lyric', async (_, id: number | string, source?: string) => {
+    return await cacheManager.getCachedLyric(id, source);
   });
 
   ipcMain.handle('resolve-cached-music-url', async (_, payload: ResolveMusicUrlPayload) => {

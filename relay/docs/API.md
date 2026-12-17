@@ -92,6 +92,7 @@ Token 类型：
 | GET | `/v1/bili/play` | B 站播放地址（DASH 直链，官方 CDN） |
 | GET | `/v1/bili/audio/{bvid}/{cid}` | B 站最高码率 DASH 音频流地址（听视频） |
 | GET | `/v1/bili/audio/stream` | B 站音频流代理（补 Referer，支持 Range） |
+| GET | `/v1/bili/subtitle` | B 站 AI/人工字幕转 LRC（听视频歌词） |
 | GET | `/v1/bili/image` | B 站图片代理（头像/封面，补 Referer 防 403） |
 | GET | `/v1/bili/me` | 全局 B 站账号资料 |
 | GET | `/v1/netease/*` | 网易云原生直连（需管理台扫码绑定；可选外部 base 回退） |
@@ -451,6 +452,26 @@ B 站源返回：
 GET /v1/bili/audio/stream?bvid=BV1xx411c7mD&cid=111
 Range: bytes=0-1048575
 ```
+
+### GET /v1/bili/subtitle?bvid=&cid=
+
+需要 B 站账号已绑定，调用 `/x/player/v2` 读取 `subtitle.subtitles`：优先 `ai-zh`，其次任意中文轨（`lan` 含 `zh`），没有中文取第一条；`subtitle_url` 以 `//` 开头时补 `https:`，拉取字幕 JSON 并转成 LRC：
+
+```json
+{
+  "code": 0,
+  "source": "bilibili",
+  "data": {
+    "lan": "ai-zh",
+    "lan_doc": "中文（自动生成）",
+    "lrc": "[00:00.00]你好\n[01:01.23]世界",
+    "lines": [{ "from": 0, "to": 1.2, "content": "你好" }],
+    "subtitles": []
+  }
+}
+```
+
+无字幕返回 `{code:0,source:"bilibili",data:{lan:"",lan_doc:"",lrc:"",lines:[],subtitles:[]}}`，不抛 500。
 
 ### GET /v1/bili/play?bvid=&cid=&qn=
 
