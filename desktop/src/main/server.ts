@@ -8,8 +8,15 @@ import { type Platform, unblockMusic } from './unblockMusic';
 
 // 必须在 import netease-cloud-music-api-alger 之前创建 anonymous_token 文件
 // 否则模块加载时 readFileSync 会因文件不存在而崩溃
+try {
+  fs.mkdirSync(os.tmpdir(), { recursive: true });
+} catch {}
 if (!fs.existsSync(path.resolve(os.tmpdir(), 'anonymous_token'))) {
-  fs.writeFileSync(path.resolve(os.tmpdir(), 'anonymous_token'), '', 'utf-8');
+  try {
+    fs.writeFileSync(path.resolve(os.tmpdir(), 'anonymous_token'), '', 'utf-8');
+  } catch (error) {
+    console.warn('创建 anonymous_token 失败:', error);
+  }
 }
 
 const store = new Store();

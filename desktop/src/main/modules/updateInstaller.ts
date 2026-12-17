@@ -159,6 +159,8 @@ $TempDir = ${quotePowerShell(plan.tempDir)}
 $LogFile = ${quotePowerShell(plan.logFile)}
 $ExePath = Join-Path -Path $InstallDir -ChildPath $ExeName
 $ProcessName = [System.IO.Path]::GetFileNameWithoutExtension($ExeName)
+$ServiceScript = Join-Path $InstallDir 'resources\\service\\wake-agent.ps1'
+$StartupFile = Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Startup\\YunYinWakeAgent.cmd'
 
 function Write-UpdateLog([string]$Message) {
   try {
@@ -173,6 +175,10 @@ try {
   if (-not (Test-Path -LiteralPath $SourceDir)) { throw "更新源目录不存在: $SourceDir" }
   if (-not (Test-Path -LiteralPath (Join-Path $SourceDir $ExeName))) { throw "更新源缺少 $ExeName" }
   if (-not (Test-Path -LiteralPath $InstallDir)) { throw "安装目录不存在: $InstallDir" }
+
+  # 先停止唤醒服务（旧版 JS/PowerShell），它可能在更新期间占用文件
+  Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'wake-agent\.(ps1|js)' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 600
 
   # 1. 等待当前应用及所有同名进程退出，最多 30 秒
   $deadline = (Get-Date).AddSeconds(30)
@@ -202,6 +208,13 @@ try {
   if (-not (Test-Path -LiteralPath $ExePath)) { throw "安装目录中未找到 $ExeName" }
   Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir
   Write-UpdateLog "已启动新版本: $ExePath"
+
+  # 更新后的唤醒服务也要用新脚本重启
+  if ((Test-Path -LiteralPath $StartupFile) -and (Test-Path -LiteralPath $ServiceScript)) {
+    $PsExe = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+    Start-Process -FilePath $PsExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $ServiceScript) -WindowStyle Hidden
+    Write-UpdateLog '已重启唤醒服务'
+  }
 
   # 4. 清理临时目录（含压缩包和解压结果）
   Start-Sleep -Milliseconds 800
