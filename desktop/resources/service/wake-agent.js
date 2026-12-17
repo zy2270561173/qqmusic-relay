@@ -65,7 +65,7 @@ async function loginWithPassword(baseUrl, username, password) {
       return false;
     }
     const ok = captureCookies(res);
-    log(ok ? 'relay login ok' : 'relay login returned no cookie');
+    log(ok ? `relay login ok (${username})` : 'relay login returned no cookie');
     return ok;
   } catch (e) {
     log(`login error: ${e && e.message}`);
@@ -76,6 +76,7 @@ async function loginWithPassword(baseUrl, username, password) {
 async function main() {
   log('wake agent started');
   let lastWarn = 0;
+  let lastAuthKey = '';
   for (;;) {
     try {
       const cfg = readConfig();
@@ -84,30 +85,41 @@ async function main() {
       const token = String(set.qqRelayToken || '');
       const username = String(set.qqRelayUser || '');
       const password = String(set.qqRelayPassword || '');
-      if (!sessionCookie && (!token || token.length < 8)) {
-        await loginWithPassword(baseUrl, username, password);
+      const authKey = `${baseUrl}|${username}|${password}|${token}`;
+      const hasCredential = (token && token.length >= 8) || (username && password);
+      if (authKey !== lastAuthKey) {
+        lastAuthKey = authKey;
+        sessionCookie = '';
+        if (hasCredential) log(`account changed -> ${username || 'token'}`);
       }
-      if (!sessionCookie && (!token || token.length < 8)) {
+      if (!hasCredential) {
+        // 桌面端已退出登录：立即停止轮询旧账号，不能被其他账号唤醒
+        sessionCookie = '';
         if (Date.now() - lastWarn > 600000) {
-          log('missing relay token/password, wait for desktop login');
+          log('desktop account logged out, wait for desktop login');
           lastWarn = Date.now();
         }
       } else {
+        if (!sessionCookie && !(token && token.length >= 8)) {
+          await loginWithPassword(baseUrl, username, password);
+        }
         const headers = token && token.length >= 8
           ? { 'X-API-Token': token }
           : { Cookie: sessionCookie };
-        const res = await fetch(`${baseUrl}/api/wake/poll`, {
-          headers,
-          signal: AbortSignal.timeout(10000)
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.data && data.data.wake) launchApp();
-        } else if (res.status === 401 && Date.now() - lastWarn > 60000) {
-          log('relay auth invalid (401), retry login');
-          sessionCookie = '';
-          await loginWithPassword(baseUrl, username, password);
-          lastWarn = Date.now();
+        if (headers.Cookie || headers['X-API-Token']) {
+          const res = await fetch(`${baseUrl}/api/wake/poll`, {
+            headers,
+            signal: AbortSignal.timeout(10000)
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.data && data.data.wake) launchApp();
+          } else if (res.status === 401 && Date.now() - lastWarn > 60000) {
+            log('relay auth invalid (401), retry login');
+            sessionCookie = '';
+            await loginWithPassword(baseUrl, username, password);
+            lastWarn = Date.now();
+          }
         }
       }
     } catch (e) {

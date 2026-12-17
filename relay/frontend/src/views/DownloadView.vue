@@ -17,7 +17,7 @@ const selectedMirror = ref(
 const activeMirror = ref<Mirror>(mirrors[0])
 const probing = ref(false)
 const mirrorNote = ref('')
-const v = '5.20.0'
+const v = '5.21.0'
 const tvv = '5.7.0'
 const relayv = '0.11.0'
 

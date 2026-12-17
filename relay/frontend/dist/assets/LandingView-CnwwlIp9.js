@@ -1,4 +1,4 @@
-import{d as k,o as E,c as f,a as s,b as o,e as n,w as e,n as v,t as l,f as b,F as C,g,r as M,h as y,l as B,s as T}from"./index-BP3rw1zc.js";const L={class:"hero"},Q={class:"row"},V={class:"row",style:{"margin-top":"24px"}},w={class:"section"},G={class:"muted small"},N=`curl -H "X-API-Token: $TOKEN" \\
+import{d as k,o as E,c as f,a as s,b as o,e as n,w as e,n as v,t as l,f as b,F as C,g,r as M,h as y,l as B,s as T}from"./index-BE13tCGs.js";const L={class:"hero"},Q={class:"row"},V={class:"row",style:{"margin-top":"24px"}},w={class:"section"},G={class:"muted small"},N=`curl -H "X-API-Token: $TOKEN" \\
   "http://127.0.0.1:10890/v1/search?keyword=%E5%91%A8%E6%9D%B0%E4%BC%A6&num=5"
 
 # 歌词：直接拿 XML
