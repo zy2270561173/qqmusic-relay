@@ -30,6 +30,7 @@ DEFAULTS: dict[str, Any] = {
         "赞助后可 30 天内免登录点歌，感谢支持！"
     ),
     "sponsor_target": "",
+    "sponsor_pay_tip": "请按所选金额付款（选多少付多少），并在收银台核对实际显示金额，避免订单对不上。",
     # 赞助档位 / 有效期 / 未登录免费点歌数 / 支付方式（VMQ-Enhanced）
     "sponsor_amounts": [1, 3, 5, 10],
     "sponsor_days": 30,

@@ -386,6 +386,7 @@ async def update_sponsor(body: SponsorBody, _: dict = Depends(admin_user)) -> di
             enabled=body.enabled,
             title=body.title,
             description=body.description,
+            pay_tip=body.pay_tip,
             amounts=body.amounts,
             days=body.days,
             free_songs=body.free_songs,

@@ -160,6 +160,7 @@ function buildSponsorInfo(data: any) {
     enabled: source.enabled === true,
     title: String(source.title || ''),
     description: String(source.description || ''),
+    pay_tip: String(source.pay_tip || ''),
     qr_url: resolveRelayAsset(String(source.qr_url || '')),
     amounts: source.amounts ?? [],
     days: source.days ?? 0,

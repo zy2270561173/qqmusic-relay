@@ -3214,6 +3214,16 @@
         white-space: pre-wrap;
       }
 
+      .sponsor-pay-tip {
+        margin: 0 0 12px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: rgba(245, 158, 11, 0.12);
+        color: var(--text-2);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
       .sponsor-qr-wrap {
         display: flex;
         justify-content: center;
@@ -7505,6 +7515,7 @@
         </div>
         <div class="sponsor-body">
           <p id="sponsorDesc" class="sponsor-desc"></p>
+          <p id="sponsorPayTip" class="sponsor-pay-tip" hidden></p>
           <p id="sponsorLimitHint" class="sponsor-limit-hint" hidden></p>
           <div id="sponsorPaySection" class="sponsor-pay-section" hidden>
             <div id="sponsorPayForm">
@@ -8147,6 +8158,7 @@
           sponsorClose: $('sponsorClose'),
           sponsorTitle: $('sponsorTitle'),
           sponsorDesc: $('sponsorDesc'),
+          sponsorPayTip: $('sponsorPayTip'),
           sponsorLimitHint: $('sponsorLimitHint'),
           sponsorPaySection: $('sponsorPaySection'),
           sponsorPayForm: $('sponsorPayForm'),
@@ -8356,6 +8368,7 @@
             enabled: false,
             title: '赞助支持',
             description: '',
+            payTip: '',
             qrUrl: '',
             qrDataUrl: '',
             qrSrc: '',
@@ -12571,6 +12584,11 @@
           }
           el.sponsorDesc.textContent = description;
           el.sponsorDesc.hidden = !description;
+          var payTip = String(state.sponsor.payTip || '');
+          if (el.sponsorPayTip) {
+            el.sponsorPayTip.textContent = payTip;
+            el.sponsorPayTip.hidden = !payTip;
+          }
 
           var limitText = showSuccess ? '' : String(state.sponsor.limitNotice || '');
           el.sponsorLimitHint.textContent = limitText;
@@ -12923,6 +12941,7 @@
             state.sponsor.title = data.title || '赞助支持';
             state.sponsor.description =
               data.description || state.sponsor.description || DEFAULT_SPONSOR_DESCRIPTION;
+            state.sponsor.payTip = String(data.pay_tip || '');
             state.sponsor.amounts = normalizeSponsorAmounts(data.amounts);
             var sponsorDays = sponsorNumber(data.days, 30);
             state.sponsor.days = sponsorDays > 0 ? sponsorDays : 30;

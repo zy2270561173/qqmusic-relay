@@ -110,6 +110,7 @@ class SponsorBody(BaseModel):
     enabled: bool | None = None
     title: str | None = None
     description: str | None = None
+    pay_tip: str | None = None
     amounts: Any = None
     days: Any = None
     free_songs: Any = None

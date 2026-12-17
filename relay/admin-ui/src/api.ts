@@ -8,6 +8,7 @@ export interface SponsorConfig {
   enabled: boolean
   title: string
   description: string
+  pay_tip?: string
   custom: boolean
   target: string
   qr_url: string
@@ -27,6 +28,7 @@ export interface SponsorUpdatePayload {
   enabled: boolean
   title: string
   description: string
+  pay_tip?: string
   amounts: number[]
   days: number
   free_songs: number

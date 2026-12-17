@@ -26,6 +26,7 @@ const target = ref('')
 const qrUrl = ref('')
 const title = ref(DEFAULT_TITLE)
 const description = ref('')
+const payTip = ref('')
 const enabled = ref(true)
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -46,6 +47,7 @@ function apply(data: SponsorConfig) {
   enabled.value = Boolean(data.enabled)
   title.value = data.title ?? DEFAULT_TITLE
   description.value = data.description ?? DEFAULT_DESCRIPTION
+  payTip.value = data.pay_tip || ''
   custom.value = Boolean(data.custom)
   target.value = data.target || ''
   qrUrl.value = `${data.qr_url || '/api/sponsor/qr'}${data.qr_url?.includes('?') ? '&' : '?'}t=${Date.now()}`
@@ -117,6 +119,7 @@ async function save() {
     enabled: enabled.value,
     title: title.value,
     description: description.value,
+    pay_tip: payTip.value,
     amounts,
     days: daysValue,
     free_songs: freeValue,
@@ -222,14 +225,23 @@ watch(visible, (open) => {
           <input v-model="title" class="input" maxlength="64" />
         </label>
         <label class="field">
-          <span class="label">赞助说明</span>
+          <span class="label">赞助说明（不限长度）</span>
           <textarea
             v-model="description"
             class="textarea"
-            rows="2"
-            maxlength="200"
+            rows="4"
             style="min-height: 72px; font-family: var(--font-sans)"
             placeholder="展示在赞助弹窗里的说明文案"
+          ></textarea>
+        </label>
+        <label class="field">
+          <span class="label">支付提示（显示在赞助弹窗金额上方）</span>
+          <textarea
+            v-model="payTip"
+            class="textarea"
+            rows="2"
+            style="min-height: 56px; font-family: var(--font-sans)"
+            placeholder="请按所选金额付款（选多少付多少），避免订单对不上"
           ></textarea>
         </label>
 

@@ -183,6 +183,7 @@ async def public_view(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "enabled": bool(data.get("sponsor_enabled", True)),
         "title": data.get("sponsor_title") or DEFAULT_TITLE,
         "description": data.get("sponsor_description") or "",
+        "pay_tip": data.get("sponsor_pay_tip") or "",
         "qr_url": f"/api/sponsor/qr?v={_qr_version(path)}" if path else "",
         "custom": custom_qr().exists(),
         "amounts": amounts_of(data),
@@ -201,6 +202,7 @@ async def admin_view(data: dict[str, Any] | None = None) -> dict[str, Any]:
         "enabled": public["enabled"],
         "title": public["title"],
         "description": public["description"],
+        "pay_tip": public["pay_tip"],
         "custom": public["custom"],
         "target": data.get("sponsor_target") or "",
         "qr_url": public["qr_url"],
@@ -220,6 +222,7 @@ async def update_settings(
     enabled: bool | None = None,
     title: str | None = None,
     description: str | None = None,
+    pay_tip: str | None = None,
     amounts: Any = None,
     days: Any = None,
     free_songs: Any = None,
@@ -235,7 +238,9 @@ async def update_settings(
     if title is not None:
         values["sponsor_title"] = str(title).strip()[:64]
     if description is not None:
-        values["sponsor_description"] = str(description).strip()[:200]
+        values["sponsor_description"] = str(description).strip()
+    if pay_tip is not None:
+        values["sponsor_pay_tip"] = str(pay_tip).strip()
     if amounts is not None:
         values["sponsor_amounts"] = _config_amounts(amounts)
     if days is not None:
