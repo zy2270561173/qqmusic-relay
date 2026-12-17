@@ -69,10 +69,20 @@ function saveSessions(): void {
 
 loadSessions();
 
-/** 取当前网页登录用户对应的 relay Cookie（供 Web 歌单/收藏使用，不用桌面端账号） */
+/** 按原始 Cookie 头取当前网页登录用户对应的 relay Cookie */
+export function getWebRelayCookieFromHeader(cookieHeader: string | undefined): string | null {
+  pruneSessions();
+  const id = parseCookieHeader(cookieHeader)[SESSION_COOKIE_NAME];
+  if (!id) return null;
+  const session = sessions.get(id);
+  if (!session) return null;
+  session.lastUsedAt = Date.now();
+  return session.relayCookie || null;
+}
+
+/** 取当前网页登录用户对应的 relay Cookie（供 Web 歌单/收藏/赞助使用，不用桌面端账号） */
 export function getWebRelayCookie(req: Request): string | null {
-  const local = getLocalSession(req);
-  return local?.session.relayCookie || null;
+  return getWebRelayCookieFromHeader(req.headers.cookie);
 }
 
 class RelayAuthError extends Error {

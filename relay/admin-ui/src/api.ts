@@ -3,6 +3,40 @@ export interface ApiFailure {
   message: string
 }
 
+/** 赞助/支付配置（GET/PUT /admin/api/sponsor） */
+export interface SponsorConfig {
+  enabled: boolean
+  title: string
+  description: string
+  custom: boolean
+  target: string
+  qr_url: string
+  amounts?: number[]
+  days?: number
+  free_songs?: number
+  pay_types?: string[]
+  vmq_base_url?: string
+  vmq_app_id?: string
+  /** 后端只返回“已配置”标记（如 ********），不会回显明文 */
+  vmq_app_secret?: string
+  vmq_ready?: boolean
+}
+
+/** PUT /admin/api/sponsor 提交的字段；未传字段由后端保留 */
+export interface SponsorUpdatePayload {
+  enabled: boolean
+  title: string
+  description: string
+  amounts: number[]
+  days: number
+  free_songs: number
+  pay_types: string[]
+  vmq_base_url: string
+  vmq_app_id: string
+  /** 留空/不传 = 不修改已保存的 secret */
+  vmq_app_secret?: string
+}
+
 export class RequestError extends Error implements ApiFailure {
   status: number
 

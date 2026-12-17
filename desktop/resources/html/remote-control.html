@@ -6438,6 +6438,355 @@
         flex-wrap: wrap;
       }
 
+      /* ==================== 5.25 账号状态 / 赞助支付 ==================== */
+      .account-main {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        min-width: 0;
+      }
+
+      .account-status-card {
+        width: 100%;
+        max-width: 560px;
+        padding: 18px 20px;
+      }
+
+      .account-status-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .account-status-icon {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: var(--primary-soft);
+        color: var(--primary-color);
+        font-size: 21px;
+        line-height: 1;
+      }
+
+      .account-status-main {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .account-status-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .account-status-badge {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: var(--bg-input);
+        color: var(--text-2);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .account-status-badge.sponsored {
+        background: rgba(245, 158, 11, 0.14);
+        color: #b45309;
+      }
+
+      html[data-theme='dark'] .account-status-badge.sponsored {
+        color: #fcd34d;
+      }
+
+      .account-status-detail {
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .account-status-expiry {
+        margin-top: 4px;
+        color: var(--text-2);
+        font-size: 12px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+
+      .account-status-notice {
+        margin: 10px 0 0;
+        padding: 10px 12px;
+        border: 1px solid rgba(245, 158, 11, 0.26);
+        border-radius: 10px;
+        background: rgba(245, 158, 11, 0.1);
+        color: #92400e;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.6;
+        text-align: left;
+      }
+
+      html[data-theme='dark'] .account-status-notice {
+        color: #fcd34d;
+      }
+
+      .account-status-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .account-status-actions .btn {
+        flex: 1 1 150px;
+        max-width: 220px;
+      }
+
+      .sponsor-card {
+        width: min(520px, 100%);
+      }
+
+      .sponsor-body {
+        padding: 18px 22px 22px;
+      }
+
+      .sponsor-limit-hint {
+        margin: 0 0 14px;
+        padding: 10px 12px;
+        border: 1px solid rgba(245, 158, 11, 0.26);
+        border-radius: 12px;
+        background: rgba(245, 158, 11, 0.1);
+        color: #92400e;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.6;
+        text-align: left;
+      }
+
+      html[data-theme='dark'] .sponsor-limit-hint {
+        color: #fcd34d;
+      }
+
+      .sponsor-section-title {
+        margin: 0 0 8px;
+        color: var(--text-2);
+        font-size: 12px;
+        font-weight: 600;
+        text-align: left;
+      }
+
+      .sponsor-amounts,
+      .sponsor-pay-types {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+
+      .sponsor-choice {
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg-card);
+        color: var(--text);
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          border-color 0.15s ease,
+          background 0.15s ease,
+          color 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+
+      .sponsor-choice:hover {
+        border-color: var(--primary-color);
+      }
+
+      .sponsor-choice.active {
+        border-color: var(--primary-color);
+        background: var(--primary-soft);
+        color: var(--primary-color);
+        box-shadow: 0 0 0 2px var(--primary-soft);
+      }
+
+      .sponsor-choice:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .sponsor-amounts .sponsor-choice {
+        flex: 1 1 72px;
+        max-width: 120px;
+      }
+
+      .sponsor-pay-types .sponsor-choice {
+        flex: 1 1 128px;
+        max-width: 190px;
+      }
+
+      .sponsor-pay-btn {
+        min-height: 46px;
+        margin-top: 2px;
+      }
+
+      .sponsor-error {
+        margin: 10px 0 0;
+        padding: 9px 10px;
+        border-radius: 10px;
+        background: rgba(239, 68, 68, 0.08);
+        color: var(--danger-color);
+        font-size: 12px;
+        line-height: 1.6;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+
+      .sponsor-order {
+        padding: 14px 14px 12px;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--bg-input);
+      }
+
+      .sponsor-order-state {
+        margin-bottom: 10px;
+        color: var(--primary-color);
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.5;
+      }
+
+      .sponsor-order-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 4px 0;
+        color: var(--text-3);
+        font-size: 12px;
+        line-height: 1.5;
+        text-align: left;
+      }
+
+      .sponsor-order-row strong {
+        min-width: 0;
+        color: var(--text);
+        font-weight: 600;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+
+      .sponsor-pay-link {
+        display: inline-block;
+        margin-top: 10px;
+        color: var(--primary-color);
+        font-size: 12px;
+        line-height: 1.5;
+        text-decoration: underline;
+      }
+
+      .sponsor-order-notice {
+        margin: 8px 0 0;
+        color: var(--text-3);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+
+      .sponsor-success {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 0 4px;
+      }
+
+      .sponsor-success-mark {
+        display: grid;
+        place-items: center;
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: var(--primary-soft);
+        color: var(--primary-color);
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .sponsor-success-text {
+        margin: 2px 0 0;
+        color: var(--text);
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1.4;
+      }
+
+      .sponsor-success-note {
+        margin: 0 0 6px;
+        color: var(--text-3);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
+      .sponsor-success .ds-primary {
+        max-width: 260px;
+      }
+
+      .sponsor-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .sponsor-actions .btn {
+        min-width: 132px;
+      }
+
+      body.modal-open .toast-wrap {
+        top: calc(16px + env(safe-area-inset-top));
+        bottom: auto;
+      }
+
+      @media (max-width: 600px) {
+        .account-status-card {
+          padding: 16px;
+        }
+
+        .account-status-actions .btn {
+          flex-basis: 100%;
+          max-width: none;
+        }
+
+        .sponsor-body {
+          padding: 16px 16px 18px;
+        }
+
+        .sponsor-actions .btn {
+          flex: 1 1 100%;
+        }
+
+        body.modal-open .toast-wrap {
+          top: calc(12px + env(safe-area-inset-top));
+          bottom: auto;
+        }
+      }
+
+
     </style>
   </head>
   <body>
@@ -6909,46 +7258,65 @@
             <div class="view-head">
               <div>
                 <h2>账号</h2>
-                <p>登录后头像和昵称会显示在聊天室里；未登录也可以正常点歌。</p>
+                <p>登录后头像和昵称会显示在聊天室里，并可以正常点歌；游客免费点歌次数有限。</p>
               </div>
             </div>
             <div class="account-grid">
-              <div class="card account-guest-card" id="authGuest">
-                <div class="ds-icon ds-icon-green account-guest-icon" aria-hidden="true"><svg class="ico"><use href="#i-user"></use></svg></div>
-                <h3>还没有登录</h3>
-                <p>登录后，聊天室会显示你的昵称与头像，还可以上传本地头像，或填写 QQ 号获取头像。</p>
-                <button id="openLoginBtn" class="ds-primary" type="button">登录 / 注册</button>
-                <div class="auth-foot">
-                  <p id="authHint" class="auth-hint" hidden></p>
-                  <button id="authRetryBtn" class="link-btn auth-retry" type="button">刷新状态</button>
-                </div>
-                <p class="account-guest-note">不登录也可以继续点歌、切歌和调节音量。</p>
-              </div>
-              <div class="card profile-card" id="authProfile" hidden>
-                <div class="profile-head">
-                  <img id="profileAvatar" class="profile-avatar" alt="头像" />
-                  <div class="profile-info">
-                    <h3 id="profileName">未命名用户</h3>
-                    <div id="profileUsername" class="profile-username"></div>
-                    <div id="profileId" class="profile-id"></div>
+              <div class="account-main">
+                <div class="card account-status-card" id="accountStatusCard">
+                  <div class="account-status-head">
+                    <span class="account-status-icon" aria-hidden="true">♥</span>
+                    <div class="account-status-main">
+                      <div class="account-status-line">
+                        <span id="accountStatusBadge" class="account-status-badge">未登录</span>
+                        <span id="accountStatusDetail" class="account-status-detail">正在获取状态…</span>
+                      </div>
+                      <div id="accountStatusExpiry" class="account-status-expiry" hidden></div>
+                      <p id="accountStatusNotice" class="account-status-notice" hidden></p>
+                    </div>
+                  </div>
+                  <div id="accountStatusActions" class="account-status-actions">
+                    <button id="accountStatusLogin" class="btn btn-outline" type="button">登录 / 注册</button>
+                    <button id="accountStatusSponsor" class="btn btn-outline" type="button">查看赞助</button>
                   </div>
                 </div>
-                <div class="profile-section">
-                  <h4>头像</h4>
-                  <div class="inline-form">
-                    <input id="avatarFileInput" type="file" accept="image/*" hidden />
-                    <button id="avatarUploadBtn" class="btn btn-outline" type="button">上传本地图片</button>
-                    <input id="avatarQqInput" class="input" type="text" inputmode="numeric" placeholder="填写 QQ 号获取头像" aria-label="QQ 号" />
-                    <button id="avatarQqBtn" class="btn btn-outline" type="button">获取 QQ 头像</button>
+                <div class="card account-guest-card" id="authGuest">
+                  <div class="ds-icon ds-icon-green account-guest-icon" aria-hidden="true"><svg class="ico"><use href="#i-user"></use></svg></div>
+                  <h3>还没有登录</h3>
+                  <p>登录后，聊天室会显示你的昵称与头像，还可以上传本地头像，或填写 QQ 号获取头像。</p>
+                  <button id="openLoginBtn" class="ds-primary" type="button">登录 / 注册</button>
+                  <div class="auth-foot">
+                    <p id="authHint" class="auth-hint" hidden></p>
+                    <button id="authRetryBtn" class="link-btn auth-retry" type="button">刷新状态</button>
                   </div>
-                  <div id="avatarStatus" class="avatar-status"></div>
+                  <p class="account-guest-note">游客可免费体验点歌；继续点歌请登录账号或赞助。</p>
                 </div>
-                <div class="profile-section">
-                  <h4>会话</h4>
-                  <div class="profile-actions">
-                    <button id="logoutBtn" class="btn btn-danger" type="button">退出登录</button>
+                <div class="card profile-card" id="authProfile" hidden>
+                  <div class="profile-head">
+                    <img id="profileAvatar" class="profile-avatar" alt="头像" />
+                    <div class="profile-info">
+                      <h3 id="profileName">未命名用户</h3>
+                      <div id="profileUsername" class="profile-username"></div>
+                      <div id="profileId" class="profile-id"></div>
+                    </div>
                   </div>
-                  <span class="hint">账号接口由桌面主进程代理到中转服务，若暂未就绪会提示失败。</span>
+                  <div class="profile-section">
+                    <h4>头像</h4>
+                    <div class="inline-form">
+                      <input id="avatarFileInput" type="file" accept="image/*" hidden />
+                      <button id="avatarUploadBtn" class="btn btn-outline" type="button">上传本地图片</button>
+                      <input id="avatarQqInput" class="input" type="text" inputmode="numeric" placeholder="填写 QQ 号获取头像" aria-label="QQ 号" />
+                      <button id="avatarQqBtn" class="btn btn-outline" type="button">获取 QQ 头像</button>
+                    </div>
+                    <div id="avatarStatus" class="avatar-status"></div>
+                  </div>
+                  <div class="profile-section">
+                    <h4>会话</h4>
+                    <div class="profile-actions">
+                      <button id="logoutBtn" class="btn btn-danger" type="button">退出登录</button>
+                    </div>
+                    <span class="hint">账号接口由桌面主进程代理到中转服务，若暂未就绪会提示失败。</span>
+                  </div>
                 </div>
               </div>
               <aside class="card account-tips">
@@ -6956,7 +7324,7 @@
                 <ul>
                   <li>聊天室里显示你的昵称与头像</li>
                   <li>上传本地头像，或填写 QQ 号获取头像</li>
-                  <li>不登录也可以点歌、切歌、调音量</li>
+                  <li>登录后可正常点歌、切歌、调音量</li>
                 </ul>
                 <p class="hint">页面不会把账号密码保存在本地；登录由桌面主进程代理到中转账号服务。</p>
               </aside>
@@ -7137,7 +7505,38 @@
         </div>
         <div class="sponsor-body">
           <p id="sponsorDesc" class="sponsor-desc"></p>
-          <div class="sponsor-qr-wrap">
+          <p id="sponsorLimitHint" class="sponsor-limit-hint" hidden></p>
+          <div id="sponsorPaySection" class="sponsor-pay-section" hidden>
+            <div id="sponsorPayForm">
+              <p class="sponsor-section-title">选择赞助金额</p>
+              <div id="sponsorAmounts" class="sponsor-amounts" role="group" aria-label="赞助金额"></div>
+              <p class="sponsor-section-title">选择支付方式</p>
+              <div id="sponsorPayTypes" class="sponsor-pay-types" role="group" aria-label="支付方式"></div>
+              <button id="sponsorPayBtn" class="ds-primary sponsor-pay-btn" type="button">立即赞助</button>
+              <p id="sponsorPayError" class="sponsor-error" hidden></p>
+            </div>
+            <div id="sponsorOrderInfo" class="sponsor-order" hidden>
+              <div id="sponsorOrderState" class="sponsor-order-state">等待支付…</div>
+              <div class="sponsor-order-row">
+                <span>订单号</span>
+                <strong id="sponsorOrderNo"></strong>
+              </div>
+              <div class="sponsor-order-row">
+                <span>支付金额</span>
+                <strong id="sponsorOrderAmount"></strong>
+              </div>
+              <a id="sponsorPayLink" class="sponsor-pay-link" target="_blank" rel="noopener noreferrer" hidden>在新窗口打开支付页面</a>
+              <p id="sponsorOrderError" class="sponsor-error" hidden></p>
+              <p class="sponsor-order-notice">支付完成后，这里会自动更新赞助状态。</p>
+            </div>
+            <div id="sponsorPaySuccess" class="sponsor-success" hidden>
+              <div class="sponsor-success-mark" aria-hidden="true">✓</div>
+              <p id="sponsorSuccessText" class="sponsor-success-text">已赞助</p>
+              <p id="sponsorSuccessNote" class="sponsor-success-note">赞助状态已更新，感谢支持。</p>
+              <button id="sponsorSuccessDone" class="ds-primary" type="button">好的</button>
+            </div>
+          </div>
+          <div id="sponsorQrSection" class="sponsor-qr-wrap">
             <img id="sponsorQr" alt="赞助二维码" hidden />
             <div id="sponsorQrLoading" class="sponsor-qr-loading" hidden>
               <span class="sponsor-spinner" aria-hidden="true"></span>
@@ -7145,7 +7544,10 @@
             </div>
             <div id="sponsorQrEmpty" class="empty" hidden>二维码暂不可用</div>
           </div>
-          <p class="sponsor-tip">扫码支持本项目，感谢你的支持</p>
+          <p id="sponsorQrTip" class="sponsor-tip">扫码支持本项目，感谢你的支持</p>
+          <div id="sponsorActions" class="sponsor-actions">
+            <button id="sponsorLaterBtn" class="btn btn-outline" type="button">我不赞助</button>
+          </div>
         </div>
       </div>
     </div>
@@ -7388,7 +7790,7 @@
             <svg class="ico"><use href="#i-user"></use></svg>
           </div>
           <h2 id="loginTitle" class="ds-title">登录沄音账号</h2>
-          <p id="loginSubtitle" class="ds-subtitle">登录后聊天室会显示你的昵称与头像；不登录也可以点歌。</p>
+          <p id="loginSubtitle" class="ds-subtitle">登录后聊天室会显示你的昵称与头像；登录用户可正常点歌。</p>
         </div>
         <div class="ds-body">
           <div class="auth-tabs ds-tabs" role="tablist" aria-label="登录方式">
@@ -7487,6 +7889,80 @@
         var REQUESTER_KEY = 'yunyin.remote.requester';
         var DEFAULT_REQUESTER = '网页访客';
         var MAX_REQUEST_SONGS = 500;
+        var GUEST_ID_KEY = 'yunyin.guestId';
+        var guestIdMemory = '';
+
+        function createGuestUuid() {
+          try {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+              return window.crypto.randomUUID();
+            }
+            if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+              var bytes = new Uint8Array(16);
+              window.crypto.getRandomValues(bytes);
+              bytes[6] = (bytes[6] & 0x0f) | 0x40;
+              bytes[8] = (bytes[8] & 0x3f) | 0x80;
+              var parts = [];
+              for (var i = 0; i < bytes.length; i += 1) {
+                parts.push(('0' + bytes[i].toString(16)).slice(-2));
+              }
+              return (
+                parts.slice(0, 4).join('') +
+                '-' +
+                parts.slice(4, 6).join('') +
+                '-' +
+                parts.slice(6, 8).join('') +
+                '-' +
+                parts.slice(8, 10).join('') +
+                '-' +
+                parts.slice(10, 16).join('')
+              );
+            }
+          } catch (error) {
+            /* 回退到 Math.random UUID */
+          }
+          return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (char) {
+            var value = (Math.random() * 16) | 0;
+            var result = char === 'x' ? value : (value & 0x3) | 0x8;
+            return result.toString(16);
+          });
+        }
+
+        function getGuestId() {
+          if (guestIdMemory) return guestIdMemory;
+          var saved = '';
+          try {
+            saved = String(localStorage.getItem(GUEST_ID_KEY) || '').trim();
+          } catch (error) {
+            saved = '';
+          }
+          if (saved) {
+            guestIdMemory = saved;
+            return saved;
+          }
+          var created = createGuestUuid();
+          try {
+            localStorage.setItem(GUEST_ID_KEY, created);
+          } catch (error) {
+            /* 隐私模式只保留本页内存值 */
+          }
+          guestIdMemory = created;
+          return created;
+        }
+
+        function withQueryParam(path, key, value) {
+          return (
+            path +
+            (path.indexOf('?') >= 0 ? '&' : '?') +
+            encodeURIComponent(key) +
+            '=' +
+            encodeURIComponent(value)
+          );
+        }
+
+        function withGuestId(path) {
+          return withQueryParam(path, 'guest_id', getGuestId());
+        }
 
         // ==================== 多音源 ====================
         var SOURCE_OPTIONS = [
@@ -7671,6 +8147,27 @@
           sponsorClose: $('sponsorClose'),
           sponsorTitle: $('sponsorTitle'),
           sponsorDesc: $('sponsorDesc'),
+          sponsorLimitHint: $('sponsorLimitHint'),
+          sponsorPaySection: $('sponsorPaySection'),
+          sponsorPayForm: $('sponsorPayForm'),
+          sponsorAmounts: $('sponsorAmounts'),
+          sponsorPayTypes: $('sponsorPayTypes'),
+          sponsorPayBtn: $('sponsorPayBtn'),
+          sponsorPayError: $('sponsorPayError'),
+          sponsorOrderInfo: $('sponsorOrderInfo'),
+          sponsorOrderState: $('sponsorOrderState'),
+          sponsorOrderNo: $('sponsorOrderNo'),
+          sponsorOrderAmount: $('sponsorOrderAmount'),
+          sponsorPayLink: $('sponsorPayLink'),
+          sponsorOrderError: $('sponsorOrderError'),
+          sponsorPaySuccess: $('sponsorPaySuccess'),
+          sponsorSuccessText: $('sponsorSuccessText'),
+          sponsorSuccessNote: $('sponsorSuccessNote'),
+          sponsorSuccessDone: $('sponsorSuccessDone'),
+          sponsorQrSection: $('sponsorQrSection'),
+          sponsorQrTip: $('sponsorQrTip'),
+          sponsorActions: $('sponsorActions'),
+          sponsorLaterBtn: $('sponsorLaterBtn'),
           sponsorQr: $('sponsorQr'),
           sponsorQrLoading: $('sponsorQrLoading'),
           sponsorQrEmpty: $('sponsorQrEmpty'),
@@ -7709,6 +8206,13 @@
           annClose: $('annClose'),
           annOk: $('annOk'),
           annDismiss: $('annDismiss'),
+          accountStatusBadge: $('accountStatusBadge'),
+          accountStatusDetail: $('accountStatusDetail'),
+          accountStatusExpiry: $('accountStatusExpiry'),
+          accountStatusNotice: $('accountStatusNotice'),
+          accountStatusActions: $('accountStatusActions'),
+          accountStatusLogin: $('accountStatusLogin'),
+          accountStatusSponsor: $('accountStatusSponsor'),
           authGuest: $('authGuest'),
           authProfile: $('authProfile'),
           openLoginBtn: $('openLoginBtn'),
@@ -7857,7 +8361,33 @@
             qrSrc: '',
             qrLoading: false,
             qrError: '',
-            snapshotReady: false
+            snapshotReady: false,
+            configLoaded: false,
+            amounts: [1, 3, 5, 10],
+            days: 30,
+            freeSongs: 3,
+            payTypes: ['wechat', 'alipay'],
+            vmqReady: false,
+            selectedAmount: 1,
+            payType: 'wechat',
+            order: null,
+            orderBusy: false,
+            orderCreateError: '',
+            orderTimer: null,
+            orderSeq: 0,
+            openedForLimit: false,
+            limitNotice: '',
+            status: {
+              loaded: false,
+              loading: false,
+              error: '',
+              loggedIn: false,
+              sponsored: false,
+              expiresAt: '',
+              daysLeft: 0,
+              freeSongs: 3
+            },
+            statusSeq: 0
           },
           onboarding: {
             queue: [],
@@ -7880,7 +8410,8 @@
             checked: false,
             busy: false,
             unavailable: false,
-            mode: 'login'
+            mode: 'login',
+            notice: ''
           },
           chat: {
             ws: null,
@@ -7974,6 +8505,8 @@
               );
             }
             failure.status = response.status;
+            failure.data = data;
+            failure.code = data && data.code;
             throw failure;
           }
           return data || {};
@@ -8905,23 +9438,37 @@
             button.disabled = true;
             button.textContent = '…';
           }
-          var requestPayload = { songs: list, priority: priority, requester: requester };
+          var requestPayload = {
+            songs: list,
+            priority: priority,
+            requester: requester,
+            guest_id: getGuestId()
+          };
           if (options.extra && typeof options.extra === 'object') {
             Object.assign(requestPayload, options.extra);
           }
+          requestPayload.guest_id = getGuestId();
 
           try {
-            await runWithFallback(
+            var result = await runWithFallback(
               'request',
               requestPayload,
               function () {
-                return api('/api/request', {
+                return authRequest('/api/request', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(requestPayload)
                 });
               }
             );
+            var guestLimit = guestLimitInfo(result);
+            if (guestLimit) {
+              handleGuestLimit(guestLimit);
+              return;
+            }
+            if (result && result.success === false) {
+              throw new Error(result.message || '点歌失败');
+            }
 
             toast(
               (options.successPrefix || (options.playNow ? '已发送到本机播放：' : '点歌成功：')) +
@@ -8951,7 +9498,12 @@
               }, 400);
             }
           } catch (error) {
-            toast(error.message || '点歌失败', 'error', 4500);
+            var limit = guestLimitInfo(error && error.data) || guestLimitInfo(error);
+            if (limit) {
+              handleGuestLimit(limit);
+            } else {
+              toast(error.message || '点歌失败', 'error', 4500);
+            }
           } finally {
             if (button) {
               button.disabled = false;
@@ -11736,28 +12288,655 @@
           renderSponsorQr();
         }
 
+        var DEFAULT_SPONSOR_DESCRIPTION = '服务器压力过大，一晚三版本，开发者：沄音作者我';
+        var SPONSOR_POLL_INTERVAL = 2000;
+
+        function sponsorNumber(value, fallback) {
+          if (value === undefined || value === null || value === '') return fallback;
+          var number = Number(value);
+          return Number.isFinite(number) ? number : fallback;
+        }
+
+        function normalizeSponsorAmounts(raw) {
+          var source = Array.isArray(raw) && raw.length ? raw : [1, 3, 5, 10];
+          var amounts = [];
+          source.forEach(function (item) {
+            var amount = Number(item);
+            if (Number.isFinite(amount) && amount > 0 && amounts.indexOf(amount) < 0) {
+              amounts.push(amount);
+            }
+          });
+          return amounts.length ? amounts : [1, 3, 5, 10];
+        }
+
+        function normalizeSponsorPayTypes(raw) {
+          var source = Array.isArray(raw) && raw.length ? raw : ['wechat', 'alipay'];
+          var types = [];
+          source.forEach(function (item) {
+            var value = String(item || '').trim();
+            if (value && types.indexOf(value) < 0) types.push(value);
+          });
+          return types.length ? types : ['wechat', 'alipay'];
+        }
+
+        function sponsorPayTypeLabel(type) {
+          var key = String(type || '').trim().toLowerCase();
+          if (key === 'wechat' || key === 'wxpay' || key === 'weixin' || key === 'wechatpay') {
+            return '微信支付';
+          }
+          if (key === 'alipay' || key === 'ali' || key === 'aliyun') return '支付宝';
+          return String(type || '支付方式');
+        }
+
+        function parseSponsorTime(value) {
+          if (typeof value === 'number') {
+            return Number.isFinite(value) ? (value < 1e12 ? value * 1000 : value) : 0;
+          }
+          var text = String(value || '').trim();
+          if (!text) return 0;
+          if (/^\d+$/.test(text)) {
+            var number = Number(text);
+            return number < 1e12 ? number * 1000 : number;
+          }
+          var parsed = Date.parse(text);
+          return Number.isFinite(parsed) ? parsed : 0;
+        }
+
+        function formatSponsorDate(value) {
+          var time = parseSponsorTime(value);
+          if (!time) return '';
+          var date = new Date(time);
+          function pad(number) {
+            return (number < 10 ? '0' : '') + number;
+          }
+          return (
+            date.getFullYear() +
+            '-' +
+            pad(date.getMonth() + 1) +
+            '-' +
+            pad(date.getDate())
+          );
+        }
+
+        function sponsorOrderStatus(value) {
+          var status = String(value || '').trim().toLowerCase();
+          if (
+            status === 'paid' ||
+            status === 'success' ||
+            status === 'succeeded' ||
+            status === 'completed'
+          ) {
+            return 'paid';
+          }
+          if (
+            status === 'expired' ||
+            status === 'failed' ||
+            status === 'closed' ||
+            status === 'cancelled' ||
+            status === 'canceled' ||
+            status === 'timeout'
+          ) {
+            return status;
+          }
+          return 'pending';
+        }
+
+        function isSponsorOrderTerminal(status) {
+          return (
+            status === 'expired' ||
+            status === 'failed' ||
+            status === 'closed' ||
+            status === 'cancelled' ||
+            status === 'canceled' ||
+            status === 'timeout'
+          );
+        }
+
+        function guestLimitInfo(data) {
+          if (!data || typeof data !== 'object') return null;
+          if (data.code === 'guest_limit') return data;
+          if (data.data && data.data.code === 'guest_limit') return data.data;
+          return null;
+        }
+
+        function handleGuestLimit(data) {
+          var freeSongs = sponsorNumber(
+            data && data.free_songs,
+            sponsorNumber(state.sponsor.freeSongs, 3)
+          );
+          var message = '前 ' + freeSongs + ' 首免费，继续请登录账号或赞助';
+          state.sponsor.freeSongs = freeSongs;
+          state.sponsor.status.freeSongs = freeSongs;
+          state.sponsor.limitNotice = message;
+          toast(message, 'error', 5600);
+          openSponsor('guest_limit');
+        }
+
+        function renderSponsorStatusCard() {
+          if (!el.accountStatusBadge) return;
+          var status = state.sponsor.status;
+          var user = state.account.user;
+          var accountSettled = !!state.account.checked;
+          var loggedIn = accountSettled ? !!user : !!(user || status.loggedIn);
+          var sponsored = !!status.sponsored;
+          var freeSongs = sponsorNumber(status.freeSongs, sponsorNumber(state.sponsor.freeSongs, 3));
+
+          el.accountStatusBadge.textContent = loggedIn ? '已登录' : '未登录';
+          el.accountStatusBadge.classList.toggle('sponsored', sponsored);
+
+          var detail = '';
+          if (sponsored) {
+            detail = '已赞助';
+          } else if (loggedIn) {
+            detail = '登录用户可正常点歌';
+          } else if (status.loaded) {
+            detail = '前 ' + freeSongs + ' 首免费';
+          } else if (status.error) {
+            detail = '状态获取失败';
+          } else {
+            detail = '正在获取状态…';
+          }
+          el.accountStatusDetail.textContent = detail;
+
+          if (sponsored) {
+            var dateText = formatSponsorDate(status.expiresAt);
+            var days = Math.max(0, Math.round(sponsorNumber(status.daysLeft, 0)));
+            var expiry = dateText ? '赞助有效期至 ' + dateText : '已赞助';
+            expiry += ' · 剩余 ' + days + ' 天';
+            el.accountStatusExpiry.textContent = expiry;
+            el.accountStatusExpiry.hidden = false;
+          } else {
+            el.accountStatusExpiry.textContent = '';
+            el.accountStatusExpiry.hidden = true;
+          }
+
+          var notice =
+            !loggedIn && !sponsored ? String(state.account.notice || '').trim() : '';
+          el.accountStatusNotice.textContent = notice;
+          el.accountStatusNotice.hidden = !notice;
+
+          var showLogin = !loggedIn;
+          var showSponsor = !!state.sponsor.enabled;
+          if (el.accountStatusLogin) el.accountStatusLogin.hidden = !showLogin;
+          if (el.accountStatusSponsor) el.accountStatusSponsor.hidden = !showSponsor;
+          if (el.accountStatusActions) {
+            el.accountStatusActions.hidden = !(showLogin || showSponsor);
+          }
+        }
+
+        async function loadSponsorStatus(silent) {
+          var seq = (state.sponsor.statusSeq || 0) + 1;
+          state.sponsor.statusSeq = seq;
+          state.sponsor.status.loading = true;
+          try {
+            var data = await authRequest(withGuestId('/api/sponsor/status'));
+            if (seq !== state.sponsor.statusSeq) return;
+            if (hasErrorCode(data)) {
+              throw new Error(readResponseMessage(data, '获取赞助状态失败'));
+            }
+            var status = state.sponsor.status;
+            status.loaded = true;
+            status.error = '';
+            status.loggedIn = !!data.logged_in;
+            status.sponsored = !!data.sponsored;
+            status.expiresAt = data.expires_at || '';
+            status.daysLeft = Math.max(0, sponsorNumber(data.days_left, 0));
+            var freeSongs = sponsorNumber(
+              data.free_songs,
+              sponsorNumber(state.sponsor.freeSongs, 3)
+            );
+            status.freeSongs = freeSongs;
+            state.sponsor.freeSongs = freeSongs;
+          } catch (error) {
+            if (seq !== state.sponsor.statusSeq) return;
+            var failed = state.sponsor.status;
+            failed.error = (error && error.message) || '获取赞助状态失败';
+            if (!silent) toast(failed.error, 'error');
+          } finally {
+            if (seq !== state.sponsor.statusSeq) return;
+            state.sponsor.status.loading = false;
+            renderSponsorStatusCard();
+          }
+        }
+
+        function renderSponsorAmountOptions() {
+          if (!el.sponsorAmounts) return;
+          el.sponsorAmounts.innerHTML = '';
+          var amounts =
+            state.sponsor.amounts && state.sponsor.amounts.length
+              ? state.sponsor.amounts
+              : [1, 3, 5, 10];
+          if (amounts.indexOf(state.sponsor.selectedAmount) < 0) {
+            state.sponsor.selectedAmount = amounts[0];
+          }
+          amounts.forEach(function (amount) {
+            var active = Number(state.sponsor.selectedAmount) === Number(amount);
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sponsor-choice sponsor-amount-btn' + (active ? ' active' : '');
+            button.textContent = '¥' + amount;
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            button.disabled = !!state.sponsor.orderBusy;
+            button.addEventListener('click', function () {
+              if (state.sponsor.orderBusy) return;
+              state.sponsor.selectedAmount = Number(amount);
+              renderSponsorAmountOptions();
+            });
+            el.sponsorAmounts.appendChild(button);
+          });
+        }
+
+        function renderSponsorPayTypeOptions() {
+          if (!el.sponsorPayTypes) return;
+          el.sponsorPayTypes.innerHTML = '';
+          var types =
+            state.sponsor.payTypes && state.sponsor.payTypes.length
+              ? state.sponsor.payTypes
+              : ['wechat', 'alipay'];
+          if (types.indexOf(state.sponsor.payType) < 0) {
+            state.sponsor.payType = types[0];
+          }
+          types.forEach(function (type) {
+            var active = state.sponsor.payType === type;
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sponsor-choice sponsor-pay-type-btn' + (active ? ' active' : '');
+            button.textContent = sponsorPayTypeLabel(type);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+            button.disabled = !!state.sponsor.orderBusy;
+            button.addEventListener('click', function () {
+              if (state.sponsor.orderBusy) return;
+              state.sponsor.payType = type;
+              renderSponsorPayTypeOptions();
+            });
+            el.sponsorPayTypes.appendChild(button);
+          });
+        }
+
+        function renderSponsorModal() {
+          if (!el.sponsorModal) return;
+          var order = state.sponsor.order || null;
+          var orderStatus = order ? sponsorOrderStatus(order.status) : '';
+          var paid = orderStatus === 'paid';
+          var pending = orderStatus === 'pending';
+          var payReady = !!(state.sponsor.enabled && state.sponsor.vmqReady);
+          var showSuccess = paid;
+          var showPay = payReady && !paid;
+          var showQr = !!(state.sponsor.enabled && !state.sponsor.vmqReady && !paid);
+
+          el.sponsorTitle.textContent = state.sponsor.title || '赞助支持';
+          var description = String(state.sponsor.description || '');
+          if (!description && !state.sponsor.enabled && state.sponsor.limitNotice) {
+            description = '赞助暂不可用，请先登录账号继续点歌。';
+          }
+          el.sponsorDesc.textContent = description;
+          el.sponsorDesc.hidden = !description;
+
+          var limitText = showSuccess ? '' : String(state.sponsor.limitNotice || '');
+          el.sponsorLimitHint.textContent = limitText;
+          el.sponsorLimitHint.hidden = !limitText;
+
+          el.sponsorPaySection.hidden = !(showPay || showSuccess);
+          el.sponsorQrSection.hidden = !showQr;
+          el.sponsorQrTip.hidden = !showQr;
+
+          if (showQr) renderSponsorQr();
+
+          if (showPay) {
+            el.sponsorPayBtn.disabled = !!state.sponsor.orderBusy;
+            el.sponsorPayBtn.textContent = state.sponsor.orderBusy
+              ? '正在创建订单…'
+              : '立即赞助';
+            if (!pending) {
+              renderSponsorAmountOptions();
+              renderSponsorPayTypeOptions();
+            }
+          }
+
+          var payError = '';
+          if (showPay) {
+            if (state.sponsor.orderCreateError) {
+              payError = state.sponsor.orderCreateError;
+            } else if (order && isSponsorOrderTerminal(orderStatus) && order.error) {
+              payError = order.error;
+            }
+          }
+          el.sponsorPayError.textContent = payError;
+          el.sponsorPayError.hidden = !payError;
+
+          if (showSuccess) {
+            var days = Math.max(1, Math.round(sponsorNumber(state.sponsor.days, 30)));
+            el.sponsorSuccessText.textContent = '已赞助 ' + days + ' 天';
+            el.sponsorSuccessDone.disabled = false;
+            el.sponsorPayForm.hidden = true;
+            el.sponsorOrderInfo.hidden = true;
+            el.sponsorPaySuccess.hidden = false;
+          } else if (showPay && pending && order) {
+            el.sponsorPayForm.hidden = true;
+            el.sponsorOrderInfo.hidden = false;
+            el.sponsorPaySuccess.hidden = true;
+            el.sponsorOrderState.textContent = '等待支付…';
+            el.sponsorOrderNo.textContent = order.outTradeNo || '';
+            el.sponsorOrderAmount.textContent =
+              '¥' +
+              (order.amount !== undefined && order.amount !== null ? order.amount : '') +
+              ' · ' +
+              sponsorPayTypeLabel(order.payType);
+            if (order.payUrl) {
+              el.sponsorPayLink.href = order.payUrl;
+              el.sponsorPayLink.hidden = false;
+            } else {
+              el.sponsorPayLink.hidden = true;
+              el.sponsorPayLink.removeAttribute('href');
+            }
+            el.sponsorOrderError.textContent = order.error || '';
+            el.sponsorOrderError.hidden = !order.error;
+          } else if (showPay) {
+            el.sponsorPayForm.hidden = false;
+            el.sponsorOrderInfo.hidden = true;
+            el.sponsorPaySuccess.hidden = true;
+          } else {
+            el.sponsorPayForm.hidden = true;
+            el.sponsorOrderInfo.hidden = true;
+            el.sponsorPaySuccess.hidden = true;
+          }
+
+          if (el.sponsorActions) {
+            el.sponsorActions.hidden = showSuccess || (showPay && pending && !!order);
+          }
+        }
+
+        function stopSponsorPolling() {
+          if (state.sponsor.orderTimer) {
+            clearInterval(state.sponsor.orderTimer);
+            state.sponsor.orderTimer = null;
+          }
+        }
+
+        function startSponsorPolling() {
+          stopSponsorPolling();
+          var order = state.sponsor.order;
+          if (!order || sponsorOrderStatus(order.status) !== 'pending') return;
+          var seq = state.sponsor.orderSeq;
+          state.sponsor.orderTimer = setInterval(function () {
+            void pollSponsorOrder(order.outTradeNo, seq);
+          }, SPONSOR_POLL_INTERVAL);
+        }
+
+        async function pollSponsorOrder(outTradeNo, seq) {
+          var order = state.sponsor.order;
+          if (!order || order.outTradeNo !== outTradeNo || seq !== state.sponsor.orderSeq) {
+            return;
+          }
+          if (order.polling) return;
+          order.polling = true;
+          try {
+            var data = await authRequest(
+              withQueryParam(
+                '/api/sponsor/order/' + encodeURIComponent(outTradeNo),
+                'guest_id',
+                getGuestId()
+              )
+            );
+            if (
+              !state.sponsor.order ||
+              state.sponsor.order.outTradeNo !== outTradeNo ||
+              seq !== state.sponsor.orderSeq
+            ) {
+              return;
+            }
+            if (hasErrorCode(data)) {
+              throw new Error(readResponseMessage(data, '查询支付状态失败'));
+            }
+            var status = sponsorOrderStatus(data.status);
+            order.status = status;
+            if (data.pay_url || data.payUrl) order.payUrl = String(data.pay_url || data.payUrl);
+            if (data.expires_at || data.expiresAt) {
+              order.expiresAt = data.expires_at || data.expiresAt;
+            }
+            if (status === 'paid') {
+              order.error = '';
+              completeSponsorOrder(order, data);
+              return;
+            }
+            if (isSponsorOrderTerminal(status)) {
+              order.error =
+                status === 'expired'
+                  ? '订单已过期，请重新下单。'
+                  : '支付未完成，请重新下单。';
+              stopSponsorPolling();
+              if (el.sponsorModal && !el.sponsorModal.hidden) renderSponsorModal();
+              return;
+            }
+            order.error = '';
+            if (el.sponsorModal && !el.sponsorModal.hidden) renderSponsorModal();
+          } catch (error) {
+            if (
+              !state.sponsor.order ||
+              state.sponsor.order.outTradeNo !== outTradeNo ||
+              seq !== state.sponsor.orderSeq
+            ) {
+              return;
+            }
+            order.error = (error && error.message) || '查询支付状态失败，正在重试…';
+            if (el.sponsorModal && !el.sponsorModal.hidden) renderSponsorModal();
+          } finally {
+            order.polling = false;
+          }
+        }
+
+        function completeSponsorOrder(order, data) {
+          if (!order) return;
+          var days = Math.max(1, Math.round(sponsorNumber(state.sponsor.days, 30)));
+          order.status = 'paid';
+          order.error = '';
+          state.sponsor.order = order;
+          state.sponsor.orderBusy = false;
+          state.sponsor.orderCreateError = '';
+          state.sponsor.limitNotice = '';
+          state.account.notice = '';
+          state.sponsor.status.loaded = true;
+          state.sponsor.status.sponsored = true;
+          state.sponsor.status.expiresAt =
+            (data && (data.sponsor_expires_at || data.sponsorExpiresAt)) ||
+            new Date(Date.now() + days * 86400000).toISOString();
+          state.sponsor.status.daysLeft = Math.max(
+            0,
+            Math.round(sponsorNumber(data && data.days_left, days))
+          );
+          state.sponsor.status.loggedIn =
+            state.sponsor.status.loggedIn || !!state.account.user;
+          stopSponsorPolling();
+          state.sponsor.orderSeq += 1;
+          toast('赞助成功，已赞助 ' + days + ' 天');
+          renderSponsorModal();
+          renderSponsorStatusCard();
+          void loadSponsorStatus(true);
+        }
+
+        async function createSponsorOrder() {
+          if (state.sponsor.orderBusy) return;
+          if (!state.sponsor.enabled || !state.sponsor.vmqReady) {
+            toast('在线支付暂不可用，请扫码或登录账号', 'error');
+            return;
+          }
+          var amount = Number(state.sponsor.selectedAmount);
+          var payType = String(state.sponsor.payType || '');
+          if (!Number.isFinite(amount) || amount <= 0 || !payType) {
+            toast('请选择赞助金额和支付方式', 'error');
+            return;
+          }
+
+          var preOpenWindow = null;
+          try {
+            preOpenWindow = window.open('', '_blank');
+          } catch (error) {
+            preOpenWindow = null;
+          }
+
+          stopSponsorPolling();
+          state.sponsor.orderSeq += 1;
+          state.sponsor.order = null;
+          state.sponsor.orderBusy = true;
+          state.sponsor.orderCreateError = '';
+          renderSponsorModal();
+
+          try {
+            var data = await authRequest('/api/sponsor/order', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                amount: amount,
+                pay_type: payType,
+                guest_id: getGuestId()
+              })
+            });
+            if (hasErrorCode(data)) {
+              throw new Error(readResponseMessage(data, '创建赞助订单失败'));
+            }
+            var outTradeNo = String(data.out_trade_no || data.outTradeNo || '').trim();
+            var payUrl = String(data.pay_url || data.payUrl || '').trim();
+            if (!outTradeNo || !payUrl) {
+              throw new Error(data.message || '创建赞助订单失败');
+            }
+            var order = {
+              outTradeNo: outTradeNo,
+              amount: sponsorNumber(data.amount, amount),
+              payType: payType,
+              payUrl: payUrl,
+              status: sponsorOrderStatus(data.status),
+              expiresAt: data.expires_at || data.expiresAt || '',
+              createdAt: Date.now(),
+              polling: false,
+              error: ''
+            };
+            state.sponsor.order = order;
+            state.sponsor.orderBusy = false;
+            state.sponsor.orderCreateError = '';
+
+            if (order.status === 'paid') {
+              if (preOpenWindow) {
+                try {
+                  preOpenWindow.close();
+                } catch (error) {
+                  /* ignore */
+                }
+              }
+              completeSponsorOrder(order, data);
+              return;
+            }
+            if (isSponsorOrderTerminal(order.status)) {
+              if (preOpenWindow) {
+                try {
+                  preOpenWindow.close();
+                } catch (error) {
+                  /* ignore */
+                }
+              }
+              order.error = '创建订单失败，请重新下单。';
+              renderSponsorModal();
+              return;
+            }
+
+            if (preOpenWindow) {
+              try {
+                preOpenWindow.location.href = payUrl;
+                try {
+                  preOpenWindow.opener = null;
+                } catch (error) {
+                  /* ignore */
+                }
+              } catch (error) {
+                preOpenWindow = null;
+              }
+            }
+            if (!preOpenWindow) {
+              try {
+                var payWindow = window.open(payUrl, '_blank');
+                if (payWindow) {
+                  try {
+                    payWindow.opener = null;
+                  } catch (error) {
+                    /* ignore */
+                  }
+                }
+              } catch (error) {
+                /* 新窗口被拦截时保留页面内的支付链接 */
+              }
+            }
+
+            renderSponsorModal();
+            startSponsorPolling();
+          } catch (error) {
+            state.sponsor.orderBusy = false;
+            state.sponsor.orderCreateError = (error && error.message) || '创建赞助订单失败';
+            if (preOpenWindow) {
+              try {
+                preOpenWindow.close();
+              } catch (closeError) {
+                /* ignore */
+              }
+            }
+            toast(state.sponsor.orderCreateError, 'error');
+            renderSponsorModal();
+          }
+        }
+
+        function declineSponsor() {
+          var user = state.account.user;
+          var accountSettled = !!state.account.checked;
+          var loggedIn = accountSettled ? !!user : !!(user || state.sponsor.status.loggedIn);
+          closeSponsor();
+          if (loggedIn || state.sponsor.status.sponsored) {
+            toast('已关闭赞助提示');
+            return;
+          }
+          state.account.notice = '请注册账号以正常体验沄音';
+          navigateTo('account');
+          updateAccountUI();
+          toast('请注册账号以正常体验沄音');
+        }
+
         async function loadSponsor() {
           restoreSponsorSnapshot();
           try {
-            var data = await api('/api/sponsor');
-            var nextUrl = data && (data.qr_url || data.qrUrl || data.qr);
-            if (!data || data.enabled !== true || !nextUrl) {
-              if (data && data.enabled === true) {
-                nextUrl = '/api/sponsor/qr';
-              } else {
-                state.sponsor.enabled = false;
-                state.sponsor.qrLoading = false;
-                state.sponsor.qrError = '';
-                clearSponsorSnapshot();
-                renderSponsorCard();
-                return;
-              }
+            var data = await api(withGuestId('/api/sponsor'));
+            if (!data || data.enabled !== true) {
+              state.sponsor.configLoaded = true;
+              state.sponsor.enabled = false;
+              state.sponsor.qrLoading = false;
+              state.sponsor.qrError = '';
+              clearSponsorSnapshot();
+              renderSponsorCard();
+              renderSponsorStatusCard();
+              if (el.sponsorModal && !el.sponsorModal.hidden) renderSponsorModal();
+              return;
             }
-            nextUrl = String(nextUrl);
+
+            var vmqReady = data.vmq_ready === true;
+            var nextUrl = String(data.qr_url || data.qrUrl || data.qr || '').trim();
+            if (!vmqReady && !nextUrl) nextUrl = '/api/sponsor/qr';
             var changed = state.sponsor.qrUrl !== nextUrl;
+            state.sponsor.configLoaded = true;
             state.sponsor.enabled = true;
+            state.sponsor.vmqReady = vmqReady;
             state.sponsor.title = data.title || '赞助支持';
-            state.sponsor.description = data.description || '';
+            state.sponsor.description =
+              data.description || state.sponsor.description || DEFAULT_SPONSOR_DESCRIPTION;
+            state.sponsor.amounts = normalizeSponsorAmounts(data.amounts);
+            var sponsorDays = sponsorNumber(data.days, 30);
+            state.sponsor.days = sponsorDays > 0 ? sponsorDays : 30;
+            state.sponsor.freeSongs = sponsorNumber(
+              data.free_songs,
+              state.sponsor.freeSongs
+            );
+            state.sponsor.payTypes = normalizeSponsorPayTypes(data.pay_types);
+            if (state.sponsor.amounts.indexOf(state.sponsor.selectedAmount) < 0) {
+              state.sponsor.selectedAmount = state.sponsor.amounts[0];
+            }
+            if (state.sponsor.payTypes.indexOf(state.sponsor.payType) < 0) {
+              state.sponsor.payType = state.sponsor.payTypes[0];
+            }
             state.sponsor.qrUrl = nextUrl;
             if (changed) {
               state.sponsor.qrDataUrl = '';
@@ -11772,8 +12951,10 @@
             }
             renderSponsorCard();
             renderSponsorQr();
+            renderSponsorStatusCard();
+            if (el.sponsorModal && !el.sponsorModal.hidden) renderSponsorModal();
+            if (!vmqReady && nextUrl) void refreshSponsorQr(nextUrl);
             saveSponsorSnapshot();
-            void refreshSponsorQr(nextUrl);
           } catch (error) {
             // 刷新失败时保留本地快照；没有快照才隐藏入口。
             if (!state.sponsor.enabled) {
@@ -11781,22 +12962,33 @@
             } else if (state.sponsor.qrUrl) {
               void refreshSponsorQr(state.sponsor.qrUrl);
             }
+            renderSponsorStatusCard();
+            if (el.sponsorModal && !el.sponsorModal.hidden) renderSponsorModal();
           }
         }
 
-        function openSponsor() {
-          if (!state.sponsor.enabled || !state.sponsor.qrUrl) return;
-          el.sponsorTitle.textContent = state.sponsor.title || '赞助支持';
-          el.sponsorDesc.textContent = state.sponsor.description || '';
-          el.sponsorDesc.hidden = !state.sponsor.description;
-          if (state.sponsor.qrUrl) void refreshSponsorQr(state.sponsor.qrUrl);
-          renderSponsorQr();
+        function openSponsor(reason) {
+          var dueLimit = reason === 'guest_limit';
+          if (!dueLimit && !state.sponsor.enabled) return;
+          if (!state.sponsor.configLoaded) void loadSponsor();
+          state.sponsor.openedForLimit = dueLimit;
+          state.sponsor.orderCreateError = '';
+          renderSponsorModal();
           el.sponsorModal.hidden = false;
           syncBodyModalOpen();
+          if (!state.sponsor.vmqReady && state.sponsor.qrUrl) {
+            void refreshSponsorQr(state.sponsor.qrUrl);
+          }
+          if (state.sponsor.order && sponsorOrderStatus(state.sponsor.order.status) === 'pending') {
+            startSponsorPolling();
+          }
+          void loadSponsorStatus(true);
         }
 
         function closeSponsor() {
+          stopSponsorPolling();
           el.sponsorModal.hidden = true;
+          state.sponsor.openedForLimit = false;
           syncBodyModalOpen();
         }
 
@@ -12071,7 +13263,10 @@
           if (view === 'equalizer' && !state.eq.presets.length) void loadEqualizer();
           if (view === 'lyrics') updateLyricHighlight(state.position || 0, true, true);
           if (view === 'chat') openChatView();
-          if (view === 'account' && !state.account.checked) void loadMe(true);
+          if (view === 'account') {
+            if (!state.account.checked) void loadMe(true);
+            void loadSponsorStatus(true);
+          }
         }
 
         function navigateTo(view, options) {
@@ -12276,11 +13471,21 @@
             }
           } finally {
             state.account.checked = true;
-            if (state.account.user && el.loginModal && !el.loginModal.hidden) {
-              closeLoginModal();
+            if (state.account.user) {
+              state.account.notice = '';
+              state.sponsor.limitNotice = '';
+              if (
+                el.sponsorModal &&
+                !el.sponsorModal.hidden &&
+                state.sponsor.openedForLimit
+              ) {
+                closeSponsor();
+              }
+              if (el.loginModal && !el.loginModal.hidden) closeLoginModal();
             }
             updateAccountUI();
             refreshChatIdentity();
+            void loadSponsorStatus(true);
           }
         }
 
@@ -12632,7 +13837,7 @@
             el.loginSubtitle.textContent = '用手机 App 扫描二维码登录网页端，无需输入密码。';
           } else {
             el.loginTitle.textContent = '登录沄音账号';
-            el.loginSubtitle.textContent = '登录后聊天室会显示你的昵称与头像；不登录也可以点歌。';
+            el.loginSubtitle.textContent = '登录后聊天室会显示你的昵称与头像；登录用户可正常点歌。';
           }
           showAuthError('');
           if (isQr) {
@@ -12697,6 +13902,7 @@
           el.authHint.hidden = !hint;
           el.authRetryBtn.disabled = state.account.busy;
 
+          renderSponsorStatusCard();
           updateGreeting();
           updateChatIdentityUI();
         }
@@ -12927,9 +14133,12 @@
             state.account.user = null;
             state.account.unavailable = false;
             state.account.hint = '';
+            state.account.notice = '';
+            state.sponsor.limitNotice = '';
             setAvatarStatus('');
             updateAccountUI();
             refreshChatIdentity();
+            void loadSponsorStatus(true);
             toast('已退出登录');
           }
         }
@@ -13044,6 +14253,16 @@
           el.openLoginBtn.addEventListener('click', function () {
             openLoginModal('login');
           });
+          if (el.accountStatusLogin) {
+            el.accountStatusLogin.addEventListener('click', function () {
+              openLoginModal('login');
+            });
+          }
+          if (el.accountStatusSponsor) {
+            el.accountStatusSponsor.addEventListener('click', function () {
+              openSponsor('manual');
+            });
+          }
           el.loginModalClose.addEventListener('click', closeLoginModal);
           el.loginGuestBtn.addEventListener('click', closeLoginModal);
           el.loginModal.addEventListener('click', function (event) {
@@ -14589,11 +15808,29 @@
           el.clearMvQueueBtn.addEventListener('click', clearMvQueue);
 
           // 赞助弹窗
-          el.sponsorOpen.addEventListener('click', openSponsor);
+          el.sponsorOpen.addEventListener('click', function () {
+            openSponsor('manual');
+          });
           el.sponsorClose.addEventListener('click', closeSponsor);
           el.sponsorModal.addEventListener('click', function (event) {
             if (event.target === el.sponsorModal) closeSponsor();
           });
+          if (el.sponsorLaterBtn) {
+            el.sponsorLaterBtn.addEventListener('click', declineSponsor);
+          }
+          if (el.sponsorPayBtn) {
+            el.sponsorPayBtn.addEventListener('click', function () {
+              void createSponsorOrder();
+            });
+          }
+          if (el.sponsorSuccessDone) {
+            el.sponsorSuccessDone.addEventListener('click', function () {
+              closeSponsor();
+              state.sponsor.order = null;
+              state.sponsor.orderSeq += 1;
+              state.sponsor.orderCreateError = '';
+            });
+          }
 
           // 均衡器
           el.eqToggle.addEventListener('click', function () {

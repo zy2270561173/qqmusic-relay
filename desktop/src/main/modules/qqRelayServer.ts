@@ -153,6 +153,22 @@ function resolveRelayAsset(url: string): string {
   return `${current.baseUrl}${value.startsWith('/') ? '' : '/'}${value}`;
 }
 
+function buildSponsorInfo(data: any) {
+  const source = data && typeof data === 'object' ? data : {};
+  const freeSongs = Number(source.free_songs);
+  return {
+    enabled: source.enabled === true,
+    title: String(source.title || ''),
+    description: String(source.description || ''),
+    qr_url: resolveRelayAsset(String(source.qr_url || '')),
+    amounts: source.amounts ?? [],
+    days: source.days ?? 0,
+    free_songs: Number.isFinite(freeSongs) ? Math.max(0, Math.floor(freeSongs)) : 3,
+    pay_types: source.pay_types ?? [],
+    vmq_ready: source.vmq_ready === true
+  };
+}
+
 async function relayLogin(): Promise<boolean> {
   if (!current?.username || !current?.password) {
     relayLoginError = '请先填写中转账号和密码';
@@ -1342,7 +1358,7 @@ function setupRoutes(appInstance: express.Application) {
     handle(async (_req, res) => {
       res.setHeader('Cache-Control', 'public, max-age=86400');
       if (!current) {
-        res.json({ enabled: false });
+        res.json(buildSponsorInfo({}));
         return;
       }
       const controller = new AbortController();
@@ -1353,19 +1369,10 @@ function setupRoutes(appInstance: express.Application) {
         });
         const payload: any = await response.json().catch(() => null);
         const data = payload?.data;
-        if (!response.ok || !data || !data.enabled) {
-          res.json({ enabled: false });
-          return;
-        }
-        res.json({
-          enabled: true,
-          title: String(data.title || ''),
-          description: String(data.description || ''),
-          qr_url: resolveRelayAsset(String(data.qr_url || ''))
-        });
+        res.json(response.ok && data ? buildSponsorInfo(data) : buildSponsorInfo({}));
       } catch (error) {
         console.error('[qq-relay] 获取赞助信息失败', error);
-        res.json({ enabled: false });
+        res.json(buildSponsorInfo({}));
       } finally {
         clearTimeout(timer);
       }

@@ -19,7 +19,7 @@ import { getStore } from './config';
 import { getOnboardingState, markOnboardingSeen } from './onboarding';
 import { fetchAnnouncement, submitFeedback } from './support';
 import { changeSystemVolume, getSystemVolume, setSystemVolume } from './systemVolume';
-import { getWebRelayCookie, registerWebAuthRoutes } from './webAuth';
+import { getWebRelayCookie, getWebRelayCookieFromHeader, registerWebAuthRoutes } from './webAuth';
 
 // 定义远程控制相关接口
 export interface RemoteControlConfig {
@@ -69,6 +69,11 @@ let playDuration = 0;
 /** 渲染层上报的内置音量（0-1） */
 let builtinVolume = 1;
 let builtinMuted = false;
+/** 游客免费点歌上限至少为 3；实际值以 relay 返回的 free_songs 为准 */
+const DEFAULT_GUEST_FREE_SONGS = 3;
+/** 本机持久化的游客点歌计数：userData/guest-quota.json */
+let guestQuotaStore: Map<string, number> | null = null;
+let guestQuotaQueue: Promise<unknown> = Promise.resolve();
 /** 桌面端均衡器状态（由渲染层上报，远程页读取/修改） */
 let equalizerState: { enabled: boolean; preset: string; gains: Record<string, number> } = {
   enabled: false,
@@ -673,7 +678,306 @@ function enqueueSongs(body: any, defaultPriority?: string) {
   };
 }
 
-async function handleRemoteCommand(action: string, payload: any) {
+// ==================== 赞助 / 游客免费点歌 ====================
+
+type SponsorRelayResult = {
+  ok: boolean;
+  status: number;
+  code?: number | string;
+  message?: string;
+  data?: any;
+};
+
+type SponsorRelayRequestOptions = {
+  method?: 'GET' | 'POST';
+  body?: any;
+  relayCookie?: string | null;
+  timeoutMs?: number;
+};
+
+type RemoteRequestContext = {
+  relayCookie: string | null;
+  guestIdHeader?: unknown;
+  ip?: string;
+};
+
+const SPONSOR_RELAY_TIMEOUT_MS = 10000;
+
+function getSponsorRelayBaseUrl(): string {
+  return String((getStore() as any)?.get('set.qqRelayUrl') || '')
+    .trim()
+    .replace(/\/+$/, '');
+}
+
+function toSponsorBoolean(value: unknown): boolean {
+  return value === true || value === 1 || value === '1' || value === 'true';
+}
+
+function normalizeSponsorInfoPayload(data: any, qrUrl: string) {
+  const source = data && typeof data === 'object' ? data : {};
+  const freeSongs = Number(source.free_songs);
+  return {
+    enabled: source.enabled === true,
+    title: String(source.title || ''),
+    description: String(source.description || ''),
+    qr_url: qrUrl,
+    amounts: source.amounts ?? [],
+    days: source.days ?? 0,
+    free_songs: Number.isFinite(freeSongs)
+      ? Math.max(0, Math.floor(freeSongs))
+      : DEFAULT_GUEST_FREE_SONGS,
+    pay_types: source.pay_types ?? [],
+    vmq_ready: toSponsorBoolean(source.vmq_ready)
+  };
+}
+
+function normalizeSponsorStatusPayload(data: any) {
+  const source = data && typeof data === 'object' ? data : {};
+  const freeSongs = Number(source.free_songs);
+  return {
+    ...source,
+    logged_in: toSponsorBoolean(source.logged_in),
+    sponsored: toSponsorBoolean(source.sponsored),
+    expires_at: source.expires_at ?? null,
+    days_left: source.days_left ?? 0,
+    free_songs: Number.isFinite(freeSongs)
+      ? Math.max(0, Math.floor(freeSongs))
+      : DEFAULT_GUEST_FREE_SONGS
+  };
+}
+
+async function fetchSponsorRelayJson(
+  pathname: string,
+  options: SponsorRelayRequestOptions = {}
+): Promise<SponsorRelayResult> {
+  const baseUrl = getSponsorRelayBaseUrl();
+  if (!baseUrl) {
+    return { ok: false, status: 503, code: 503, message: '未配置中转地址' };
+  }
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options.relayCookie) headers.Cookie = options.relayCookie;
+  let body: string | undefined;
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(options.body);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? SPONSOR_RELAY_TIMEOUT_MS
+  );
+  try {
+    const response = await fetch(`${baseUrl}${pathname}`, {
+      method: options.method || 'GET',
+      headers,
+      body,
+      signal: controller.signal
+    });
+    const raw: any = await response.json().catch(() => null);
+    const rawCode = raw && typeof raw === 'object' ? raw.code : undefined;
+    const hasCode = rawCode !== undefined && rawCode !== null;
+    const numericCode = hasCode ? Number(rawCode) : undefined;
+    const codeIsSuccess =
+      !hasCode || numericCode === 0 || numericCode === 200;
+    if (!response.ok || !codeIsSuccess) {
+      const status = response.ok
+        ? numericCode !== undefined &&
+          Number.isFinite(numericCode) &&
+          numericCode >= 400 &&
+          numericCode < 600
+          ? numericCode
+          : 400
+        : response.status;
+      const code = hasCode
+        ? typeof rawCode === 'number' || typeof rawCode === 'string'
+          ? rawCode
+          : numericCode ?? status
+        : status;
+      return {
+        ok: false,
+        status,
+        code,
+        message: String(raw?.message || raw?.error || `中转服务返回 HTTP ${status}`)
+      };
+    }
+    return {
+      ok: true,
+      status: response.status,
+      data:
+        raw &&
+        typeof raw === 'object' &&
+        Object.prototype.hasOwnProperty.call(raw, 'data')
+          ? raw.data
+          : raw
+    };
+  } catch (error) {
+    console.error('赞助中转请求失败:', pathname, error);
+    return {
+      ok: false,
+      status: 502,
+      code: 502,
+      message: error instanceof Error && error.name === 'AbortError'
+        ? '中转服务请求超时'
+        : '无法连接中转服务'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sendSponsorRelayResult(res: express.Response, result: SponsorRelayResult) {
+  if (result.ok) {
+    res.json(result.data ?? {});
+    return;
+  }
+  res.status(result.status || 502).json({
+    code: result.code ?? result.status ?? 502,
+    message: result.message || '中转服务请求失败'
+  });
+}
+
+function normalizeGuestId(value: unknown): string {
+  if (Array.isArray(value)) return normalizeGuestId(value[0]);
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return '';
+}
+
+function resolveRemoteRequestGuestId(
+  body: any,
+  headerValue: unknown,
+  ip: unknown
+): string {
+  return (
+    normalizeGuestId(body?.guest_id) ||
+    normalizeGuestId(headerValue) ||
+    normalizeGuestId(ip).replace(/^::ffff:/i, '') ||
+    'unknown'
+  );
+}
+
+function getGuestQuotaFilePath(): string {
+  return path.join(electronApp.getPath('userData'), 'guest-quota.json');
+}
+
+function loadGuestQuotaStore(): Map<string, number> {
+  if (guestQuotaStore) return guestQuotaStore;
+  const store = new Map<string, number>();
+  try {
+    const filePath = getGuestQuotaFilePath();
+    if (fs.existsSync(filePath)) {
+      const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        for (const [guestId, value] of Object.entries(raw)) {
+          if (!guestId) continue;
+          const rawUsed =
+            value && typeof value === 'object' && 'used' in (value as any)
+              ? (value as any).used
+              : value;
+          const used = Number(rawUsed);
+          if (Number.isFinite(used) && used > 0) {
+            store.set(guestId, Math.floor(used));
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error('读取游客点歌计数失败:', error);
+  }
+  guestQuotaStore = store;
+  return store;
+}
+
+function persistGuestQuotaStore(store: Map<string, number>): void {
+  try {
+    const filePath = getGuestQuotaFilePath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(Object.fromEntries(store), null, 2), 'utf8');
+  } catch (error) {
+    console.error('保存游客点歌计数失败:', error);
+  }
+}
+
+function withGuestQuotaLock<T>(task: () => T | Promise<T>): Promise<T> {
+  const run = guestQuotaQueue.then(() => task());
+  guestQuotaQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+class GuestLimitError extends Error {
+  readonly code = 'guest_limit';
+  readonly free_songs: number;
+  readonly used: number;
+  readonly remaining: number;
+
+  constructor(freeSongs: number, used: number) {
+    super(`未登录只能免费点 ${freeSongs} 首歌，请登录账号或赞助后继续`);
+    this.name = 'GuestLimitError';
+    this.free_songs = freeSongs;
+    this.used = used;
+    this.remaining = Math.max(0, freeSongs - used);
+  }
+}
+
+async function resolveGuestRequestPrivilege(
+  guestId: string,
+  relayCookie: string | null
+): Promise<{ privileged: boolean; freeSongs: number }> {
+  const result = await fetchSponsorRelayJson(
+    `/api/sponsor/status?guest_id=${encodeURIComponent(guestId)}`,
+    { relayCookie }
+  );
+  if (result.ok && result.data && typeof result.data === 'object') {
+    const status = normalizeSponsorStatusPayload(result.data);
+    if (status.logged_in || status.sponsored) {
+      return { privileged: true, freeSongs: status.free_songs };
+    }
+    return { privileged: false, freeSongs: status.free_songs };
+  }
+  const authRejected = result.status === 401 || result.status === 403;
+  if (relayCookie && !authRejected) {
+    // 赞助状态服务异常时不要影响已登录 Web 用户
+    console.warn('获取游客赞助状态失败，保留已登录用户点歌:', result.message || result.status);
+    return { privileged: true, freeSongs: DEFAULT_GUEST_FREE_SONGS };
+  }
+  console.warn('获取游客赞助状态失败，按默认点歌上限继续:', result.message || result.status);
+  return { privileged: false, freeSongs: DEFAULT_GUEST_FREE_SONGS };
+}
+
+async function enqueueRemoteRequestWithQuota(
+  body: any,
+  defaultPriority: string | undefined,
+  context: RemoteRequestContext
+): Promise<ReturnType<typeof enqueueSongs>> {
+  const validSongs = normalizeRequestSongs(body);
+  if (!validSongs.length) throw new Error('缺少歌曲信息');
+  const guestId = resolveRemoteRequestGuestId(body, context.guestIdHeader, context.ip);
+  const songCount = validSongs.length;
+  const privilege = await resolveGuestRequestPrivilege(guestId, context.relayCookie);
+  if (privilege.privileged) {
+    return enqueueSongs(body, defaultPriority);
+  }
+  return withGuestQuotaLock(() => {
+    const store = loadGuestQuotaStore();
+    const used = store.get(guestId) || 0;
+    if (used + songCount > privilege.freeSongs) {
+      throw new GuestLimitError(privilege.freeSongs, used);
+    }
+    const result = enqueueSongs(body, defaultPriority);
+    store.set(guestId, used + songCount);
+    persistGuestQuotaStore(store);
+    return result;
+  });
+}
+
+async function handleRemoteCommand(
+  action: string,
+  payload: any,
+  requestContext?: RemoteRequestContext
+) {
   const data = payload || {};
   switch (action) {
     case 'toggle':
@@ -731,7 +1035,11 @@ async function handleRemoteCommand(action: string, payload: any) {
       applyEqualizer(data);
       break;
     case 'request':
-      enqueueSongs(data, activeConfig?.priority);
+      await enqueueRemoteRequestWithQuota(
+        data,
+        activeConfig?.priority,
+        requestContext || { relayCookie: null }
+      );
       break;
     default:
       throw new Error(`未知命令: ${action}`);
@@ -925,6 +1233,11 @@ function startServer(config: RemoteControlConfig) {
         client.close(1008, '未授权的IP地址');
         return;
       }
+      const requestContext: RemoteRequestContext = {
+        relayCookie: getWebRelayCookieFromHeader(request.headers.cookie),
+        guestIdHeader: request.headers['x-guest-id'],
+        ip: clientIp
+      };
 
       // 连接后立即推送一次完整状态
       client.send(JSON.stringify({ type: 'state', data: getRemoteState() }));
@@ -939,17 +1252,23 @@ function startServer(config: RemoteControlConfig) {
         if (!message || message.type !== 'cmd') return;
         const id = message.id;
         try {
-          await handleRemoteCommand(String(message.action || ''), message.payload || {});
+          await handleRemoteCommand(String(message.action || ''), message.payload || {}, requestContext);
           client.send(JSON.stringify({ type: 'ack', id, ok: true }));
         } catch (error) {
-          client.send(
-            JSON.stringify({
-              type: 'ack',
-              id,
-              ok: false,
-              error: error instanceof Error ? error.message : String(error)
-            })
-          );
+          const ack: Record<string, unknown> = {
+            type: 'ack',
+            id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error)
+          };
+          if (error instanceof GuestLimitError) {
+            ack.code = error.code;
+            ack.message = error.message;
+            ack.free_songs = error.free_songs;
+            ack.used = error.used;
+            ack.remaining = error.remaining;
+          }
+          client.send(JSON.stringify(ack));
         }
         broadcastState();
       });
@@ -1433,12 +1752,31 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
   });
 
   // 手机点歌：支持单曲或整张歌单（按顺序插到当前歌曲之后）
-  app.post('/api/request', (req, res) => {
+  app.post('/api/request', async (req, res) => {
     try {
-      const result = enqueueSongs(req.body || {}, config.priority);
+      const result = await enqueueRemoteRequestWithQuota(
+        req.body || {},
+        config.priority,
+        {
+          relayCookie: getWebRelayCookie(req),
+          guestIdHeader: req.get('x-guest-id'),
+          ip: req.ip
+        }
+      );
       broadcastState();
       res.json({ success: true, ...result });
     } catch (error) {
+      if (error instanceof GuestLimitError) {
+        res.json({
+          success: false,
+          code: error.code,
+          message: error.message,
+          free_songs: error.free_songs,
+          used: error.used,
+          remaining: error.remaining
+        });
+        return;
+      }
       res.status(400).json({ error: error instanceof Error ? error.message : '缺少歌曲信息' });
     }
   });
@@ -1721,32 +2059,99 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
 
   // 赞助信息：转发本机中转适配层 /sponsor；Web 端使用同源 /api/sponsor/qr
   app.get('/api/sponsor', async (_, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    // 新增字段中的 vmq_ready/金额等是动态状态，不能像旧版二维码配置一样缓存一天
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const response = await fetch(`${getAdapterBaseUrl()}/sponsor`);
-      const data: any = await response.json();
-      if (!data || data.enabled !== true || !data.qr_url) {
-        res.json({ enabled: false });
-        return;
-      }
+      const data: any = await response.json().catch(() => null);
+      const source = data && typeof data === 'object' ? data : {};
       let version = '';
-      try {
-        const upstreamQr = new URL(String(data.qr_url || ''), 'http://localhost');
-        version = upstreamQr.searchParams.get('v') || '';
-      } catch {
-        version = '';
+      if (source.qr_url) {
+        try {
+          const upstreamQr = new URL(String(source.qr_url), 'http://localhost');
+          version = upstreamQr.searchParams.get('v') || '';
+        } catch {
+          version = '';
+        }
       }
-      res.json({
-        enabled: true,
-        title: String(data.title || ''),
-        description: String(data.description || ''),
-        qr_url: version
+      const localQrUrl = source.qr_url
+        ? version
           ? `/api/sponsor/qr?v=${encodeURIComponent(version)}`
           : '/api/sponsor/qr'
-      });
+        : '';
+      res.json(normalizeSponsorInfoPayload(source, localQrUrl));
     } catch (error) {
       console.error('获取赞助信息失败:', error);
-      res.json({ enabled: false });
+      res.json(normalizeSponsorInfoPayload({}, ''));
+    }
+  });
+
+  // 赞助/游客状态：带 Web 登录 Cookie 与 guest_id 转发 relay
+  app.get('/api/sponsor/status', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const guestId =
+        normalizeGuestId(req.query.guest_id) || normalizeGuestId(req.get('x-guest-id'));
+      const query = guestId ? `?guest_id=${encodeURIComponent(guestId)}` : '';
+      const result = await fetchSponsorRelayJson(`/api/sponsor/status${query}`, {
+        relayCookie: getWebRelayCookie(req)
+      });
+      if (!result.ok) {
+        sendSponsorRelayResult(res, result);
+        return;
+      }
+      res.json(normalizeSponsorStatusPayload(result.data));
+    } catch (error) {
+      console.error('获取赞助状态失败:', error);
+      res.status(502).json({ code: 502, message: '获取赞助状态失败' });
+    }
+  });
+
+  // 创建赞助订单：body 原样转发，guest_id 可由 body 或 X-Guest-Id 提供
+  app.post('/api/sponsor/order', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const source =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? req.body
+          : {};
+      const body = { ...source };
+      const headerGuestId = normalizeGuestId(req.get('x-guest-id'));
+      if (!normalizeGuestId(body.guest_id) && headerGuestId) {
+        body.guest_id = headerGuestId;
+      }
+      const result = await fetchSponsorRelayJson('/api/sponsor/orders', {
+        method: 'POST',
+        body,
+        relayCookie: getWebRelayCookie(req)
+      });
+      sendSponsorRelayResult(res, result);
+    } catch (error) {
+      console.error('创建赞助订单失败:', error);
+      res.status(502).json({ code: 502, message: '创建赞助订单失败' });
+    }
+  });
+
+  // 查询赞助订单
+  app.get('/api/sponsor/order/:outTradeNo', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const outTradeNo = String(req.params.outTradeNo || '').trim();
+      if (!outTradeNo) {
+        res.status(400).json({ code: 400, message: '缺少订单号' });
+        return;
+      }
+      const guestId =
+        normalizeGuestId(req.query.guest_id) || normalizeGuestId(req.get('x-guest-id'));
+      const query = guestId ? `?guest_id=${encodeURIComponent(guestId)}` : '';
+      const result = await fetchSponsorRelayJson(
+        `/api/sponsor/orders/${encodeURIComponent(outTradeNo)}${query}`,
+        { relayCookie: getWebRelayCookie(req) }
+      );
+      sendSponsorRelayResult(res, result);
+    } catch (error) {
+      console.error('查询赞助订单失败:', error);
+      res.status(502).json({ code: 502, message: '查询赞助订单失败' });
     }
   });
 

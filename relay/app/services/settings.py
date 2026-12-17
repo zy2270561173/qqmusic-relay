@@ -25,8 +25,19 @@ DEFAULTS: dict[str, Any] = {
     "docs_markdown": "",
     "sponsor_enabled": True,
     "sponsor_title": "赞助支持沄音",
-    "sponsor_description": "如果这个项目帮到了你，可以扫码请我喝杯奶茶～",
+    "sponsor_description": (
+        "服务器压力过大，沄音一晚上差不多连更三个版本，开发者：沄音作者我。"
+        "赞助后可 30 天内免登录点歌，感谢支持！"
+    ),
     "sponsor_target": "",
+    # 赞助档位 / 有效期 / 未登录免费点歌数 / 支付方式（VMQ-Enhanced）
+    "sponsor_amounts": [1, 3, 5, 10],
+    "sponsor_days": 30,
+    "sponsor_free_songs": 3,
+    "sponsor_pay_types": ["wechat", "alipay"],
+    "vmq_base_url": "",
+    "vmq_app_id": "",
+    "vmq_app_secret": "",
     "announcement_enabled": False,
     "announcement_title": "",
     "announcement_content": "",
@@ -39,7 +50,7 @@ DEFAULTS: dict[str, Any] = {
     "kugou_enabled": True,
 }
 
-SENSITIVE_KEYS = {"smtp_password"}
+SENSITIVE_KEYS = {"smtp_password", "vmq_app_secret"}
 
 
 async def ensure_defaults() -> None:

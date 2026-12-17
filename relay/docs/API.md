@@ -626,14 +626,96 @@ QQ 音乐抖动或风控，稍后重试；持续出现请查看管理台请求�
 
 ---
 
-## 12. 赞助二维码
+## 12. 赞助与支付（VMQ-Enhanced / 二维码兜底）
 
-- `GET /api/sponsor`：公开，返回 `{enabled,title,description,qr_url,custom}`；`qr_url` 指向 `/api/sponsor/qr`
-- `GET /api/sponsor/qr`：公开，返回 PNG（管理员自定义优先，否则内置默认图）
-- `GET /api/admin/sponsor`：管理员读取配置
-- `PUT /api/admin/sponsor`：`{enabled,title,description}`
-- `POST /api/admin/sponsor/qr`：请求体为二维码图片字节（≤4MB）。后端先用 zxing-cpp 解码出地址，再用 qrcode 重新生成标准二维码保存（不是原图直接存）
-- `DELETE /api/admin/sponsor/qr`：恢复内置默认二维码
+两种方式并存：未配置 VMQ 时用二维码（管理台上传或内置默认图）；配置 VMQ-Enhanced（`vmq_base_url` / `vmq_app_id` / `vmq_app_secret`）后可在线下单。VMQ 未配置时下单返回 503，二维码仍作为手动兜底。
+
+### 配置（settings DEFAULTS，管理台可改）
+
+| 设置 | 默认 | 说明 |
+|---|---|---|
+| `sponsor_enabled` | true | 赞助入口开关 |
+| `sponsor_title` | 赞助支持沄音 | 标题 |
+| `sponsor_description` | 见下 | 描述 |
+| `sponsor_amounts` | `[1, 3, 5, 10]` | 可选金额档位（0.01~10000，最多两位小数） |
+| `sponsor_days` | 30 | 每笔赞助有效期（天，1~365） |
+| `sponsor_free_songs` | 3 | 未登录免费点歌数（0~100） |
+| `sponsor_pay_types` | `["wechat", "alipay"]` | 支付方式 |
+| `vmq_base_url` | "" | VMQ-Enhanced 地址（http(s) 或空） |
+| `vmq_app_id` | "" | 商户号 |
+| `vmq_app_secret` | "" | 商户密钥（接口只回显 `********`） |
+
+默认描述：`服务器压力过大，沄音一晚上差不多连更三个版本，开发者：沄音作者我。赞助后可 30 天内免登录点歌，感谢支持！`
+
+- `GET /api/sponsor`（公开）：返回 `{enabled,title,description,qr_url,custom,amounts,days,free_songs,pay_types,vmq_ready}`；`qr_url` 指向 `/api/sponsor/qr`
+- `GET /api/sponsor/qr`（公开）：PNG（管理员自定义优先，否则内置默认图）
+- `GET /admin/api/sponsor`（管理员）：返回上述字段 + `target`、`vmq_base_url`、`vmq_app_id`、`vmq_app_secret`（已配置时只返回 `********`，不回显明文）、`vmq_ready`
+- `PUT /admin/api/sponsor`（管理员）：局部更新，未传字段保留现值；`vmq_app_secret` 传空或 `********` 不修改已保存密钥。校验：金额 0.01~10000 且最多两位小数、`days` 1~365、`free_songs` 0~100、`pay_types` 仅 `wechat`/`alipay`、`vmq_base_url` 必须 http(s) 或空；非法返回 400
+- `POST /admin/api/sponsor/qr`：请求体为二维码图片字节（≤4MB）。后端先用 zxing-cpp 解码出地址，再用 qrcode 重新生成标准二维码保存（不是原图直接存）
+- `DELETE /admin/api/sponsor/qr`：恢复内置默认二维码
+
+### 赞助状态
+
+`GET /api/sponsor/status?guest_id=...`（可选登录，按登录态 / guest_id 查询 pass）
+
+- 登录用户查自己的 `user` pass；游客按 `guest_id` 查 `guest` pass，`guest_id` 缺省为请求 IP
+- 返回：
+
+```json
+{
+  "logged_in": true,
+  "sponsored": true,
+  "expires_at": 1799999999,
+  "days_left": 30,
+  "subject_type": "user",
+  "free_songs": 3
+}
+```
+
+- 未赞助时 `sponsored=false`、`expires_at=0`、`days_left=0`；`days_left` 向上取整
+
+### 下单
+
+`POST /api/sponsor/orders`（可选登录；按 IP 限流 10 次/分钟）
+
+```json
+{ "amount": 1, "pay_type": "wechat", "guest_id": "本机随机ID" }
+```
+
+- `amount` 必须是配置里的档位（数字或字符串，最多两位小数）；`pay_type` 必须在配置内；匿名时 `guest_id` 建议传（缺省用 IP）
+- 未配置 VMQ 返回 503；relay 调 VMQ `POST /open/v1/orders`（HMAC-SHA256），`notify_url=<当前基址>/api/sponsor/callback`、`return_url=<当前基址>/`、`attach=sponsor:<out_trade_no>`、`expires_in=600`
+- 返回（`amount` 是 VMQ 返回的**实际应付金额**，金额防撞时可能大于请求金额，客户端必须展示该值）：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "out_trade_no": "SP20261217234708ABCD1234",
+    "order_no": "V20261217234708XYZ",
+    "amount": "1.01",
+    "pay_url": "https://pay.example.com/pay/...",
+    "status": "pending",
+    "expires_at": 1797426900
+  }
+}
+```
+
+### 查询订单
+
+`GET /api/sponsor/orders/{out_trade_no}?guest_id=...`（可选登录）
+
+- 只能查自己的订单：登录用户的订单只允许本人；游客订单需 `guest_id` 匹配（缺省 IP）；否则 404
+- 仍为 `pending` 时会向 VMQ 查询（HMAC GET）：`paid` 落库并发放 / 续期 pass，`expired` / `closed` 更新状态
+- 返回 `{out_trade_no,status,amount,pay_url,expires_at,sponsored,sponsor_expires_at}`；`sponsored` 为当前 subject 是否有有效 pass
+
+### 异步回调
+
+`GET /api/sponsor/callback`（兼容 `POST`：query / JSON / x-www-form-urlencoded）
+
+- VMQ 经典回调参数：`payId,param,type,price,reallyPrice,sign`，`sign=md5(payId+param+type+price+reallyPrice+商户密钥)`
+- 校验签名、订单存在、回调 `price` 与订单落库的实际金额一致后，原子标记 `paid` 并发放 pass；重复回调幂等（不重复续期，仍返回 `success`）
+- 成功返回纯文本 `success`（HTTP 200）；任何失败返回 HTTP 400
+- 数据表：`sponsor_orders`（订单）、`sponsor_passes`（赞助有效期，同 subject 续期取 `max(now, 现有到期) + sponsor_days`；subject 为 `user`（user_id）或 `guest`（guest_id））
 
 ---
 

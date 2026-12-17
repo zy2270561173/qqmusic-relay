@@ -44,6 +44,7 @@ from ..services import feedback as feedback_service
 from ..services import mailer, request_log
 from ..services import qr as qr_service
 from ..services import settings as settings_service
+from ..services import sponsor as sponsor_service
 from ..services import tokens as token_service
 from ..services import users
 from ..services.cache import cache
@@ -363,8 +364,9 @@ async def get_settings_view(_: dict = Depends(admin_user)) -> dict[str, Any]:
 @router.put("/settings")
 async def update_settings(body: SettingsBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
     values = dict(body.values)
-    if values.get("smtp_password") == "********":
-        values.pop("smtp_password", None)
+    for secret_key in ("smtp_password", "vmq_app_secret"):
+        if values.get(secret_key) == "********":
+            values.pop(secret_key, None)
     await settings_service.set_many(values)
     return {"code": 0, "data": settings_service.public_view(await settings_service.get_all())}
 
@@ -374,43 +376,27 @@ async def update_settings(body: SettingsBody, _: dict = Depends(admin_user)) -> 
 
 @router.get("/sponsor")
 async def get_sponsor(_: dict = Depends(admin_user)) -> dict[str, Any]:
-    data = await settings_service.get_all()
-    target = Path(get_settings().data_dir) / "sponsor.png"
-    return {
-        "code": 0,
-        "data": {
-            "enabled": bool(data.get("sponsor_enabled", True)),
-            "title": data.get("sponsor_title") or "赞助支持沄音",
-            "description": data.get("sponsor_description") or "",
-            "custom": target.exists(),
-            "target": data.get("sponsor_target") or "",
-            "qr_url": f"/api/sponsor/qr?v={int(target.stat().st_mtime) if target.exists() else 0}",
-        },
-    }
+    return {"code": 0, "data": await sponsor_service.admin_view()}
 
 
 @router.put("/sponsor")
 async def update_sponsor(body: SponsorBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
-    await settings_service.set_many(
-        {
-            "sponsor_enabled": body.enabled,
-            "sponsor_title": body.title.strip()[:64],
-            "sponsor_description": body.description.strip()[:200],
-        }
-    )
-    data = await settings_service.get_all()
-    target = Path(get_settings().data_dir) / "sponsor.png"
-    return {
-        "code": 0,
-        "data": {
-            "enabled": bool(data.get("sponsor_enabled", True)),
-            "title": data.get("sponsor_title") or "",
-            "description": data.get("sponsor_description") or "",
-            "custom": target.exists(),
-            "target": data.get("sponsor_target") or "",
-            "qr_url": f"/api/sponsor/qr?v={int(target.stat().st_mtime) if target.exists() else 0}",
-        },
-    }
+    try:
+        data = await sponsor_service.update_settings(
+            enabled=body.enabled,
+            title=body.title,
+            description=body.description,
+            amounts=body.amounts,
+            days=body.days,
+            free_songs=body.free_songs,
+            pay_types=body.pay_types,
+            vmq_base_url=body.vmq_base_url,
+            vmq_app_id=body.vmq_app_id,
+            vmq_app_secret=body.vmq_app_secret,
+        )
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return {"code": 0, "data": data}
 
 
 @router.post("/sponsor/qr")

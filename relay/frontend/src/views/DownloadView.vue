@@ -17,9 +17,10 @@ const selectedMirror = ref(
 const activeMirror = ref<Mirror>(mirrors[0])
 const probing = ref(false)
 const mirrorNote = ref('')
-const v = '5.24.0'
+const v = '5.25.0'
+const av = '5.24.0'
 const tvv = '5.7.0'
-const relayv = '0.11.0'
+const relayv = '0.12.0'
 
 const items = [
   {
@@ -32,10 +33,10 @@ const items = [
   },
   {
     title: 'Android 手机端',
-    desc: `${v} · 遥控点歌 / 聊天室 / 扫码登录电视`,
+    desc: `${av} · 遥控点歌 / 聊天室 / 扫码登录电视`,
     icon: '📱',
-    file: `YunYin-Android-${v}.apk`,
-    tag: `v${v}`
+    file: `YunYin-Android-${av}.apk`,
+    tag: `v${av}`
   },
   {
     title: 'TV 电视端',
@@ -50,7 +51,7 @@ const buildUrl = (mirror: Mirror, tag: string, file: string) =>
   mirror.prefix ? `${mirror.prefix}${GH}/releases/download/${tag}/${file}` : `${GH}/releases/download/${tag}/${file}`
 const link = (tag: string, file: string) => buildUrl(activeMirror.value, tag, file)
 const relay = computed(
-  () => buildUrl(activeMirror.value, `v${v}`, `qqmusic-relay-${relayv}-20261217.zip`)
+  () => buildUrl(activeMirror.value, `v${v}`, `qqmusic-relay-${relayv}-20261218.zip`)
 )
 const sums = computed(() => buildUrl(activeMirror.value, `v${v}`, 'SHA256SUMS.txt'))
 

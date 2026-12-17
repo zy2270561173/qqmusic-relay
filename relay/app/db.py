@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 from pathlib import Path
 from typing import Any, Sequence
@@ -200,7 +201,46 @@ CREATE TABLE IF NOT EXISTS web_login_codes (
 CREATE INDEX IF NOT EXISTS idx_web_login_codes_expires ON web_login_codes(expires_at);
 """
 
-SCHEMA = SCHEMA + DEVICE_TABLES + FEEDBACK_TABLES + EMAIL_TABLES + WEB_LOGIN_TABLES
+# 赞助系统：VMQ 订单 + 用户 / 游客赞助有效期（pass）。
+SPONSOR_TABLES = """
+CREATE TABLE IF NOT EXISTS sponsor_orders (
+    out_trade_no TEXT PRIMARY KEY,
+    vmq_order_no TEXT NOT NULL DEFAULT '',
+    user_id INTEGER,
+    guest_id TEXT NOT NULL DEFAULT '',
+    amount TEXT NOT NULL DEFAULT '0.00',
+    pay_type TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    pay_url TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    paid_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_sponsor_orders_user ON sponsor_orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_sponsor_orders_guest ON sponsor_orders(guest_id);
+CREATE INDEX IF NOT EXISTS idx_sponsor_orders_status ON sponsor_orders(status);
+
+CREATE TABLE IF NOT EXISTS sponsor_passes (
+    subject_type TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    order_no TEXT NOT NULL DEFAULT '',
+    start_at INTEGER NOT NULL DEFAULT 0,
+    expire_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (subject_type, subject_id)
+);
+"""
+
+SCHEMA = SCHEMA + DEVICE_TABLES + FEEDBACK_TABLES + EMAIL_TABLES + WEB_LOGIN_TABLES + SPONSOR_TABLES
+
+# v8：把旧默认赞助文案升级为新默认（仅当用户从未改过时为旧默认原文）。
+OLD_SPONSOR_DESCRIPTION = "如果这个项目帮到了你，可以扫码请我喝杯奶茶～"
+NEW_SPONSOR_DESCRIPTION = (
+    "服务器压力过大，沄音一晚上差不多连更三个版本，开发者：沄音作者我。"
+    "赞助后可 30 天内免登录点歌，感谢支持！"
+)
 
 _path: Path | None = None
 
@@ -271,7 +311,17 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # v7: 手机扫码登录网页端
     if version < 7:
         conn.executescript(WEB_LOGIN_TABLES)
-    conn.execute("PRAGMA user_version = 7")
+    # v8: 赞助系统（VMQ 订单 + pass）；旧默认赞助文案升级为新默认
+    if version < 8:
+        conn.executescript(SPONSOR_TABLES)
+        conn.execute(
+            "UPDATE settings SET value = ? WHERE key = 'sponsor_description' AND value = ?",
+            (
+                json.dumps(NEW_SPONSOR_DESCRIPTION, ensure_ascii=False),
+                json.dumps(OLD_SPONSOR_DESCRIPTION, ensure_ascii=False),
+            ),
+        )
+    conn.execute("PRAGMA user_version = 8")
 
 
 def _run_execute(sql: str, params: Sequence[Any]) -> int:

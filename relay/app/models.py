@@ -105,9 +105,24 @@ class VipAllBody(BaseModel):
 
 
 class SponsorBody(BaseModel):
-    enabled: bool = True
-    title: str = "赞助支持沄音"
-    description: str = ""
+    """管理台赞助设置（未传字段保留现值）。"""
+
+    enabled: bool | None = None
+    title: str | None = None
+    description: str | None = None
+    amounts: Any = None
+    days: Any = None
+    free_songs: Any = None
+    pay_types: Any = None
+    vmq_base_url: str | None = None
+    vmq_app_id: str | None = None
+    vmq_app_secret: str | None = None
+
+
+class SponsorOrderBody(BaseModel):
+    amount: Any = None
+    pay_type: str = ""
+    guest_id: str = ""
 
 
 class PlaylistCreateBody(BaseModel):

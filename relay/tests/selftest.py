@@ -1,6 +1,6 @@
 """离线自检：不联网，覆盖密码、白名单、缓存、WBI、歌词判断、SQLite 建表、
 电视扫码登录、公告、意见反馈、Web 注册登录与头像、B 站分P/音频流、多音源代理、
-邮箱验证码注册、搜索联想与手机扫码登录网页端。
+邮箱验证码注册、搜索联想、手机扫码登录网页端与 VMQ 赞助系统。
 
 用法：
     python tests/selftest.py
@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
 import re
 import sys
@@ -143,7 +145,7 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(row["username"], "u")
 
                 version = await db.fetchone("PRAGMA user_version")
-                self.assertEqual(version["user_version"], 7)
+                self.assertEqual(version["user_version"], 8)
                 user_columns = {
                     item["name"] for item in await db.fetchall("PRAGMA table_info(users)")
                 }
@@ -212,6 +214,41 @@ class DatabaseTests(unittest.TestCase):
                     {"key", "status", "user_id", "expires_at", "created_at"}.issubset(
                         web_qr_columns
                     )
+                )
+                order_columns = {
+                    item["name"]
+                    for item in await db.fetchall("PRAGMA table_info(sponsor_orders)")
+                }
+                self.assertTrue(
+                    {
+                        "out_trade_no",
+                        "vmq_order_no",
+                        "user_id",
+                        "guest_id",
+                        "amount",
+                        "pay_type",
+                        "status",
+                        "pay_url",
+                        "subject",
+                        "created_at",
+                        "expires_at",
+                        "paid_at",
+                        "updated_at",
+                    }.issubset(order_columns)
+                )
+                pass_columns = {
+                    item["name"]
+                    for item in await db.fetchall("PRAGMA table_info(sponsor_passes)")
+                }
+                self.assertTrue(
+                    {
+                        "subject_type",
+                        "subject_id",
+                        "order_no",
+                        "start_at",
+                        "expire_at",
+                        "created_at",
+                    }.issubset(pass_columns)
                 )
 
         asyncio.run(run())
@@ -2414,6 +2451,943 @@ class SuggestTests(unittest.TestCase):
                     self.assertEqual(failing.json()["data"]["suggestions"], [])
             finally:
                 client.close()
+
+
+class SponsorVmqTests(unittest.TestCase):
+    """VMQ-Enhanced 赞助系统（配置 / 下单 / 查询 / 回调 / 幂等 / pass 续期，全部 mock）。"""
+
+    def test_admin_sponsor_config_and_validation(self) -> None:
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import settings as settings_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "sponsor-config.db")
+            db.init_schema()
+            _insert_user("admin", "adminpass123", "admin")
+            client = TestClient(app)
+            try:
+                login = client.post(
+                    "/admin/api/auth/login", json={"username": "admin", "password": "adminpass123"}
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+
+                got = client.get("/admin/api/sponsor")
+                self.assertEqual(got.status_code, 200, got.text)
+                data = got.json()["data"]
+                self.assertEqual(data["amounts"], [1, 3, 5, 10])
+                self.assertEqual(data["days"], 30)
+                self.assertEqual(data["free_songs"], 3)
+                self.assertEqual(data["pay_types"], ["wechat", "alipay"])
+                self.assertFalse(data["vmq_ready"])
+                self.assertEqual(data["vmq_app_secret"], "")
+                self.assertEqual(
+                    data["description"],
+                    "服务器压力过大，沄音一晚上差不多连更三个版本，开发者：沄音作者我。"
+                    "赞助后可 30 天内免登录点歌，感谢支持！",
+                )
+
+                public = client.get("/api/sponsor").json()["data"]
+                self.assertEqual(public["amounts"], [1, 3, 5, 10])
+                self.assertEqual(public["pay_types"], ["wechat", "alipay"])
+                self.assertFalse(public["vmq_ready"])
+                self.assertNotIn("vmq_app_secret", public)
+                self.assertNotIn("vmq_base_url", public)
+
+                # 非法配置 → 400
+                for payload in (
+                    {"amounts": [0]},
+                    {"amounts": [10001]},
+                    {"amounts": [1.001]},
+                    {"amounts": "1,3"},
+                    {"days": 0},
+                    {"days": 366},
+                    {"free_songs": -1},
+                    {"free_songs": 101},
+                    {"pay_types": ["wechat", "paypal"]},
+                    {"vmq_base_url": "ftp://vmq.example.com"},
+                    {"vmq_base_url": "not-a-url"},
+                ):
+                    resp = client.put("/admin/api/sponsor", json=payload)
+                    self.assertEqual(resp.status_code, 400, f"{payload}: {resp.text}")
+
+                saved = client.put(
+                    "/admin/api/sponsor",
+                    json={
+                        "enabled": True,
+                        "title": "支持沄音",
+                        "description": "新文案",
+                        "amounts": [1, 2.5, 5],
+                        "days": 15,
+                        "free_songs": 5,
+                        "pay_types": ["alipay"],
+                        "vmq_base_url": "https://vmq.example.com/",
+                        "vmq_app_id": "app-1",
+                        "vmq_app_secret": "super-secret",
+                    },
+                )
+                self.assertEqual(saved.status_code, 200, saved.text)
+                data = saved.json()["data"]
+                self.assertEqual(data["amounts"], [1, 2.5, 5])
+                self.assertEqual(data["days"], 15)
+                self.assertEqual(data["free_songs"], 5)
+                self.assertEqual(data["pay_types"], ["alipay"])
+                self.assertEqual(data["vmq_base_url"], "https://vmq.example.com")
+                self.assertEqual(data["vmq_app_id"], "app-1")
+                self.assertEqual(data["vmq_app_secret"], "********")
+                self.assertTrue(data["vmq_ready"])
+                self.assertEqual(data["title"], "支持沄音")
+                self.assertEqual(data["description"], "新文案")
+
+                # secret 掩码 / 留空不覆盖；未传字段保留
+                keep = client.put(
+                    "/admin/api/sponsor",
+                    json={"vmq_app_secret": "********", "days": 20},
+                )
+                self.assertEqual(keep.status_code, 200, keep.text)
+                self.assertEqual(keep.json()["data"]["days"], 20)
+                self.assertEqual(keep.json()["data"]["amounts"], [1, 2.5, 5])
+                self.assertTrue(keep.json()["data"]["vmq_ready"])
+                self.assertEqual(
+                    asyncio.run(settings_service.get("vmq_app_secret")), "super-secret"
+                )
+                blank = client.put(
+                    "/admin/api/sponsor", json={"vmq_app_secret": "", "title": "保持"}
+                )
+                self.assertEqual(blank.status_code, 200, blank.text)
+                self.assertEqual(
+                    asyncio.run(settings_service.get("vmq_app_secret")), "super-secret"
+                )
+                self.assertEqual(blank.json()["data"]["amounts"], [1, 2.5, 5])
+
+                # /admin/api/settings 不回显 secret；提交掩码不覆盖
+                settings_view = client.get("/admin/api/settings").json()["data"]
+                self.assertEqual(settings_view["vmq_app_secret"], "********")
+                client.put(
+                    "/admin/api/settings", json={"values": {"vmq_app_secret": "********"}}
+                )
+                self.assertEqual(
+                    asyncio.run(settings_service.get("vmq_app_secret")), "super-secret"
+                )
+
+                public = client.get("/api/sponsor").json()["data"]
+                self.assertEqual(public["amounts"], [1, 2.5, 5])
+                self.assertEqual(public["days"], 20)
+                self.assertEqual(public["free_songs"], 5)
+                self.assertEqual(public["pay_types"], ["alipay"])
+                self.assertTrue(public["vmq_ready"])
+                self.assertNotIn("vmq_app_secret", public)
+            finally:
+                client.close()
+
+    def test_create_order_vmq_payload_and_amount(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import settings as settings_service
+        from app.services import sponsor as sponsor_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "sponsor-order.db")
+            db.init_schema()
+            asyncio.run(
+                settings_service.set_many(
+                    {
+                        "sponsor_amounts": [1, 3],
+                        "sponsor_pay_types": ["wechat"],
+                        "sponsor_days": 30,
+                        "sponsor_free_songs": 3,
+                        "vmq_base_url": "https://vmq.example.com",
+                        "vmq_app_id": "app-1",
+                        "vmq_app_secret": "secret-1",
+                    }
+                )
+            )
+            now = int(time.time())
+            fake_create = AsyncMock(
+                return_value={
+                    "order_no": "V123",
+                    "amount": "1.01",
+                    "base_amount": "1.00",
+                    "amount_adjusted": True,
+                    "pay_url": "https://pay.example/V123",
+                    "status": "pending",
+                    "expires_at": now + 600,
+                }
+            )
+            client = TestClient(app)
+            try:
+                with patch.object(sponsor_service.vmq, "create_order", fake_create):
+                    resp = client.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 1, "pay_type": "wechat", "guest_id": "guest-1"},
+                        headers={"x-forwarded-for": "10.30.0.1"},
+                    )
+                self.assertEqual(resp.status_code, 200, resp.text)
+                data = resp.json()["data"]
+                self.assertTrue(data["out_trade_no"].startswith("SP"))
+                self.assertEqual(data["order_no"], "V123")
+                # 金额防撞：展示 / 落库都是 VMQ 响应的实际金额
+                self.assertEqual(data["amount"], "1.01")
+                self.assertEqual(data["pay_url"], "https://pay.example/V123")
+                self.assertEqual(data["status"], "pending")
+                self.assertGreaterEqual(data["expires_at"], now + 590)
+
+                call_args = fake_create.await_args.args
+                self.assertEqual(call_args[0], "https://vmq.example.com")
+                self.assertEqual(call_args[1], "app-1")
+                self.assertEqual(call_args[2], "secret-1")
+                payload = call_args[3]
+                self.assertEqual(payload["out_trade_no"], data["out_trade_no"])
+                self.assertEqual(payload["amount"], "1.00")
+                self.assertEqual(payload["pay_type"], "wechat")
+                self.assertEqual(payload["notify_url"], "http://testserver/api/sponsor/callback")
+                self.assertEqual(payload["return_url"], "http://testserver/")
+                self.assertEqual(payload["attach"], f"sponsor:{data['out_trade_no']}")
+                self.assertEqual(payload["expires_in"], 600)
+                self.assertTrue(payload["subject"])
+
+                row = asyncio.run(
+                    db.fetchone(
+                        "SELECT * FROM sponsor_orders WHERE out_trade_no = ?",
+                        (data["out_trade_no"],),
+                    )
+                )
+                self.assertEqual(row["amount"], "1.01")
+                self.assertEqual(row["vmq_order_no"], "V123")
+                self.assertEqual(row["pay_url"], "https://pay.example/V123")
+                self.assertEqual(row["status"], "pending")
+                self.assertEqual(row["guest_id"], "guest-1")
+                self.assertIsNone(row["user_id"])
+
+                # 反向代理基址：notify_url 跟随 X-Forwarded-Proto / Host
+                fake_create.reset_mock()
+                with patch.object(sponsor_service.vmq, "create_order", fake_create):
+                    proxied = client.post(
+                        "/api/sponsor/orders",
+                        json={"amount": "3.00", "pay_type": "wechat", "guest_id": "guest-2"},
+                        headers={
+                            "x-forwarded-for": "10.30.0.2",
+                            "x-forwarded-proto": "https",
+                            "host": "relay.example.com",
+                        },
+                    )
+                self.assertEqual(proxied.status_code, 200, proxied.text)
+                payload = fake_create.await_args.args[3]
+                self.assertEqual(
+                    payload["notify_url"], "https://relay.example.com/api/sponsor/callback"
+                )
+                self.assertEqual(payload["return_url"], "https://relay.example.com/")
+
+                # guest_id 缺省回退 IP
+                fake_create.reset_mock()
+                with patch.object(sponsor_service.vmq, "create_order", fake_create):
+                    no_guest = client.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 3, "pay_type": "wechat"},
+                        headers={"x-forwarded-for": "10.30.0.3"},
+                    )
+                self.assertEqual(no_guest.status_code, 200, no_guest.text)
+                row = asyncio.run(
+                    db.fetchone(
+                        "SELECT guest_id FROM sponsor_orders WHERE out_trade_no = ?",
+                        (no_guest.json()["data"]["out_trade_no"],),
+                    )
+                )
+                self.assertEqual(row["guest_id"], "10.30.0.3")
+
+                # 金额 / 支付方式校验
+                for payload in (
+                    {"amount": 2, "pay_type": "wechat", "guest_id": "gx"},
+                    {"amount": "1.001", "pay_type": "wechat", "guest_id": "gx"},
+                    {"amount": "abc", "pay_type": "wechat", "guest_id": "gx"},
+                    {"amount": 0, "pay_type": "wechat", "guest_id": "gx"},
+                    {"amount": 1, "pay_type": "alipay", "guest_id": "gx"},
+                    {"amount": 1, "pay_type": "paypal", "guest_id": "gx"},
+                ):
+                    bad = client.post(
+                        "/api/sponsor/orders",
+                        json=payload,
+                        headers={"x-forwarded-for": "10.30.0.4"},
+                    )
+                    self.assertEqual(bad.status_code, 400, f"{payload}: {bad.text}")
+
+                # VMQ 未配置 → 503
+                asyncio.run(
+                    settings_service.set_many(
+                        {"vmq_base_url": "", "vmq_app_id": "", "vmq_app_secret": ""}
+                    )
+                )
+                not_ready = client.post(
+                    "/api/sponsor/orders",
+                    json={"amount": 1, "pay_type": "wechat", "guest_id": "guest-x"},
+                    headers={"x-forwarded-for": "10.30.0.5"},
+                )
+                self.assertEqual(not_ready.status_code, 503, not_ready.text)
+            finally:
+                client.close()
+
+    def test_order_query_ownership_and_pass_renewal(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import settings as settings_service
+        from app.services import sponsor as sponsor_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "sponsor-query.db")
+            db.init_schema()
+            user = _insert_user("sponsoruser", "sponsorpass123", "member")
+            asyncio.run(
+                settings_service.set_many(
+                    {
+                        "sponsor_amounts": [1, 3],
+                        "sponsor_pay_types": ["wechat", "alipay"],
+                        "sponsor_days": 30,
+                        "sponsor_free_songs": 3,
+                        "vmq_base_url": "https://vmq.example.com",
+                        "vmq_app_id": "app-1",
+                        "vmq_app_secret": "secret-1",
+                    }
+                )
+            )
+            now = int(time.time())
+            anon = TestClient(app)
+            user_client = TestClient(app)
+            try:
+                login = user_client.post(
+                    "/api/login",
+                    json={"username": "sponsoruser", "password": "sponsorpass123"},
+                )
+                self.assertEqual(login.status_code, 200, login.text)
+
+                fake_create = AsyncMock(
+                    return_value={
+                        "order_no": "V1",
+                        "amount": "1.00",
+                        "pay_url": "https://pay/1",
+                        "status": "pending",
+                        "expires_at": now + 600,
+                    }
+                )
+                with patch.object(sponsor_service.vmq, "create_order", fake_create):
+                    first = anon.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 1, "pay_type": "wechat", "guest_id": "g-1"},
+                        headers={"x-forwarded-for": "10.31.0.1"},
+                    )
+                self.assertEqual(first.status_code, 200, first.text)
+                order_no = first.json()["data"]["out_trade_no"]
+
+                # guest 订单归属：不匹配 / 缺省 IP 不匹配 → 404
+                wrong = anon.get(
+                    f"/api/sponsor/orders/{order_no}", params={"guest_id": "g-x"}
+                )
+                self.assertEqual(wrong.status_code, 404, wrong.text)
+                no_guest = anon.get(
+                    f"/api/sponsor/orders/{order_no}",
+                    headers={"x-forwarded-for": "10.31.0.9"},
+                )
+                self.assertEqual(no_guest.status_code, 404, no_guest.text)
+                with patch.object(
+                    sponsor_service.vmq,
+                    "get_order",
+                    AsyncMock(return_value={"status": "pending"}),
+                ):
+                    pending = anon.get(
+                        f"/api/sponsor/orders/{order_no}", params={"guest_id": "g-1"}
+                    )
+                self.assertEqual(pending.status_code, 200, pending.text)
+                self.assertEqual(pending.json()["data"]["status"], "pending")
+                self.assertFalse(pending.json()["data"]["sponsored"])
+
+                # query 返回 paid → 落库 + 发 30 天 pass
+                get_mock = AsyncMock(return_value={"status": "paid", "amount": "1.00"})
+                with patch.object(sponsor_service.vmq, "get_order", get_mock):
+                    paid = anon.get(
+                        f"/api/sponsor/orders/{order_no}", params={"guest_id": "g-1"}
+                    )
+                self.assertEqual(paid.status_code, 200, paid.text)
+                data = paid.json()["data"]
+                self.assertEqual(data["status"], "paid")
+                self.assertTrue(data["sponsored"])
+                self.assertGreaterEqual(data["sponsor_expires_at"], now + 30 * 86400 - 5)
+                self.assertLessEqual(data["sponsor_expires_at"], now + 30 * 86400 + 10)
+                self.assertEqual(get_mock.await_count, 1)
+                pass_row = asyncio.run(
+                    db.fetchone(
+                        "SELECT * FROM sponsor_passes WHERE subject_type = 'guest' AND subject_id = 'g-1'"
+                    )
+                )
+                self.assertEqual(pass_row["order_no"], order_no)
+                first_expire = int(pass_row["expire_at"])
+
+                # 已 paid 不再查 VMQ
+                with patch.object(sponsor_service.vmq, "get_order", get_mock):
+                    again = anon.get(
+                        f"/api/sponsor/orders/{order_no}", params={"guest_id": "g-1"}
+                    )
+                self.assertEqual(again.json()["data"]["status"], "paid")
+                self.assertEqual(get_mock.await_count, 1)
+
+                # 游客赞助状态
+                status = anon.get("/api/sponsor/status", params={"guest_id": "g-1"})
+                self.assertEqual(status.status_code, 200, status.text)
+                body = status.json()["data"]
+                self.assertFalse(body["logged_in"])
+                self.assertTrue(body["sponsored"])
+                self.assertEqual(body["subject_type"], "guest")
+                self.assertEqual(body["days_left"], 30)
+                self.assertEqual(body["free_songs"], 3)
+                self.assertEqual(body["expires_at"], first_expire)
+
+                # 续期：同 guest 再付一笔 → max(now, 现有到期) + 30 天
+                with patch.object(
+                    sponsor_service.vmq,
+                    "create_order",
+                    AsyncMock(
+                        return_value={
+                            "order_no": "V2",
+                            "amount": "3.00",
+                            "pay_url": "https://pay/2",
+                            "status": "pending",
+                            "expires_at": now + 600,
+                        }
+                    ),
+                ):
+                    second = anon.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 3, "pay_type": "wechat", "guest_id": "g-1"},
+                        headers={"x-forwarded-for": "10.31.0.2"},
+                    )
+                self.assertEqual(second.status_code, 200, second.text)
+                second_no = second.json()["data"]["out_trade_no"]
+                with patch.object(
+                    sponsor_service.vmq,
+                    "get_order",
+                    AsyncMock(return_value={"status": "paid"}),
+                ):
+                    renewed = anon.get(
+                        f"/api/sponsor/orders/{second_no}", params={"guest_id": "g-1"}
+                    )
+                self.assertEqual(renewed.json()["data"]["status"], "paid")
+                pass_row = asyncio.run(
+                    db.fetchone(
+                        "SELECT * FROM sponsor_passes WHERE subject_type = 'guest' AND subject_id = 'g-1'"
+                    )
+                )
+                self.assertEqual(int(pass_row["expire_at"]), first_expire + 30 * 86400)
+                self.assertEqual(pass_row["order_no"], second_no)
+
+                # 过期订单查询
+                with patch.object(
+                    sponsor_service.vmq,
+                    "create_order",
+                    AsyncMock(
+                        return_value={
+                            "order_no": "V3",
+                            "amount": "1.00",
+                            "pay_url": "https://pay/3",
+                            "status": "pending",
+                        }
+                    ),
+                ):
+                    third = anon.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 1, "pay_type": "wechat", "guest_id": "g-2"},
+                        headers={"x-forwarded-for": "10.31.0.3"},
+                    )
+                third_no = third.json()["data"]["out_trade_no"]
+                with patch.object(
+                    sponsor_service.vmq,
+                    "get_order",
+                    AsyncMock(return_value={"status": "expired"}),
+                ):
+                    expired = anon.get(
+                        f"/api/sponsor/orders/{third_no}", params={"guest_id": "g-2"}
+                    )
+                self.assertEqual(expired.json()["data"]["status"], "expired")
+                self.assertFalse(expired.json()["data"]["sponsored"])
+                self.assertEqual(
+                    asyncio.run(
+                        db.fetchone(
+                            "SELECT COUNT(*) AS n FROM sponsor_passes WHERE subject_id = 'g-2'"
+                        )
+                    )["n"],
+                    0,
+                )
+
+                # 登录用户订单：只允许本人访问；paid 发 user pass
+                with patch.object(
+                    sponsor_service.vmq,
+                    "create_order",
+                    AsyncMock(
+                        return_value={
+                            "order_no": "V4",
+                            "amount": "1.00",
+                            "pay_url": "https://pay/4",
+                            "status": "pending",
+                        }
+                    ),
+                ):
+                    user_order = user_client.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 1, "pay_type": "wechat", "guest_id": "g-user"},
+                        headers={"x-forwarded-for": "10.31.0.4"},
+                    )
+                self.assertEqual(user_order.status_code, 200, user_order.text)
+                user_order_no = user_order.json()["data"]["out_trade_no"]
+                row = asyncio.run(
+                    db.fetchone(
+                        "SELECT user_id, guest_id FROM sponsor_orders WHERE out_trade_no = ?",
+                        (user_order_no,),
+                    )
+                )
+                self.assertEqual(int(row["user_id"]), int(user["id"]))
+                self.assertEqual(row["guest_id"], "g-user")
+                self.assertEqual(
+                    anon.get(
+                        f"/api/sponsor/orders/{user_order_no}",
+                        params={"guest_id": "g-user"},
+                    ).status_code,
+                    404,
+                )
+                with patch.object(
+                    sponsor_service.vmq,
+                    "get_order",
+                    AsyncMock(return_value={"status": "paid"}),
+                ):
+                    user_paid = user_client.get(f"/api/sponsor/orders/{user_order_no}")
+                self.assertEqual(user_paid.status_code, 200, user_paid.text)
+                self.assertTrue(user_paid.json()["data"]["sponsored"])
+                user_pass = asyncio.run(
+                    db.fetchone(
+                        "SELECT * FROM sponsor_passes WHERE subject_type = 'user' AND subject_id = ?",
+                        (str(user["id"]),),
+                    )
+                )
+                self.assertIsNotNone(user_pass)
+                self.assertGreaterEqual(int(user_pass["expire_at"]), now + 30 * 86400 - 5)
+
+                user_status = user_client.get("/api/sponsor/status")
+                self.assertEqual(user_status.status_code, 200, user_status.text)
+                ub = user_status.json()["data"]
+                self.assertTrue(ub["logged_in"])
+                self.assertTrue(ub["sponsored"])
+                self.assertEqual(ub["subject_type"], "user")
+                self.assertEqual(ub["days_left"], 30)
+
+                # 已过期 pass 续期从 now 起算
+                asyncio.run(
+                    db.execute(
+                        "INSERT INTO sponsor_passes (subject_type, subject_id, order_no, "
+                        "start_at, expire_at, created_at) VALUES ('guest', 'g-old', 'old', ?, ?, ?)",
+                        (now - 200000, now - 100000, now - 200000),
+                    )
+                )
+                renewed_expire = asyncio.run(
+                    sponsor_service.grant_pass("guest", "g-old", "new", 30)
+                )
+                self.assertGreaterEqual(renewed_expire, now + 30 * 86400 - 5)
+                self.assertLessEqual(renewed_expire, now + 30 * 86400 + 10)
+
+                # 订单不存在 → 404
+                self.assertEqual(
+                    anon.get(
+                        "/api/sponsor/orders/NOPE", params={"guest_id": "g-1"}
+                    ).status_code,
+                    404,
+                )
+            finally:
+                anon.close()
+                user_client.close()
+
+    def test_callback_signature_idempotency_and_post(self) -> None:
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+        from app.services import settings as settings_service
+        from app.services import sponsor as sponsor_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db.configure(Path(tmp) / "sponsor-callback.db")
+            db.init_schema()
+            secret = "cb-secret"
+            asyncio.run(
+                settings_service.set_many(
+                    {
+                        "sponsor_amounts": [1, 3],
+                        "sponsor_pay_types": ["wechat"],
+                        "sponsor_days": 30,
+                        "sponsor_free_songs": 3,
+                        "vmq_base_url": "https://vmq.example.com",
+                        "vmq_app_id": "app-1",
+                        "vmq_app_secret": secret,
+                    }
+                )
+            )
+            now = int(time.time())
+            client = TestClient(app)
+            try:
+                # 请求 1.00，VMQ 实际应付 1.01
+                with patch.object(
+                    sponsor_service.vmq,
+                    "create_order",
+                    AsyncMock(
+                        return_value={
+                            "order_no": "V1",
+                            "amount": "1.01",
+                            "pay_url": "https://pay/1",
+                            "status": "pending",
+                        }
+                    ),
+                ):
+                    created = client.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 1, "pay_type": "wechat", "guest_id": "g-cb"},
+                        headers={"x-forwarded-for": "10.32.0.1"},
+                    )
+                self.assertEqual(created.status_code, 200, created.text)
+                order_no = created.json()["data"]["out_trade_no"]
+                actual = "1.01"
+
+                def callback_params(price: str, sign_override: str | None = None) -> dict:
+                    param = f"sponsor:{order_no}"
+                    base = f"{order_no}{param}1{price}{price}{secret}"
+                    sign = (
+                        hashlib.md5(base.encode("utf-8")).hexdigest()
+                        if sign_override is None
+                        else sign_override
+                    )
+                    return {
+                        "payId": order_no,
+                        "param": param,
+                        "type": "1",
+                        "price": price,
+                        "reallyPrice": price,
+                        "sign": sign,
+                        "tradeNo": "T1",
+                        "tradeStatus": "TRADE_SUCCESS",
+                    }
+
+                # 验签失败 → 400，订单仍 pending
+                bad_sign = client.get(
+                    "/api/sponsor/callback",
+                    params=callback_params(actual, sign_override="deadbeef"),
+                    headers={"x-forwarded-for": "10.32.0.2"},
+                )
+                self.assertEqual(bad_sign.status_code, 400, bad_sign.text)
+                self.assertNotEqual(bad_sign.text, "success")
+                self.assertEqual(
+                    asyncio.run(
+                        db.fetchone(
+                            "SELECT status FROM sponsor_orders WHERE out_trade_no = ?",
+                            (order_no,),
+                        )
+                    )["status"],
+                    "pending",
+                )
+
+                # 金额不符（签名本身正确，但 price 用的是请求原价）→ 400
+                wrong_price = client.get(
+                    "/api/sponsor/callback",
+                    params=callback_params("1.00"),
+                    headers={"x-forwarded-for": "10.32.0.3"},
+                )
+                self.assertEqual(wrong_price.status_code, 400, wrong_price.text)
+                self.assertEqual(
+                    asyncio.run(
+                        db.fetchone(
+                            "SELECT status FROM sponsor_orders WHERE out_trade_no = ?",
+                            (order_no,),
+                        )
+                    )["status"],
+                    "pending",
+                )
+
+                # 正确回调 → success，落 paid + 发 pass
+                ok = client.get(
+                    "/api/sponsor/callback",
+                    params=callback_params(actual),
+                    headers={"x-forwarded-for": "10.32.0.4"},
+                )
+                self.assertEqual(ok.status_code, 200, ok.text)
+                self.assertEqual(ok.text, "success")
+                row = asyncio.run(
+                    db.fetchone(
+                        "SELECT * FROM sponsor_orders WHERE out_trade_no = ?", (order_no,)
+                    )
+                )
+                self.assertEqual(row["status"], "paid")
+                self.assertGreater(int(row["paid_at"]), 0)
+                pass_row = asyncio.run(
+                    db.fetchone(
+                        "SELECT * FROM sponsor_passes WHERE subject_type = 'guest' AND subject_id = 'g-cb'"
+                    )
+                )
+                self.assertIsNotNone(pass_row)
+                first_expire = int(pass_row["expire_at"])
+                self.assertGreaterEqual(first_expire, now + 30 * 86400 - 5)
+
+                # 重复回调幂等：仍 success，pass 不重复续期
+                dup = client.get(
+                    "/api/sponsor/callback",
+                    params=callback_params(actual),
+                    headers={"x-forwarded-for": "10.32.0.5"},
+                )
+                self.assertEqual(dup.status_code, 200, dup.text)
+                self.assertEqual(dup.text, "success")
+                pass_after = asyncio.run(
+                    db.fetchone(
+                        "SELECT expire_at FROM sponsor_passes WHERE subject_type = 'guest' AND subject_id = 'g-cb'"
+                    )
+                )
+                self.assertEqual(int(pass_after["expire_at"]), first_expire)
+
+                # 未知订单（签名正确）→ 400
+                unknown_params = callback_params(actual)
+                unknown_params["payId"] = "SP_UNKNOWN"
+                unknown_params["sign"] = hashlib.md5(
+                    f"SP_UNKNOWNsponsor:SP_UNKNOWN1{actual}{actual}{secret}".encode("utf-8")
+                ).hexdigest()
+                unknown = client.get(
+                    "/api/sponsor/callback",
+                    params=unknown_params,
+                    headers={"x-forwarded-for": "10.32.0.6"},
+                )
+                self.assertEqual(unknown.status_code, 400, unknown.text)
+
+                # POST 兼容（x-www-form-urlencoded）回调
+                with patch.object(
+                    sponsor_service.vmq,
+                    "create_order",
+                    AsyncMock(
+                        return_value={
+                            "order_no": "V2",
+                            "amount": "3.00",
+                            "pay_url": "https://pay/2",
+                            "status": "pending",
+                        }
+                    ),
+                ):
+                    second = client.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 3, "pay_type": "wechat", "guest_id": "g-cb2"},
+                        headers={"x-forwarded-for": "10.32.0.7"},
+                    )
+                second_no = second.json()["data"]["out_trade_no"]
+                params2 = {
+                    "payId": second_no,
+                    "param": f"sponsor:{second_no}",
+                    "type": "1",
+                    "price": "3.00",
+                    "reallyPrice": "3.00",
+                }
+                params2["sign"] = hashlib.md5(
+                    f"{second_no}{params2['param']}1{params2['price']}{params2['reallyPrice']}{secret}".encode(
+                        "utf-8"
+                    )
+                ).hexdigest()
+                posted = client.post(
+                    "/api/sponsor/callback",
+                    data=params2,
+                    headers={"x-forwarded-for": "10.32.0.8"},
+                )
+                self.assertEqual(posted.status_code, 200, posted.text)
+                self.assertEqual(posted.text, "success")
+                self.assertEqual(
+                    asyncio.run(
+                        db.fetchone(
+                            "SELECT status FROM sponsor_orders WHERE out_trade_no = ?",
+                            (second_no,),
+                        )
+                    )["status"],
+                    "paid",
+                )
+
+                # 先由查询落 paid，再收到回调 → 不重复发 pass
+                with patch.object(
+                    sponsor_service.vmq,
+                    "create_order",
+                    AsyncMock(
+                        return_value={
+                            "order_no": "V3",
+                            "amount": "1.00",
+                            "pay_url": "https://pay/3",
+                            "status": "pending",
+                        }
+                    ),
+                ):
+                    third = client.post(
+                        "/api/sponsor/orders",
+                        json={"amount": 1, "pay_type": "wechat", "guest_id": "g-cb3"},
+                        headers={"x-forwarded-for": "10.32.0.9"},
+                    )
+                third_no = third.json()["data"]["out_trade_no"]
+                with patch.object(
+                    sponsor_service.vmq,
+                    "get_order",
+                    AsyncMock(return_value={"status": "paid"}),
+                ):
+                    paid_by_query = client.get(
+                        f"/api/sponsor/orders/{third_no}", params={"guest_id": "g-cb3"}
+                    )
+                self.assertEqual(paid_by_query.json()["data"]["status"], "paid")
+                query_expire = int(
+                    asyncio.run(
+                        db.fetchone(
+                            "SELECT expire_at FROM sponsor_passes WHERE subject_type = 'guest' AND subject_id = 'g-cb3'"
+                        )
+                    )["expire_at"]
+                )
+                p3 = {
+                    "payId": third_no,
+                    "param": f"sponsor:{third_no}",
+                    "type": "1",
+                    "price": "1.00",
+                    "reallyPrice": "1.00",
+                }
+                p3["sign"] = hashlib.md5(
+                    f"{third_no}{p3['param']}1{p3['price']}{p3['reallyPrice']}{secret}".encode(
+                        "utf-8"
+                    )
+                ).hexdigest()
+                late = client.get(
+                    "/api/sponsor/callback",
+                    params=p3,
+                    headers={"x-forwarded-for": "10.32.0.10"},
+                )
+                self.assertEqual(late.status_code, 200, late.text)
+                self.assertEqual(late.text, "success")
+                self.assertEqual(
+                    int(
+                        asyncio.run(
+                            db.fetchone(
+                                "SELECT expire_at FROM sponsor_passes WHERE subject_type = 'guest' AND subject_id = 'g-cb3'"
+                            )
+                        )["expire_at"]
+                    ),
+                    query_expire,
+                )
+            finally:
+                client.close()
+
+    def test_vmq_hmac_signature_and_headers(self) -> None:
+        from unittest.mock import patch
+
+        from app.services import vmq
+
+        self.assertEqual(
+            vmq.EMPTY_BODY_SHA256,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        )
+        body = b'{"a":1}'
+        expected = hmac.new(
+            b"secret",
+            f"POST\n/open/v1/orders\n1700000000\nnonce123\n{hashlib.sha256(body).hexdigest()}".encode(
+                "utf-8"
+            ),
+            hashlib.sha256,
+        ).hexdigest()
+        self.assertEqual(
+            vmq.sign_message("POST", "/open/v1/orders", 1700000000, "nonce123", body, "secret"),
+            expected,
+        )
+
+        class FakeResponse:
+            status_code = 200
+
+            def __init__(self, payload: dict) -> None:
+                self.payload = payload
+
+            def json(self) -> dict:
+                return self.payload
+
+        class FakeAsyncClient:
+            calls: list[dict] = []
+
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def request(self, method, url, content=None, headers=None):
+                FakeAsyncClient.calls.append(
+                    {
+                        "method": method,
+                        "url": url,
+                        "content": content,
+                        "headers": dict(headers or {}),
+                    }
+                )
+                if method == "GET":
+                    return FakeResponse(
+                        {"order_no": "V1", "status": "paid", "amount": "1.00"}
+                    )
+                return FakeResponse(
+                    {
+                        "order_no": "V1",
+                        "out_trade_no": "ORDER1",
+                        "amount": "1.00",
+                        "pay_url": "https://pay/V1",
+                        "status": "pending",
+                    }
+                )
+
+        async def run() -> None:
+            FakeAsyncClient.calls = []
+            payload = {"out_trade_no": "ORDER1", "pay_type": "wechat", "amount": "1.00"}
+            with patch.object(vmq.httpx, "AsyncClient", FakeAsyncClient):
+                result = await vmq.create_order(
+                    "https://vmq.example.com/", "app-1", "secret", payload
+                )
+                self.assertEqual(result["order_no"], "V1")
+                call = FakeAsyncClient.calls[0]
+                self.assertEqual(call["method"], "POST")
+                self.assertEqual(call["url"], "https://vmq.example.com/open/v1/orders")
+                headers = call["headers"]
+                self.assertEqual(headers["X-VMQ-App-Id"], "app-1")
+                self.assertTrue(str(headers["X-VMQ-Timestamp"]).isdigit())
+                self.assertGreaterEqual(len(headers["X-VMQ-Nonce"]), 6)
+                self.assertEqual(json.loads(call["content"].decode("utf-8")), payload)
+                recomputed = vmq.sign_message(
+                    "POST",
+                    "/open/v1/orders",
+                    headers["X-VMQ-Timestamp"],
+                    headers["X-VMQ-Nonce"],
+                    call["content"],
+                    "secret",
+                )
+                self.assertEqual(headers["X-VMQ-Signature"], recomputed)
+
+                await vmq.get_order("https://vmq.example.com", "app-1", "secret", "ORDER1")
+                call = FakeAsyncClient.calls[1]
+                self.assertEqual(call["method"], "GET")
+                self.assertEqual(call["url"], "https://vmq.example.com/open/v1/orders/ORDER1")
+                self.assertIsNone(call["content"])
+                headers = call["headers"]
+                recomputed = vmq.sign_message(
+                    "GET",
+                    "/open/v1/orders/ORDER1",
+                    headers["X-VMQ-Timestamp"],
+                    headers["X-VMQ-Nonce"],
+                    b"",
+                    "secret",
+                )
+                self.assertEqual(headers["X-VMQ-Signature"], recomputed)
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":
