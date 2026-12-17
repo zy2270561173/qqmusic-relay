@@ -1301,75 +1301,18 @@ async function fetchBilibiliSubtitleById(
     cid = String(pages[0]?.cid || detail.cid || '');
   }
   if (!cid) return { bvid, cid: '', lrc: '', data: null };
-  const payload = await relay('/v1/bili/subtitle', { bvid, cid });
-  const data = findDeep(payload, 'data') || payload?.data || {};
-  return { bvid, cid, lrc: String(data.lrc || ''), data };
-}
-
-function decodeXmlEntities(text: string): string {
-  return text
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
-}
-
-function formatBiliTime(seconds: number): string {
-  const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  const minutes = Math.floor(safe / 60);
-  const rest = safe - minutes * 60;
-  return `${String(minutes).padStart(2, '0')}:${rest.toFixed(2).padStart(5, '0')}`;
-}
-
-/** B 站弹幕兜底：AI 字幕不存在时把弹幕按时间轴显示成歌词 */
-async function fetchBilibiliDanmakuById(
-  id: string,
-  queryBvid?: string,
-  queryCid?: string
-): Promise<{ lrc: string; count: number }> {
-  const ref = parseBilibiliId(id) || (await resolveBilibiliAid(id));
-  const bvid = String(
-    queryBvid || ref?.bvid || (/^BV[0-9A-Za-z]+$/.test(id.trim()) ? id.trim() : '')
-  ).trim();
-  let cid = String(queryCid || ref?.cid || '').trim();
-  if (!cid && bvid) {
+  let payload: any = null;
+  let data: any = {};
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const detailPayload = await relay(`/v1/bili/video/${encodeURIComponent(bvid)}`);
-      const detail = findDeep(detailPayload, 'data') || detailPayload?.data || {};
-      const pages = Array.isArray(detail.pages) ? detail.pages : [];
-      cid = String(pages[0]?.cid || detail.cid || '');
+      payload = await relay('/v1/bili/subtitle', { bvid, cid });
+      data = findDeep(payload, 'data') || payload?.data || {};
+      if (String(data.lrc || '')) break;
     } catch {
-      /* ignore */
+      /* 重试一次，避免 B 站字幕接口偶发超时导致误判无字幕 */
     }
   }
-  if (!cid) return { lrc: '', count: 0 };
-  try {
-    const response = await fetch(
-      `https://api.bilibili.com/x/v1/dm/list.so?oid=${encodeURIComponent(cid)}`,
-      {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-          Referer: 'https://www.bilibili.com/'
-        }
-      }
-    );
-    const xml = await response.text();
-    const items: Array<{ time: number; text: string }> = [];
-    const pattern = /<d\s+p="([^"]*)"[^>]*>([\s\S]*?)<\/d>/g;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(xml))) {
-      const parts = match[1].split(',');
-      const time = Number(parts[0]);
-      const text = decodeXmlEntities(match[2]).trim();
-      if (Number.isFinite(time) && time >= 0 && text) items.push({ time, text });
-    }
-    items.sort((a, b) => a.time - b.time);
-    const lines = items.slice(0, 500).map((item) => `[${formatBiliTime(item.time)}]${item.text}`);
-    return { lrc: lines.join('\n'), count: items.length };
-  } catch {
-    return { lrc: '', count: 0 };
-  }
+  return { bvid, cid, lrc: String(data?.lrc || ''), data };
 }
 
 function setupRoutes(appInstance: express.Application) {
@@ -2231,14 +2174,6 @@ function setupRoutes(appInstance: express.Application) {
           String(req.query.cid || '')
         );
         lrc = result.lrc;
-        if (!lrc) {
-          const danmaku = await fetchBilibiliDanmakuById(
-            id,
-            String(req.query.bvid || ''),
-            String(req.query.cid || '')
-          );
-          lrc = danmaku.lrc;
-        }
         trans = '';
       } else if (source === 'kugou') {
         const data = await relay('/v1/kugou/lyric', { id, decode: 1, fmt: 'lrc' });
