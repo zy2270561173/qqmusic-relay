@@ -1025,3 +1025,11 @@ Web 端（如 `http://<ip>:31888` 的本地页面 / 桌面外壳）通过 Cookie
 - 只有第一次 poll 会创建会话并写 Cookie；key 标记 used 后再次 poll 返回 404，不会再次登录
 - Cookie 属性与 `/api/login` 相同：`qr_session`、`HttpOnly`、`SameSite=Lax`、`Path=/`，有效期 `RELAY_SESSION_TTL`（默认 72 小时）
 - 未知 key 返回 404；过期 key 的 poll 返回 `status:"expired"`，confirm 返回 400
+
+
+## 13. 沄音赞助支付回调
+
+- 异步通知（VMQ GET/POST，兼容 POST）：`/api/sponsor/notify`（旧 `/api/sponsor/callback` 保留），验签成功后返回纯文本 `success`。
+- 同步跳转（VMQ 支付完成回跳）：`/api/sponsor/return`，验签后标记订单已支付并展示结果页，3 秒后返回沄音首页。
+- 下单时 `notify_url` / `return_url` 自动生成为上述地址（按请求的 X-Forwarded-Host/Proto 计算公网基址）。
+- 签名算法：`md5(payId + param + type + price + reallyPrice + 商户密钥)`，并核对 price 与订单实际应付金额。

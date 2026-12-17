@@ -20,7 +20,7 @@ const mirrorNote = ref('')
 const v = '5.25.0'
 const av = '5.24.0'
 const tvv = '5.7.0'
-const relayv = '0.12.0'
+const relayv = '0.12.1'
 
 const items = [
   {

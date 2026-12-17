@@ -444,8 +444,8 @@ async def create_order(
         "pay_type": pay,
         "amount": amount,
         "subject": subject,
-        "notify_url": f"{base}/api/sponsor/callback",
-        "return_url": f"{base}/",
+        "notify_url": f"{base}/api/sponsor/notify",
+        "return_url": f"{base}/api/sponsor/return",
         "attach": f"sponsor:{out_trade_no}",
         "expires_in": ORDER_TTL,
     }

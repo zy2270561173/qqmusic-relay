@@ -2644,8 +2644,9 @@ class SponsorVmqTests(unittest.TestCase):
                 self.assertEqual(payload["out_trade_no"], data["out_trade_no"])
                 self.assertEqual(payload["amount"], "1.00")
                 self.assertEqual(payload["pay_type"], "wechat")
-                self.assertEqual(payload["notify_url"], "http://testserver/api/sponsor/callback")
-                self.assertEqual(payload["return_url"], "http://testserver/")
+                self.assertEqual(payload["notify_url"], "http://testserver/api/sponsor/notify")
+                self.assertEqual(payload["return_url"], "http://testserver/api/sponsor/return")
+                # return_url now points to sync return endpoint
                 self.assertEqual(payload["attach"], f"sponsor:{data['out_trade_no']}")
                 self.assertEqual(payload["expires_in"], 600)
                 self.assertTrue(payload["subject"])
@@ -2678,9 +2679,9 @@ class SponsorVmqTests(unittest.TestCase):
                 self.assertEqual(proxied.status_code, 200, proxied.text)
                 payload = fake_create.await_args.args[3]
                 self.assertEqual(
-                    payload["notify_url"], "https://relay.example.com/api/sponsor/callback"
+                    payload["notify_url"], "https://relay.example.com/api/sponsor/notify"
                 )
-                self.assertEqual(payload["return_url"], "https://relay.example.com/")
+                self.assertEqual(payload["return_url"], "https://relay.example.com/api/sponsor/return")
 
                 # guest_id 缺省回退 IP
                 fake_create.reset_mock()
