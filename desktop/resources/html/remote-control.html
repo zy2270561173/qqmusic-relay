@@ -8473,7 +8473,7 @@
           if (songId === null) {
             if (state.lyric.songId !== null) loadLyric(null);
           } else if (String(songId) !== String(state.lyric.songId || '')) {
-            loadLyric(songId);
+            loadLyric(songId, songSource(song));
           }
         }
 
@@ -8850,7 +8850,7 @@
           return false;
         }
 
-        async function loadLyric(songId) {
+        async function loadLyric(songId, source) {
           var requestId = state.lyric.requestId + 1;
           state.lyric.requestId = requestId;
           state.lyric.songId = songId || null;
@@ -8865,7 +8865,9 @@
           renderLyric([], 'loading');
 
           try {
-            var data = await api('/api/lyric?id=' + encodeURIComponent(songId));
+            var data = await api(
+              '/api/lyric?id=' + encodeURIComponent(songId) + '&source=' + encodeURIComponent(source || '')
+            );
             if (requestId !== state.lyric.requestId) return;
             var lrcText = (data && data.lrc && data.lrc.lyric) || (data && data.lyric) || '';
             var transText = (data && data.tlyric && data.tlyric.lyric) || '';

@@ -1364,7 +1364,10 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     const id = String(req.query.id || '').trim();
     if (!id) return res.status(400).json({ error: '缺少歌曲 id', lrc: { lyric: '' }, tlyric: { lyric: '' } });
     try {
-      const response = await fetch(`${getAdapterBaseUrl()}/lyric/new?id=${encodeURIComponent(id)}`);
+      const source = String(req.query.source || '').trim();
+      const response = await fetch(
+        `${getAdapterBaseUrl()}/lyric/new?id=${encodeURIComponent(id)}&source=${encodeURIComponent(source)}`
+      );
       const data: any = await response.json();
       res.json(data);
     } catch (error) {
