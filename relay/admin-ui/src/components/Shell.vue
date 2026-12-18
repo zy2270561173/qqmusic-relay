@@ -21,6 +21,7 @@ const items = [
   { path: '/docs', label: '对接文档', glyph: '❐' },
   { path: '/logs', label: '请求日志', glyph: '≣' },
   { path: '/settings', label: '系统设置', glyph: '⚙' },
+  { path: '/qiniu', label: '七牛云 OSS', glyph: '☁' },
 ]
 
 const active = computed(() => route.path)

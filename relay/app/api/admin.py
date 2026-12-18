@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import __version__, db
@@ -26,6 +26,7 @@ from ..models import (
     PasswordBody,
     QrBody,
     ResetPasswordBody,
+    QiniuBody,
     SettingsBody,
     SmtpTestBody,
     SponsorBody,
@@ -41,7 +42,7 @@ from ..relay.qq import relay
 from ..security import create_session, delete_session, login_guard, verify_password
 from ..services import announcement as announcement_service
 from ..services import feedback as feedback_service
-from ..services import mailer, request_log
+from ..services import mailer, qiniu as qiniu_service, request_log
 from ..services import qr as qr_service
 from ..services import settings as settings_service
 from ..services import sponsor as sponsor_service
@@ -364,7 +365,7 @@ async def get_settings_view(_: dict = Depends(admin_user)) -> dict[str, Any]:
 @router.put("/settings")
 async def update_settings(body: SettingsBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
     values = dict(body.values)
-    for secret_key in ("smtp_password", "vmq_app_secret"):
+    for secret_key in ("smtp_password", "vmq_app_secret", "qiniu_access_key", "qiniu_secret_key"):
         if values.get(secret_key) == "********":
             values.pop(secret_key, None)
     await settings_service.set_many(values)
@@ -627,3 +628,95 @@ async def system_backup(_: dict = Depends(admin_user)) -> FileResponse:
     for old in files[:-5]:
         old.unlink(missing_ok=True)
     return FileResponse(str(target), filename=target.name, media_type="application/octet-stream")
+
+
+# ---------------------------------------------------------------- 七牛云 OSS
+
+
+async def _qiniu_view() -> dict[str, Any]:
+    data = await settings_service.get_all()
+    access = str(data.get("qiniu_access_key") or "")
+    secret = str(data.get("qiniu_secret_key") or "")
+    return {
+        "enabled": bool(data.get("qiniu_enabled", False)),
+        "access_key": "********" if access else "",
+        "secret_key": "********" if secret else "",
+        "bucket": str(data.get("qiniu_bucket") or ""),
+        "domain": str(data.get("qiniu_domain") or ""),
+        "region": str(data.get("qiniu_region") or "z0"),
+        "prefix": str(data.get("qiniu_prefix") or "yunyin/"),
+        "upload_host": str(data.get("qiniu_upload_host") or ""),
+        "ready": bool(
+            data.get("qiniu_enabled")
+            and access
+            and secret
+            and data.get("qiniu_bucket")
+            and data.get("qiniu_domain")
+        ),
+    }
+
+
+@router.get("/qiniu")
+async def get_qiniu_config(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    return {"code": 0, "data": await _qiniu_view()}
+
+
+@router.put("/qiniu")
+async def update_qiniu_config(body: QiniuBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    if body.enabled is not None:
+        values["qiniu_enabled"] = bool(body.enabled)
+    if body.access_key is not None:
+        value = body.access_key.strip()
+        if value and value != "********":
+            values["qiniu_access_key"] = value[:256]
+    if body.secret_key is not None:
+        value = body.secret_key.strip()
+        if value and value != "********":
+            values["qiniu_secret_key"] = value[:256]
+    if body.bucket is not None:
+        values["qiniu_bucket"] = body.bucket.strip()[:128]
+    if body.domain is not None:
+        values["qiniu_domain"] = qiniu_service.normalize_domain(body.domain)[:256]
+    if body.region is not None:
+        region = body.region.strip().lower() or "z0"
+        if region not in qiniu_service.REGIONS:
+            raise BadRequest("七牛区域仅支持 z0/z1/z2/na0/as0")
+        values["qiniu_region"] = region
+    if body.prefix is not None:
+        values["qiniu_prefix"] = body.prefix.strip().strip("/")[:128]
+    if body.upload_host is not None:
+        host = body.upload_host.strip()
+        if host and not host.startswith(("http://", "https://")):
+            host = "https://" + host
+        values["qiniu_upload_host"] = host[:256]
+    if values:
+        await settings_service.set_many(values)
+    return {"code": 0, "data": await _qiniu_view()}
+
+
+@router.post("/qiniu/upload")
+async def qiniu_upload(
+    file: UploadFile = File(...),
+    key: str = Form(""),
+    prefix: str = Form(""),
+    _: dict = Depends(admin_user),
+) -> dict[str, Any]:
+    body = await file.read()
+    data = await settings_service.get_all()
+    final_key = (key or "").strip() or qiniu_service.normalize_key(
+        prefix.strip() or str(data.get("qiniu_prefix") or "yunyin/"),
+        file.filename or "upload.bin",
+    )
+    result = await qiniu_service.upload_bytes(
+        final_key, body, file.filename or final_key.rsplit("/", 1)[-1], file.content_type or "application/octet-stream"
+    )
+    return {"code": 0, "data": result}
+
+
+@router.post("/qiniu/test")
+async def qiniu_test(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    payload = f"yunyin qiniu test {int(time.time())}\n".encode("utf-8")
+    key = f"yunyin/test-{int(time.time())}.txt"
+    result = await qiniu_service.upload_bytes(key, payload, "test.txt", "text/plain")
+    return {"code": 0, "data": result}

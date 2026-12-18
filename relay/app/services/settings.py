@@ -49,9 +49,18 @@ DEFAULTS: dict[str, Any] = {
     "netease_enabled": True,
     "kugou_api_base": "",
     "kugou_enabled": True,
+    # 七牛云 OSS（后续用于上传 App 包等）
+    "qiniu_enabled": False,
+    "qiniu_access_key": "",
+    "qiniu_secret_key": "",
+    "qiniu_bucket": "",
+    "qiniu_domain": "",
+    "qiniu_region": "z0",
+    "qiniu_prefix": "yunyin/",
+    "qiniu_upload_host": "",
 }
 
-SENSITIVE_KEYS = {"smtp_password", "vmq_app_secret"}
+SENSITIVE_KEYS = {"smtp_password", "vmq_app_secret", "qiniu_access_key", "qiniu_secret_key"}
 
 
 async def ensure_defaults() -> None:

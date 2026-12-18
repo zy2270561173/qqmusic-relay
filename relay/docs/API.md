@@ -1033,3 +1033,15 @@ Web 端（如 `http://<ip>:31888` 的本地页面 / 桌面外壳）通过 Cookie
 - 同步跳转（VMQ 支付完成回跳）：`/api/sponsor/return`，验签后标记订单已支付并展示结果页，3 秒后返回沄音首页。
 - 下单时 `notify_url` / `return_url` 自动生成为上述地址（按请求的 X-Forwarded-Host/Proto 计算公网基址）。
 - 签名算法：`md5(payId + param + type + price + reallyPrice + 商户密钥)`，并核对 price 与订单实际应付金额。
+
+
+## 14. 七牛云 OSS（管理台）
+
+管理台需管理员登录。
+
+- `GET /admin/api/qiniu`：返回 enabled、access_key/secret_key（掩码）、bucket、domain、region、prefix、upload_host、ready
+- `PUT /admin/api/qiniu`：配置七牛云；AccessKey/SecretKey 留空或 ******** 表示不修改；region 支持 z0/z1/z2/na0/as0
+- `POST /admin/api/qiniu/upload`：multipart/form-data，字段 `file`，可选 `key`、`prefix`；返回 key、url、hash、size
+- `POST /admin/api/qiniu/test`：上传一个小测试文件验证配置
+
+配置项：qiniu_enabled、qiniu_access_key、qiniu_secret_key、qiniu_bucket、qiniu_domain、qiniu_region、qiniu_prefix、qiniu_upload_host。上传默认按 `qiniu_prefix/文件名` 生成 key，公开地址使用 qiniu_domain。

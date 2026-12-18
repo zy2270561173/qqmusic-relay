@@ -120,6 +120,19 @@ class SponsorBody(BaseModel):
     vmq_app_secret: str | None = None
 
 
+class QiniuBody(BaseModel):
+    """七牛云 OSS 配置（未传字段保留现值）。"""
+
+    enabled: bool | None = None
+    access_key: str | None = None
+    secret_key: str | None = None
+    bucket: str | None = None
+    domain: str | None = None
+    region: str | None = None
+    prefix: str | None = None
+    upload_host: str | None = None
+
+
 class SponsorOrderBody(BaseModel):
     amount: Any = None
     pay_type: str = ""

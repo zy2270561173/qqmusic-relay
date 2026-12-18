@@ -23,6 +23,7 @@ const routes = [
   { path: '/docs', component: () => import('./views/DocsView.vue') },
   { path: '/logs', component: () => import('./views/LogsView.vue') },
   { path: '/settings', component: () => import('./views/SettingsView.vue') },
+  { path: '/qiniu', component: () => import('./views/QiniuView.vue') },
   { path: '/profile', component: () => import('./views/ProfileView.vue') },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
