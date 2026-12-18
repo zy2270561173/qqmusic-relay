@@ -12,6 +12,8 @@ interface QiniuConfig {
   region: string
   prefix: string
   upload_host: string
+  private: boolean
+  url_ttl: number
   ready: boolean
 }
 
@@ -24,6 +26,8 @@ const form = reactive({
   region: 'z0',
   prefix: 'yunyin/',
   upload_host: '',
+  private: true,
+  url_ttl: 604800,
 })
 const loaded = reactive({ accessConfigured: false, secretConfigured: false })
 const ready = ref(false)
@@ -55,6 +59,8 @@ function apply(data: QiniuConfig) {
   form.region = String(data.region || 'z0')
   form.prefix = String(data.prefix || 'yunyin/')
   form.upload_host = String(data.upload_host || '')
+  form.private = data.private !== false
+  form.url_ttl = Number(data.url_ttl || 604800)
   ready.value = Boolean(data.ready)
 }
 
@@ -80,6 +86,8 @@ async function save() {
       region: form.region,
       prefix: form.prefix.trim(),
       upload_host: form.upload_host.trim(),
+      private: form.private,
+      url_ttl: Number(form.url_ttl) || 604800,
     }
     if (form.access_key.trim()) payload.access_key = form.access_key.trim()
     if (form.secret_key.trim()) payload.secret_key = form.secret_key.trim()
@@ -188,7 +196,15 @@ onMounted(load)
           </label>
           <label class="field">
             <span class="label">自定义上传域名（可选）</span>
-            <input v-model="form.upload_host" class="input" placeholder="https://upload.qiniup.com" />
+            <input v-model="form.upload_host" class="input" placeholder="https://up.qiniup.com" />
+          </label>
+          <label class="row" style="align-items: center; margin-top: 6px">
+            <input v-model="form.private" type="checkbox" />
+            <span class="label" style="margin: 0">私有空间（返回带 token 的签名下载链接）</span>
+          </label>
+          <label class="field">
+            <span class="label">签名链接有效期（秒）</span>
+            <input v-model.number="form.url_ttl" class="input" type="number" min="60" />
           </label>
         </div>
       </div>

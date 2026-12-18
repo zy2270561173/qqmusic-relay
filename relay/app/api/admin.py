@@ -646,6 +646,8 @@ async def _qiniu_view() -> dict[str, Any]:
         "region": str(data.get("qiniu_region") or "z0"),
         "prefix": str(data.get("qiniu_prefix") or "yunyin/"),
         "upload_host": str(data.get("qiniu_upload_host") or ""),
+        "private": bool(data.get("qiniu_private", True)),
+        "url_ttl": int(data.get("qiniu_url_ttl") or 604800),
         "ready": bool(
             data.get("qiniu_enabled")
             and access
@@ -690,6 +692,13 @@ async def update_qiniu_config(body: QiniuBody, _: dict = Depends(admin_user)) ->
         if host and not host.startswith(("http://", "https://")):
             host = "https://" + host
         values["qiniu_upload_host"] = host[:256]
+    if body.private is not None:
+        values["qiniu_private"] = bool(body.private)
+    if body.url_ttl is not None:
+        ttl = int(body.url_ttl)
+        if ttl < 60 or ttl > 31536000:
+            raise BadRequest("链接有效期需在 60 秒到 365 天之间")
+        values["qiniu_url_ttl"] = ttl
     if values:
         await settings_service.set_many(values)
     return {"code": 0, "data": await _qiniu_view()}

@@ -59,6 +59,19 @@ def public_url(domain: str, key: str) -> str:
     return f"{base}/{quote(key, safe='/')}" if base else ""
 
 
+def signed_download_url(
+    domain: str, key: str, access_key: str, secret_key: str, ttl: int = 604800
+) -> tuple[str, int]:
+    """七牛私有空间下载签名：base?e=deadline&token=AccessKey:urlsafe_hmac_sha1(full_url_with_e)。"""
+    base = public_url(domain, key)
+    if not base:
+        return "", 0
+    deadline = int(time.time()) + max(60, int(ttl))
+    url_with_e = f"{base}?e={deadline}"
+    sign = _b64(hmac.new(secret_key.encode("utf-8"), url_with_e.encode("utf-8"), hashlib.sha1).digest())
+    return f"{url_with_e}&token={access_key}:{sign}", deadline
+
+
 def upload_host(region: str, custom: str = "") -> str:
     value = str(custom or "").strip().rstrip("/")
     if value:
@@ -135,10 +148,20 @@ async def upload_bytes(key: str, content: bytes, filename: str, content_type: st
         message = payload.get("error") or response_text or f"HTTP {response_status}"
         raise ServiceUnavailable(f"七牛云上传失败：{message}")
     uploaded_key = str(payload.get("key") or key)
+    unsigned = public_url(domain, uploaded_key)
+    private = bool(data.get("qiniu_private", True))
+    ttl = int(data.get("qiniu_url_ttl") or 604800)
+    if private:
+        url, expires_at = signed_download_url(domain, uploaded_key, access, secret, ttl)
+    else:
+        url, expires_at = unsigned, 0
     return {
         "key": uploaded_key,
         "hash": str(payload.get("hash") or ""),
-        "url": public_url(domain, uploaded_key),
+        "url": url,
+        "unsigned_url": unsigned,
+        "private": private,
+        "expires_at": expires_at,
         "size": len(content),
         "bucket": bucket,
         "host": host,

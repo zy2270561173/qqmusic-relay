@@ -58,6 +58,8 @@ DEFAULTS: dict[str, Any] = {
     "qiniu_region": "z0",
     "qiniu_prefix": "yunyin/",
     "qiniu_upload_host": "",
+    "qiniu_private": True,
+    "qiniu_url_ttl": 604800,
 }
 
 SENSITIVE_KEYS = {"smtp_password", "vmq_app_secret", "qiniu_access_key", "qiniu_secret_key"}

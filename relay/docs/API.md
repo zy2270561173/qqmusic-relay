@@ -1045,3 +1045,11 @@ Web 端（如 `http://<ip>:31888` 的本地页面 / 桌面外壳）通过 Cookie
 - `POST /admin/api/qiniu/test`：上传一个小测试文件验证配置
 
 配置项：qiniu_enabled、qiniu_access_key、qiniu_secret_key、qiniu_bucket、qiniu_domain、qiniu_region、qiniu_prefix、qiniu_upload_host。上传默认按 `qiniu_prefix/文件名` 生成 key，公开地址使用 qiniu_domain。
+
+
+### 七牛私有空间签名链接
+
+- `qiniu_private`（默认 true）：上传接口返回带 `?e=deadline&token=AccessKey:签名` 的私有下载链接；公有空间可关闭
+- `qiniu_url_ttl`（默认 604800 秒）：签名链接有效期
+- 签名算法：`urlsafe_base64(HMAC-SHA1(secretKey, 文件URL + "?e=" + deadline))`，token 为 `AccessKey:签名`
+- 上传响应同时包含 `unsigned_url`、`private`、`expires_at`

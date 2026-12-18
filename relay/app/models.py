@@ -131,6 +131,8 @@ class QiniuBody(BaseModel):
     region: str | None = None
     prefix: str | None = None
     upload_host: str | None = None
+    private: bool | None = None
+    url_ttl: int | None = None
 
 
 class SponsorOrderBody(BaseModel):
