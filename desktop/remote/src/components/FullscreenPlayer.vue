@@ -39,6 +39,29 @@ function isCurrentQueue(index: number): boolean {
   return index === currentQueueIndex.value && currentQueueIndex.value >= 0;
 }
 
+const requester = computed(() => {
+  const entry = currentQueueIndex.value >= 0 ? state.queue[currentQueueIndex.value] : null;
+  return String(
+    (entry && (entry as any).requester) ||
+      (song.value && ((song.value as any).requester || (song.value as any).requestedBy)) ||
+      ''
+  ).trim();
+});
+
+const upcoming = computed(() => {
+  const queue = state.queue;
+  if (!queue.length) return [] as Array<any>;
+  const start = Math.max(0, currentQueueIndex.value);
+  const result: Array<any> = [];
+  for (let offset = 1; offset <= queue.length && result.length < 3; offset += 1) {
+    const index = (start + offset) % queue.length;
+    const item = queue[index];
+    if (!item || isCurrentQueue(index)) continue;
+    result.push({ ...item, index });
+  }
+  return result;
+});
+
 const background = computed(() => state.appearance.background);
 const hasCustomBackground = computed(() => {
   const bg = background.value;
@@ -114,7 +137,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           </div>
 
           <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:gap-6">
-            <div class="flex flex-col justify-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl md:p-5">
+            <div class="flex flex-col justify-between gap-4 rounded-3xl border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl md:p-5">
               <div class="flex items-center gap-4 md:flex-col md:items-start md:gap-5">
                 <CoverImage
                   :src="cover"
@@ -130,6 +153,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                   </div>
                   <h2 class="line-clamp-2 text-2xl font-bold leading-tight md:text-3xl">{{ title }}</h2>
                   <p class="mt-1.5 truncate text-sm text-white/55">{{ artist }}</p>
+                  <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-white/55">
+                    <span class="rounded-full border border-white/10 bg-white/10 px-2 py-0.5">
+                      {{ requester ? `${requester} 点歌` : '网页点歌' }}
+                    </span>
+                    <span v-if="state.queue.length" class="text-white/35">
+                      队列共 {{ state.queue.length }} 首
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -194,6 +225,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                     <use href="#i-repeat"></use>
                   </svg>
                 </button>
+              </div>
+
+              <div class="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                <div class="mb-2 flex items-center justify-between gap-2 text-[11px] text-white/55">
+                  <span class="font-semibold">接下来播放</span>
+                  <span class="text-white/35">{{ upcoming.length ? `${upcoming.length} 首` : '队列待补充' }}</span>
+                </div>
+                <div v-if="upcoming.length" class="space-y-1.5">
+                  <button
+                    v-for="item in upcoming"
+                    :key="String(item.id) + '-' + item.index"
+                    type="button"
+                    class="flex w-full min-w-0 items-center gap-2 rounded-xl p-1.5 text-left transition-colors duration-200 hover:bg-white/10 active:scale-[0.99]"
+                    :title="'直接播放：' + (songName(item) || '')"
+                    @click="remote.playQueueItem(item.index)"
+                  >
+                    <CoverImage
+                      :src="songCover(item)"
+                      :alt="songName(item)"
+                      rounded="rounded-lg"
+                      class="h-9 w-9 shrink-0"
+                    />
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-xs font-medium text-white/85">{{ songName(item) || '未知歌曲' }}</span>
+                      <span class="mt-0.5 block truncate text-[10px] text-white/40">
+                        {{ songArtist(item) || '未知歌手' }}<template v-if="(item as any).requester"> · {{ (item as any).requester }} 点歌</template>
+                      </span>
+                    </span>
+                    <svg class="h-4 w-4 shrink-0 text-white/45" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                      <use href="#i-play"></use>
+                    </svg>
+                  </button>
+                </div>
+                <div v-else class="py-2 text-center text-[11px] text-white/40">队列暂时没有下一首，去点歌台点一首吧</div>
               </div>
             </div>
 
@@ -261,7 +326,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                           <span v-if="isCurrentQueue(index)" class="shrink-0 rounded-full bg-[var(--primary)] px-2 py-0.5 text-[9px] font-bold text-white">当前</span>
                         </div>
                         <div class="mt-0.5 truncate text-[10px] text-white/45">
-                          {{ songArtist(item) || '未知歌手' }}
+                          {{ songArtist(item) || '未知歌手' }}<template v-if="(item as any).requester"> · {{ (item as any).requester }} 点歌</template>
                         </div>
                       </div>
                       <button
