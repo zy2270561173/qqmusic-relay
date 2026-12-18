@@ -5,6 +5,7 @@ import EqualizerPanel from './EqualizerPanel.vue';
 import LyricsPanel from './LyricsPanel.vue';
 import SeekBar from './SeekBar.vue';
 import SourcePill from './SourcePill.vue';
+import { backgroundStyleFor } from '@/lib/appearance';
 import { songArtist, songCover, songName, songSource } from '@/lib/media';
 import { useRemote } from '@/composables/useRemote';
 
@@ -20,12 +21,19 @@ const artist = computed(() =>
 const cover = computed(() => (song.value ? songCover(song.value) : ''));
 const source = computed(() => (song.value ? songSource(song.value) : ''));
 
-const backdropStyle = computed(() => {
-  if (!cover.value) return {};
-  return {
-    backgroundImage: `url("${cover.value.replace(/"/g, '%22')}")`
-  };
+const background = computed(() => state.appearance.background);
+const hasCustomBackground = computed(() => {
+  const bg = background.value;
+  if (bg.mode === 'gradient') return true;
+  if (bg.mode === 'solid') return !!bg.color;
+  if (bg.mode === 'image' || bg.mode === 'upload') return !!bg.image;
+  return false;
 });
+const isPhotoBackground = computed(() => {
+  const bg = background.value;
+  return (bg.mode === 'image' || bg.mode === 'upload') && !!bg.image;
+});
+const customBackgroundStyle = computed(() => backgroundStyleFor(state.appearance));
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && state.fullscreen) {
@@ -44,15 +52,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       <div
         v-if="state.fullscreen"
         id="fullscreen-player"
-        class="fixed inset-0 z-[80] overflow-y-auto bg-zinc-950 text-white"
+        class="fixed inset-0 z-[80] overflow-y-auto text-white"
         role="dialog"
         aria-modal="true"
         aria-label="全屏播放"
       >
-        <div class="pointer-events-none absolute inset-0 opacity-35">
-          <div class="absolute inset-0 scale-110 bg-cover bg-center blur-3xl" :style="backdropStyle"></div>
-          <div class="absolute inset-0 bg-gradient-to-br from-emerald-950/80 via-zinc-950/85 to-sky-950/80"></div>
+        <!-- 透传远程页外观设置里的背景，而不是用纯黑/封面遮住 -->
+        <div
+          v-if="hasCustomBackground"
+          class="pointer-events-none absolute inset-0"
+          aria-hidden="true"
+          :style="customBackgroundStyle"
+        ></div>
+        <div v-else class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <div class="bg-orb absolute -left-24 -top-32 h-96 w-96 rounded-full bg-emerald-300/50"></div>
+          <div class="bg-orb absolute -right-24 top-1/4 h-[420px] w-[420px] rounded-full bg-sky-300/45"></div>
+          <div class="bg-orb absolute bottom-[-180px] left-1/3 h-[360px] w-[360px] rounded-full bg-amber-200/50"></div>
         </div>
+        <div
+          class="pointer-events-none absolute inset-0"
+          :class="isPhotoBackground ? 'bg-zinc-950/55' : 'bg-zinc-950/45'"
+          aria-hidden="true"
+        ></div>
 
         <div class="relative mx-auto flex min-h-full w-full max-w-[1500px] flex-col p-4 md:h-full md:min-h-0 md:overflow-hidden md:p-8">
           <div class="flex items-center justify-between gap-3 pb-4">
