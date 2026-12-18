@@ -1,0 +1,197 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import CoverImage from './CoverImage.vue';
+import EqualizerPanel from './EqualizerPanel.vue';
+import LyricsPanel from './LyricsPanel.vue';
+import SeekBar from './SeekBar.vue';
+import SourcePill from './SourcePill.vue';
+import { songArtist, songCover, songName, songSource } from '@/lib/media';
+import { useRemote } from '@/composables/useRemote';
+
+const remote = useRemote();
+const state = remote.state;
+const panel = ref<'lyrics' | 'eq'>('lyrics');
+
+const song = computed(() => state.currentSong);
+const title = computed(() => (song.value ? songName(song.value) || '未知歌曲' : '未在播放'));
+const artist = computed(() =>
+  song.value ? songArtist(song.value) || '未知歌手' : '在桌面端开始播放歌曲'
+);
+const cover = computed(() => (song.value ? songCover(song.value) : ''));
+const source = computed(() => (song.value ? songSource(song.value) : ''));
+
+const backdropStyle = computed(() => {
+  if (!cover.value) return {};
+  return {
+    backgroundImage: `url("${cover.value.replace(/"/g, '%22')}")`
+  };
+});
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && state.fullscreen) {
+    event.preventDefault();
+    remote.closeFullscreen();
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="modal-fade">
+      <div
+        v-if="state.fullscreen"
+        id="fullscreen-player"
+        class="fixed inset-0 z-[80] overflow-y-auto bg-zinc-950 text-white"
+        role="dialog"
+        aria-modal="true"
+        aria-label="全屏播放"
+      >
+        <div class="pointer-events-none absolute inset-0 opacity-35">
+          <div class="absolute inset-0 scale-110 bg-cover bg-center blur-3xl" :style="backdropStyle"></div>
+          <div class="absolute inset-0 bg-gradient-to-br from-emerald-950/80 via-zinc-950/85 to-sky-950/80"></div>
+        </div>
+
+        <div class="relative mx-auto flex min-h-full w-full max-w-[1500px] flex-col p-4 md:h-full md:min-h-0 md:overflow-hidden md:p-8">
+          <div class="flex items-center justify-between gap-3 pb-4">
+            <div class="flex items-center gap-2 text-sm font-medium text-white/70">
+              <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+              {{ state.isPlaying ? '正在播放' : '已暂停' }}
+              <span v-if="state.info.name" class="hidden text-white/35 sm:inline">· {{ state.info.name }}</span>
+            </div>
+            <button
+              type="button"
+              class="grid h-10 w-10 place-items-center rounded-2xl bg-white/10 text-white/80 transition-all duration-200 hover:bg-white/20 hover:text-white active:scale-95"
+              aria-label="退出全屏"
+              title="退出全屏 (Esc)"
+              @click="remote.closeFullscreen()"
+            >
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <use href="#i-minimize"></use>
+              </svg>
+            </button>
+          </div>
+
+          <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:gap-6">
+            <div class="flex flex-col justify-center gap-4 rounded-3xl border border-white/10 bg-white/[0.045] p-4 backdrop-blur-xl md:p-5">
+              <div class="flex items-center gap-4 md:flex-col md:items-start md:gap-5">
+                <CoverImage
+                  :src="cover"
+                  :alt="title"
+                  rounded="rounded-3xl"
+                  class="h-28 w-28 shadow-[0_24px_60px_rgba(0,0,0,0.35)] md:h-48 md:w-48"
+                  eager
+                />
+                <div class="min-w-0">
+                  <div class="mb-2 flex items-center gap-2">
+                    <span class="rounded-full border border-white/10 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white/60">NOW PLAYING</span>
+                    <SourcePill :source="source" />
+                  </div>
+                  <h2 class="line-clamp-2 text-2xl font-bold leading-tight md:text-3xl">{{ title }}</h2>
+                  <p class="mt-1.5 truncate text-sm text-white/55">{{ artist }}</p>
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-white/5 p-3">
+                <SeekBar :show-times="true" tone="dark" compact />
+              </div>
+
+              <div class="flex flex-wrap items-center justify-center gap-2 md:justify-start">
+                <button
+                  type="button"
+                  class="grid h-10 w-10 place-items-center rounded-2xl text-white/65 transition-all duration-200 hover:bg-white/10 hover:text-white active:scale-95"
+                  aria-label="上一首"
+                  @click="remote.prevTrack()"
+                >
+                  <svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                    <use href="#i-prev"></use>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="grid h-14 w-14 place-items-center rounded-full bg-white text-zinc-900 shadow-[0_10px_30px_rgba(0,0,0,0.25)] transition-all duration-200 hover:scale-105 active:scale-95"
+                  :aria-label="state.isPlaying ? '暂停' : '播放'"
+                  @click="remote.togglePlay()"
+                >
+                  <svg v-if="state.isPlaying" class="h-6 w-6" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                    <use href="#i-pause"></use>
+                  </svg>
+                  <svg v-else class="h-6 w-6 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                    <use href="#i-play"></use>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="grid h-10 w-10 place-items-center rounded-2xl text-white/65 transition-all duration-200 hover:bg-white/10 hover:text-white active:scale-95"
+                  aria-label="下一首"
+                  @click="remote.nextTrack()"
+                >
+                  <svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                    <use href="#i-next"></use>
+                  </svg>
+                </button>
+                <span class="mx-1 h-7 w-px bg-white/10"></span>
+                <button
+                  type="button"
+                  class="grid h-10 w-10 place-items-center rounded-2xl transition-all duration-200 active:scale-95"
+                  :class="state.favoriteActive ? 'bg-rose-500/20 text-rose-300' : 'text-white/65 hover:bg-white/10 hover:text-rose-300'"
+                  :aria-label="state.favoriteActive ? '取消收藏当前歌曲' : '收藏当前歌曲'"
+                  :aria-pressed="state.favoriteActive"
+                  @click="remote.toggleFavorite()"
+                >
+                  <svg class="h-5 w-5" :class="state.favoriteActive ? 'fill-current' : ''" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+                    <use href="#i-heart"></use>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="grid h-10 w-10 place-items-center rounded-2xl text-white/65 transition-all duration-200 hover:bg-white/10 hover:text-white active:scale-95"
+                  aria-label="切换播放模式"
+                  @click="remote.togglePlayMode()"
+                >
+                  <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <use href="#i-repeat"></use>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex min-h-[360px] flex-col overflow-hidden rounded-3xl border border-white/10 bg-white/[0.045] backdrop-blur-xl md:min-h-0">
+              <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+                <div class="flex items-center gap-1 rounded-2xl border border-white/10 bg-white/5 p-1">
+                  <button
+                    type="button"
+                    class="rounded-xl px-3 py-1.5 text-xs font-semibold transition-all duration-200"
+                    :class="panel === 'lyrics' ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white'"
+                    @click="panel = 'lyrics'"
+                  >
+                    歌词
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-xl px-3 py-1.5 text-xs font-semibold transition-all duration-200"
+                    :class="panel === 'eq' ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white'"
+                    @click="panel = 'eq'"
+                  >
+                    均衡器
+                  </button>
+                </div>
+                <span class="text-[11px] text-white/40">
+                  {{ state.lyric.lines.length ? `${state.lyric.lines.length} 行` : '' }}
+                </span>
+              </div>
+              <div class="flex min-h-0 flex-1 flex-col p-3">
+                <LyricsPanel v-if="panel === 'lyrics'" tone="dark" />
+                <div v-else class="p-2 text-white">
+                  <EqualizerPanel dark />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
+</template>

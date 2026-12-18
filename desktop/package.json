@@ -1,6 +1,6 @@
 {
   "name": "yunyin-player",
-  "version": "5.26.0",
+  "version": "5.27.0",
   "description": "沄音 - 桌面音乐播放器（QQ 音乐曲库 / 本地播放）",
   "author": "慕沄",
   "main": "./out/main/index.js",
@@ -15,7 +15,9 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "dev:web": "vite dev",
-    "build": "electron-vite build",
+    "dev:remote": "vite --config remote/vite.config.ts",
+    "build:remote": "vite build --config remote/vite.config.ts",
+    "build": "npm run build:remote && electron-vite build",
     "postinstall": "electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win --publish never",

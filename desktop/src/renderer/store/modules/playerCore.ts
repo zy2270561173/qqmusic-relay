@@ -48,7 +48,9 @@ export const usePlayerCoreStore = defineStore(
     let checkPlaybackRetryCount = 0;
     const MAX_CHECKPLAYBACK_RETRIES = 3;
     let autoPlayRetryTimer: NodeJS.Timeout | null = null;
+    let autoPlayRetryCount = 0;
     const AUTO_PLAY_RETRY_DELAY = 450;
+    const AUTO_PLAY_RETRY_MAX = 18;
 
     // ==================== Computed ====================
     const currentSong = computed(() => playMusic.value);
@@ -61,6 +63,7 @@ export const usePlayerCoreStore = defineStore(
         clearTimeout(autoPlayRetryTimer);
         autoPlayRetryTimer = null;
       }
+      autoPlayRetryCount = 0;
     };
 
     /** 读取 Howler html5 模式下的底层媒体节点，用来判断是否真的开始播放 */
@@ -282,38 +285,62 @@ export const usePlayerCoreStore = defineStore(
     const scheduleAutoPlayRetry = (sound: Howl, requestId?: string) => {
       clearAutoPlayRetry();
       const songSnapshot = playMusic.value;
-      autoPlayRetryTimer = setTimeout(() => {
+      autoPlayRetryCount = 0;
+
+      const attempt = () => {
         autoPlayRetryTimer = null;
         try {
+          if (autoPlayRetryCount >= AUTO_PLAY_RETRY_MAX) {
+            console.warn(
+              `[playAudio] 自动播放兜底达到上限，停止重试: ${songSnapshot?.name || ''}`
+            );
+            return;
+          }
+          autoPlayRetryCount += 1;
+
+          // 用户主动暂停 / 切歌 / 已不再需要播放时立刻停止
           if (!play.value || !userPlayIntent.value) return;
           if (requestId && !playbackRequestManager.isRequestValid(requestId)) return;
           if (audioService.getCurrentSound() !== sound) return;
           if (audioService.isActuallyPlaying()) return;
 
           const node = getSoundMediaNode(sound);
-          if (!node) return;
-          if (node.ended || !node.paused || node.readyState < 3) return;
-
-          console.warn(
-            `[playAudio] 音频已就绪但未播放，重试 play 一次: ${songSnapshot?.name || ''}`
-          );
-          try {
-            window.api?.logPlayback?.('autoplay-retry', {
-              song: {
-                id: songSnapshot?.id,
-                name: songSnapshot?.name,
-                source: songSnapshot?.source
-              },
-              reason: 'audio-ready-not-playing'
-            });
-          } catch {
-            // 日志失败不影响兜底播放
+          if (node && !node.ended && node.paused && node.readyState >= 3) {
+            console.warn(
+              `[playAudio] 音频已就绪但未播放，重试 play (${autoPlayRetryCount}/${AUTO_PLAY_RETRY_MAX}): ${
+                songSnapshot?.name || ''
+              }`
+            );
+            try {
+              window.api?.logPlayback?.('autoplay-retry', {
+                song: {
+                  id: songSnapshot?.id,
+                  name: songSnapshot?.name,
+                  source: songSnapshot?.source
+                },
+                reason: 'audio-ready-not-playing',
+                attempt: autoPlayRetryCount
+              });
+            } catch {
+              // 日志失败不影响兜底播放
+            }
+            try {
+              sound.play();
+            } catch {
+              /* 下一次继续尝试 */
+            }
           }
-          sound.play();
         } catch (error) {
           console.warn('[playAudio] 自动播放兜底重试失败:', error);
+        } finally {
+          // 不是一次性重试：网络慢/音频 ready 晚时持续观察，直到真正开始播放
+          if (autoPlayRetryCount < AUTO_PLAY_RETRY_MAX) {
+            autoPlayRetryTimer = setTimeout(attempt, AUTO_PLAY_RETRY_DELAY);
+          }
         }
-      }, AUTO_PLAY_RETRY_DELAY);
+      };
+
+      autoPlayRetryTimer = setTimeout(attempt, AUTO_PLAY_RETRY_DELAY);
     };
 
     /**

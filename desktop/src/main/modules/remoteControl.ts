@@ -2289,13 +2289,29 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
     }
   });
 
-  // 提供远程控制界面HTML
+  // 新版远程点歌台静态资源（Vue + Vite 构建产物，base 为 /remote/）
+  const remoteDir = getRemoteHtmlDir();
+  app.use(
+    '/remote',
+    express.static(remoteDir, {
+      index: 'index.html',
+      setHeaders: (res, filePath) => {
+        if (filePath.toLowerCase().endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-store, max-age=0');
+        }
+      }
+    })
+  );
+
+  // 提供远程控制界面HTML：优先新版 Vue 页面，未构建时回退旧版单文件页面
   app.get('/', (_, res) => {
     try {
-      const resourcesPath = process.resourcesPath || '';
       const isDev = process.env.NODE_ENV === 'development';
-      const htmlPath = path.join(process.cwd(), 'resources', 'html', 'remote-control.html');
-      const finalPath = isDev ? htmlPath : path.join(resourcesPath, 'html', 'remote-control.html');
+      const legacyPath = isDev
+        ? path.join(process.cwd(), 'resources', 'html', 'remote-control.html')
+        : path.join(process.resourcesPath || '', 'html', 'remote-control.html');
+      const vueIndexPath = path.join(remoteDir, 'index.html');
+      const finalPath = fs.existsSync(vueIndexPath) ? vueIndexPath : legacyPath;
 
       if (fs.existsSync(finalPath)) {
         res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -2309,6 +2325,13 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
       res.status(500).send('加载远程控制界面失败');
     }
   });
+}
+
+function getRemoteHtmlDir(): string {
+  const isDev = process.env.NODE_ENV === 'development';
+  return isDev
+    ? path.join(process.cwd(), 'resources', 'html', 'remote')
+    : path.join(process.resourcesPath || '', 'html', 'remote');
 }
 
 /** 局域网自动发现：应答手机探测包，并每 3 秒广播一次「我在这」 */
