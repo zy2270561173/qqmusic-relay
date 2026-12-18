@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -553,8 +555,45 @@ fun SettingsScreen(
 
             SettingsSection(
                 title = "应用更新",
-                subtitle = "当前版本 ${BuildConfig.VERSION_NAME}（GitHub Releases）"
+                subtitle = "当前版本 ${BuildConfig.VERSION_NAME}"
             ) {
+                var sourceMenu by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "更新源",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box {
+                        TextButton(onClick = { sourceMenu = true }) {
+                            Text(
+                                when (settings.updateSource) {
+                                    "oss" -> "七牛云 OSS"
+                                    "mirror" -> "自建镜像"
+                                    "github" -> "GitHub 直连"
+                                    else -> "自动（OSS 优先）"
+                                }
+                            )
+                        }
+                        DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
+                            listOf(
+                                "auto" to "自动（七牛 OSS → 自建镜像 → GitHub）",
+                                "oss" to "七牛云 OSS",
+                                "mirror" to "自建镜像",
+                                "github" to "GitHub 直连"
+                            ).forEach { (value, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        ServiceLocator.settings.setUpdateSource(value)
+                                        sourceMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PrimaryTextButton(
                         label = if (checkingUpdate) "检查中…" else "检查更新",
@@ -563,7 +602,7 @@ fun SettingsScreen(
                             checkingUpdate = true
                             updateMessage = null
                             scope.launch {
-                                val result = UpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME)
+                                val result = UpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME, settings.updateSource)
                                 checkingUpdate = false
                                 result.fold(
                                     onSuccess = { info ->
@@ -598,7 +637,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 SwitchRow(
                     title = "启动时自动检查更新",
-                    subtitle = "静默请求 GitHub Releases，有新版时弹窗提示",
+                    subtitle = "按所选更新源检查，失败自动回退其他源",
                     checked = settings.autoCheckUpdate,
                     onCheckedChange = { ServiceLocator.settings.setAutoCheckUpdate(it) }
                 )

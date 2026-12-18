@@ -1053,3 +1053,11 @@ Web 端（如 `http://<ip>:31888` 的本地页面 / 桌面外壳）通过 Cookie
 - `qiniu_url_ttl`（默认 604800 秒）：签名链接有效期
 - 签名算法：`urlsafe_base64(HMAC-SHA1(secretKey, 文件URL + "?e=" + deadline))`，token 为 `AccessKey:签名`
 - 上传响应同时包含 `unsigned_url`、`private`、`expires_at`
+
+
+## 15. 下载落地页
+
+- `GET /api/downloads`：公开，返回后端配置的下载项；`url` 优先，否则按七牛 key 实时生成公有/私有签名链接
+- `GET /admin/api/downloads`：读取下载项配置
+- `PUT /admin/api/downloads`：保存下载项（id/title/desc/version/key/url/enabled）
+- 落地页前端已改为请求该接口，不再写死静态版本和链接

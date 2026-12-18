@@ -135,6 +135,10 @@ class QiniuBody(BaseModel):
     url_ttl: int | None = None
 
 
+class DownloadItemsBody(BaseModel):
+    items: list[dict[str, Any]]
+
+
 class SponsorOrderBody(BaseModel):
     amount: Any = None
     pay_type: str = ""

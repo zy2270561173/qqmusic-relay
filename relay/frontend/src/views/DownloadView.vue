@@ -1,173 +1,89 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-const GH = 'https://github.com/zy2270561173/qqmusic-relay'
-type Mirror = { id: string; name: string; prefix: string; supportsRelease: boolean; preferred?: boolean; note?: string }
-const mirrors: Mirror[] = [
-  { id: 'muysky', name: 'gh.muysky.cn/gh（自建·最稳）', prefix: 'https://gh.muysky.cn/gh/', supportsRelease: true, preferred: true },
-  { id: 'gh-proxy', name: 'gh-proxy.com', prefix: 'https://gh-proxy.com/', supportsRelease: true },
-  { id: 'moeyy', name: 'moeyy.cn/gh-proxy', prefix: 'https://moeyy.cn/gh-proxy/', supportsRelease: true },
-  { id: 'homeboyc', name: 'ghproxy.homeboyc.cn', prefix: 'https://ghproxy.homeboyc.cn/', supportsRelease: true },
-  { id: 'jsdelivr', name: 'jsDelivr', prefix: 'https://cdn.jsdelivr.net/', supportsRelease: false, note: '仅仓库文件' },
-  { id: 'direct', name: 'GitHub 直连', prefix: '', supportsRelease: true }
-]
-const MIRROR_KEY = 'yunyin.downloadMirror'
-const selectedMirror = ref(
-  (typeof localStorage !== 'undefined' && localStorage.getItem(MIRROR_KEY)) || 'auto'
-)
-const activeMirror = ref<Mirror>(mirrors[0])
-const probing = ref(false)
-const mirrorNote = ref('')
-const v = '5.29.0'
-const av = '5.29.0'
-const tvv = '5.7.0'
-const relayv = '0.13.2'
+import { onMounted, ref } from 'vue'
 
-const items = [
-  {
-    title: 'Windows 桌面端',
-    desc: `沄音 ${v} · 解压后运行 YunYin.exe`,
-    icon: '🖥️',
-    file: `YunYin-${v}-win-x64.zip`,
-    tag: `v${v}`,
-    primary: true
-  },
-  {
-    title: 'Android 手机端',
-    desc: `${av} · 遥控点歌 / 聊天室 / 扫码登录电视`,
-    icon: '📱',
-    file: `YunYin-Android-${av}.apk`,
-    tag: `v${av}`
-  },
-  {
-    title: 'TV 电视端',
-    desc: `${tvv} · KTV 首页 / MV / 扫码登录（暂停更新中）`,
-    icon: '📺',
-    file: `YunYin-TV-${tvv}.apk`,
-    tag: `v${tvv}`
-  }
-]
-
-const buildUrl = (mirror: Mirror, tag: string, file: string) =>
-  mirror.prefix ? `${mirror.prefix}${GH}/releases/download/${tag}/${file}` : `${GH}/releases/download/${tag}/${file}`
-const link = (tag: string, file: string) => buildUrl(activeMirror.value, tag, file)
-const relay = computed(
-  () => buildUrl(activeMirror.value, `v${v}`, `qqmusic-relay-${relayv}-20261218.zip`)
-)
-const sums = computed(() => buildUrl(activeMirror.value, `v${v}`, 'SHA256SUMS.txt'))
-
-const probeMirror = async (mirror: Mirror): Promise<number | null> => {
-  const started = performance.now()
-  try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 3500)
-    await fetch(buildUrl(mirror, `v${v}`, `YunYin-${v}-win-x64.zip`), {
-      method: 'HEAD',
-      mode: 'no-cors',
-      cache: 'no-store',
-      signal: controller.signal
-    })
-    clearTimeout(timer)
-    return performance.now() - started
-  } catch {
-    return null
-  }
+interface DownloadItem {
+  id: string
+  title: string
+  desc: string
+  version: string
+  key: string
+  file: string
+  url: string
+  source: string
+  enabled: boolean
+  expires_at: number
 }
 
-const pickFastestMirror = async () => {
-  probing.value = true
+const items = ref<DownloadItem[]>([])
+const loading = ref(true)
+const error = ref('')
+
+const icons: Record<string, string> = { desktop: '🖥️', android: '📱', tv: '📺' }
+
+async function load() {
+  loading.value = true
+  error.value = ''
   try {
-    const candidates = mirrors.filter((mirror) => mirror.supportsRelease)
-    const results = await Promise.all(
-      candidates.map(async (mirror) => ({ mirror, latency: await probeMirror(mirror) }))
-    )
-    const valid = results.filter((item) => item.latency !== null).sort((a, b) => (a.latency ?? 0) - (b.latency ?? 0))
-    activeMirror.value = valid.find((item) => item.mirror.preferred)?.mirror || valid[0]?.mirror || mirrors[0]
-    mirrorNote.value = `当前线路：${activeMirror.value.name}${selectedMirror.value === 'auto' ? '（自动：自建优先）' : ''}`
+    const response = await fetch('/api/downloads', { cache: 'no-store' })
+    const payload = await response.json().catch(() => null)
+    if (!response.ok || !payload || payload.code !== 0) {
+      throw new Error(payload?.message || '获取下载配置失败')
+    }
+    items.value = Array.isArray(payload.data?.items) ? payload.data.items : []
+  } catch (exc) {
+    error.value = exc instanceof Error ? exc.message : '获取下载配置失败'
   } finally {
-    probing.value = false
+    loading.value = false
   }
 }
 
-const onMirrorChange = async () => {
-  try {
-    localStorage.setItem(MIRROR_KEY, selectedMirror.value)
-  } catch {
-    /* ignore */
-  }
-  if (selectedMirror.value === 'auto') {
-    await pickFastestMirror()
-    return
-  }
-  const chosen = mirrors.find((mirror) => mirror.id === selectedMirror.value)
-  if (chosen && chosen.supportsRelease) {
-    activeMirror.value = chosen
-    mirrorNote.value = `当前线路：${chosen.name}`
-  } else {
-    mirrorNote.value = 'jsDelivr 不代理 Release 资产，已自动回退到最快可用线路'
-    await pickFastestMirror()
-  }
-}
-
-onMounted(() => {
-  if (selectedMirror.value === 'auto') void pickFastestMirror()
-  else void onMirrorChange()
-})
-
+onMounted(load)
 </script>
 
 <template>
   <section class="download-page">
     <div class="download-hero">
       <h1>下载沄音</h1>
-      <p>选择你的设备，下载后登录 QQ 音乐中转账号即可使用。</p>
-      <div class="mirror-picker">
-        <span>下载线路</span>
-        <select v-model="selectedMirror" :disabled="probing" @change="onMirrorChange">
-          <option value="auto">自动（自建优先，其次最快）</option>
-          <option v-for="mirror in mirrors" :key="mirror.id" :value="mirror.id">
-            {{ mirror.name }}{{ mirror.note ? `（${mirror.note}）` : '' }}
-          </option>
-        </select>
-        <span class="mirror-note">{{ probing ? '正在测速…' : mirrorNote }}</span>
-      </div>
-      <a class="download-gh" :href="activeMirror.prefix + GH + '/releases/latest'" target="_blank" rel="noreferrer">
+      <p>下载链接由后端实时下发，更新包优先走七牛云 OSS，失败自动回退其他源。</p>
+      <a class="download-gh" href="https://github.com/zy2270561173/qqmusic-relay/releases/latest" target="_blank" rel="noreferrer">
         查看 GitHub 最新发布
       </a>
     </div>
 
-    <div class="download-grid">
+    <div v-if="loading" class="download-extra">
+      <p>正在获取最新下载链接…</p>
+    </div>
+    <div v-else-if="error" class="download-extra">
+      <p>{{ error }}</p>
+      <p><a href="https://github.com/zy2270561173/qqmusic-relay/releases/latest" target="_blank" rel="noreferrer">前往 GitHub Releases 手动下载</a></p>
+    </div>
+    <div v-else class="download-grid">
       <a
         v-for="item in items"
-        :key="item.file"
+        :key="item.id"
         class="download-card"
-        :class="{ primary: item.primary }"
-        :href="link(item.tag, item.file)"
+        :class="{ primary: item.id === 'desktop' }"
+        :href="item.url || '#'"
+        :aria-disabled="!item.url"
         target="_blank"
         rel="noreferrer"
       >
-        <div class="download-icon">{{ item.icon }}</div>
+        <div class="download-icon">{{ icons[item.id] || '📦' }}</div>
         <div class="download-body">
           <h3>{{ item.title }}</h3>
-          <p>{{ item.desc }}</p>
-          <code>{{ item.file }}</code>
+          <p>{{ item.desc }}<template v-if="item.version"> · {{ item.version }}</template></p>
+          <code>{{ item.file || item.title }}</code>
+          <span v-if="item.source === 'oss'" class="download-source">七牛云 OSS</span>
+          <span v-else-if="item.source === 'url'" class="download-source">后端配置链接</span>
         </div>
-        <span class="download-go">下载</span>
+        <span class="download-go">{{ item.url ? '下载' : '暂未配置' }}</span>
       </a>
     </div>
 
     <div class="download-extra">
-      <h3>服务端 / 校验</h3>
-      <p>
-        自建中转可下载服务端压缩包：
-        <a :href="relay" target="_blank" rel="noreferrer">qqmusic-relay-{{ relayv }}.zip</a>
-      </p>
-      <p>
-        校验文件：
-        <a :href="sums" target="_blank" rel="noreferrer">SHA256SUMS.txt</a>
-      </p>
-      <p class="download-tip">
-        所有链接均通过所选 GitHub 加速镜像下载；默认自动探测最快线路并记住手动选择。jsDelivr 只代理仓库文件，不适用于 Release 资产。
-      </p>
+      <h3>说明</h3>
+      <p>下载地址由 relay 后端配置；私有七牛空间会实时生成带 token 的签名链接。</p>
+      <p><a href="https://github.com/zy2270561173/qqmusic-relay/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a></p>
     </div>
   </section>
 </template>
@@ -283,5 +199,11 @@ onMounted(() => {
     width: 100%;
     text-align: center;
   }
+}
+.download-source {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--primary, #22c55e);
 }
 </style>

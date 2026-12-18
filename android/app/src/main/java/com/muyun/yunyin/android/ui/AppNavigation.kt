@@ -236,7 +236,7 @@ private fun MainShell() {
     // 启动时静默检查更新（设置里可关闭），只有发现新版才弹窗
     LaunchedEffect(Unit) {
         if (ServiceLocator.settings.current.autoCheckUpdate) {
-            UpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME)
+            UpdateRepository.checkForUpdate(BuildConfig.VERSION_NAME, ServiceLocator.settings.current.updateSource)
                 .onSuccess { if (it.hasUpdate) startupUpdate = it }
         }
     }

@@ -12,6 +12,8 @@ from ..models import FeedbackBody
 from ..security import rate_limiter
 from ..services import announcement as announcement_service
 from ..services import feedback as feedback_service
+from ..services import qiniu as qiniu_service
+from ..services import settings as settings_service
 from .deps import client_ip, member_auth, optional_member
 
 router = APIRouter(prefix="/api", tags=["site"])
@@ -98,3 +100,69 @@ async def poll_wake(user: dict[str, Any] = Depends(member_auth)) -> dict[str, An
     at = _WAKE_REQUESTS.pop(uid, None)
     valid = at is not None and (time.time() - at) <= WAKE_TTL_SECONDS
     return {"code": 0, "data": {"wake": valid, "at": at if valid else None}}
+
+
+# ---------------------------------------------------------------- 下载落地页
+
+
+def _download_item_view(item: dict[str, Any], qiniu: dict[str, Any]) -> dict[str, Any]:
+    result = {
+        "id": str(item.get("id") or ""),
+        "title": str(item.get("title") or ""),
+        "desc": str(item.get("desc") or ""),
+        "version": str(item.get("version") or ""),
+        "key": str(item.get("key") or ""),
+        "url": str(item.get("url") or ""),
+        "enabled": bool(item.get("enabled", True)),
+    }
+    if result["url"]:
+        result["source"] = "url"
+        result["expires_at"] = 0
+    elif result["key"] and bool(qiniu.get("qiniu_enabled", False)):
+        access = str(qiniu.get("qiniu_access_key") or "")
+        secret = str(qiniu.get("qiniu_secret_key") or "")
+        domain = str(qiniu.get("qiniu_domain") or "")
+        if access and secret and domain:
+            if bool(qiniu.get("qiniu_private", True)):
+                url, expires_at = qiniu_service.signed_download_url(
+                    domain, result["key"], access, secret, int(qiniu.get("qiniu_url_ttl") or 604800)
+                )
+            else:
+                url, expires_at = qiniu_service.public_url(domain, result["key"]), 0
+            result["url"] = url
+            result["source"] = "oss"
+            result["expires_at"] = expires_at
+        else:
+            result["source"] = ""
+            result["expires_at"] = 0
+    else:
+        result["source"] = ""
+        result["expires_at"] = 0
+    result["file"] = result["key"].rsplit("/", 1)[-1] if result["key"] else ""
+    return result
+
+
+@router.get("/downloads")
+async def downloads() -> dict[str, Any]:
+    """下载落地页数据：优先后端配置的 url，否则用七牛 key 实时签名。"""
+    data = await settings_service.get_all()
+    raw_items = data.get("download_items") or []
+    items = [
+        _download_item_view(item, data)
+        for item in (raw_items if isinstance(raw_items, list) else [])
+        if isinstance(item, dict) and item.get("enabled", True)
+    ]
+    return {
+        "code": 0,
+        "data": {
+            "items": items,
+            "generated_at": int(time.time()),
+            "qiniu_ready": bool(
+                data.get("qiniu_enabled")
+                and data.get("qiniu_access_key")
+                and data.get("qiniu_secret_key")
+                and data.get("qiniu_bucket")
+                and data.get("qiniu_domain")
+            ),
+        },
+    }

@@ -60,6 +60,36 @@ DEFAULTS: dict[str, Any] = {
     "qiniu_upload_host": "",
     "qiniu_private": True,
     "qiniu_url_ttl": 604800,
+    # 下载落地页配置：优先使用 url；否则使用七牛 key 动态签名
+    "download_items": [
+        {
+            "id": "desktop",
+            "title": "Windows 桌面端",
+            "desc": "解压后运行 YunYin.exe",
+            "version": "5.29.0",
+            "key": "",
+            "url": "",
+            "enabled": True,
+        },
+        {
+            "id": "android",
+            "title": "Android 手机端",
+            "desc": "遥控点歌 / 聊天室 / 扫码登录",
+            "version": "5.29.0",
+            "key": "",
+            "url": "",
+            "enabled": True,
+        },
+        {
+            "id": "tv",
+            "title": "TV 电视端",
+            "desc": "KTV 首页 / MV / 扫码登录（暂停更新中）",
+            "version": "5.7.0",
+            "key": "",
+            "url": "",
+            "enabled": True,
+        },
+    ],
 }
 
 SENSITIVE_KEYS = {"smtp_password", "vmq_app_secret", "qiniu_access_key", "qiniu_secret_key"}

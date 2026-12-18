@@ -39,6 +39,16 @@ const error = ref('')
 const lastUrl = ref('')
 const uploadKey = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+const downloads = ref<Array<{
+  id: string
+  title: string
+  desc: string
+  version: string
+  key: string
+  url: string
+  enabled: boolean
+}>>([])
+const savingDownloads = ref(false)
 
 const regions = [
   { value: 'z0', label: 'z0 华东' },
@@ -68,6 +78,8 @@ async function load() {
   loading.value = true
   try {
     apply(await api.get<QiniuConfig>('/admin/api/qiniu'))
+    const downloadData = await api.get<{ items: typeof downloads.value }>('/admin/api/downloads')
+    downloads.value = Array.isArray(downloadData.items) ? downloadData.items : []
     error.value = ''
   } catch (exc) {
     error.value = errorText(exc)
@@ -135,6 +147,21 @@ async function uploadFile() {
   } finally {
     uploading.value = false
     if (fileInput.value) fileInput.value.value = ''
+  }
+}
+
+async function saveDownloads() {
+  savingDownloads.value = true
+  try {
+    const result = await api.put<{ items: typeof downloads.value }>('/admin/api/downloads', {
+      items: downloads.value,
+    })
+    downloads.value = result.items || downloads.value
+    toast('下载落地页配置已保存')
+  } catch (exc) {
+    toast(errorText(exc), 'error')
+  } finally {
+    savingDownloads.value = false
   }
 }
 
@@ -222,6 +249,39 @@ onMounted(load)
       </div>
       <div v-if="lastUrl" class="callout" style="margin-top: 12px; word-break: break-all">
         最近上传：<a :href="lastUrl" target="_blank" rel="noreferrer">{{ lastUrl }}</a>
+      </div>
+    </div>
+    <div class="card" style="margin-top: 16px">
+      <div class="spread">
+        <div>
+          <div class="h3">下载落地页</div>
+          <p class="small muted" style="margin: 4px 0 0">落地页优先使用这里设置的 URL；URL 留空时用七牛 key 动态生成签名链接。</p>
+        </div>
+        <button class="btn btn--primary" type="button" :disabled="savingDownloads" @click="saveDownloads">
+          {{ savingDownloads ? '保存中…' : '保存下载配置' }}
+        </button>
+      </div>
+      <div v-for="item in downloads" :key="item.id" class="card" style="margin-top: 10px; padding: 12px">
+        <div class="row" style="align-items: center; gap: 8px; flex-wrap: wrap">
+          <strong>{{ item.title || item.id }}</strong>
+          <label class="row" style="align-items: center; gap: 4px; margin: 0">
+            <input v-model="item.enabled" type="checkbox" /> 显示
+          </label>
+        </div>
+        <div class="form-grid" style="margin-top: 8px">
+          <label class="field">
+            <span class="label">版本</span>
+            <input v-model="item.version" class="input" placeholder="5.29.0" />
+          </label>
+          <label class="field">
+            <span class="label">七牛 key（优先于 GitHub，URL 为空时使用）</span>
+            <input v-model="item.key" class="input" placeholder="yunyin/YunYin-5.29.0-win-x64.zip" />
+          </label>
+          <label class="field" style="grid-column: 1 / -1">
+            <span class="label">固定下载 URL（可选，填写后不再使用七牛 key）</span>
+            <input v-model="item.url" class="input" placeholder="https://..." />
+          </label>
+        </div>
       </div>
     </div>
   </div>

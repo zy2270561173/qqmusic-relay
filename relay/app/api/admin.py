@@ -21,6 +21,7 @@ from ..models import (
     CacheClearBody,
     CreateUserBody,
     DocsBody,
+    DownloadItemsBody,
     FeedbackUpdateBody,
     LoginBody,
     PasswordBody,
@@ -729,3 +730,41 @@ async def qiniu_test(_: dict = Depends(admin_user)) -> dict[str, Any]:
     key = f"yunyin/test-{int(time.time())}.txt"
     result = await qiniu_service.upload_bytes(key, payload, "test.txt", "text/plain")
     return {"code": 0, "data": result}
+
+
+# ---------------------------------------------------------------- 下载落地页配置
+
+
+@router.get("/downloads")
+async def get_downloads(_: dict = Depends(admin_user)) -> dict[str, Any]:
+    data = await settings_service.get_all()
+    return {
+        "code": 0,
+        "data": {
+            "items": data.get("download_items") or [],
+        },
+    }
+
+
+@router.put("/downloads")
+async def update_downloads(body: DownloadItemsBody, _: dict = Depends(admin_user)) -> dict[str, Any]:
+    cleaned: list[dict[str, Any]] = []
+    for raw in body.items[:20]:
+        if not isinstance(raw, dict):
+            raise BadRequest("下载项格式不正确")
+        item = {
+            "id": str(raw.get("id") or "").strip()[:32],
+            "title": str(raw.get("title") or "").strip()[:80],
+            "desc": str(raw.get("desc") or "").strip()[:200],
+            "version": str(raw.get("version") or "").strip()[:64],
+            "key": str(raw.get("key") or "").strip()[:512],
+            "url": str(raw.get("url") or "").strip()[:1024],
+            "enabled": bool(raw.get("enabled", True)),
+        }
+        if not item["id"] or not item["title"]:
+            raise BadRequest("下载项需要 id 和 title")
+        if item["url"] and not item["url"].startswith(("http://", "https://")):
+            raise BadRequest("下载链接需为 http(s) 地址")
+        cleaned.append(item)
+    await settings_service.set_many({"download_items": cleaned})
+    return {"code": 0, "data": {"items": cleaned}}

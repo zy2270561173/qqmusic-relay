@@ -31,6 +31,7 @@ import {
   type UpdateInstallStatus
 } from '../../shared/updater';
 import { prepareUpdateInstaller } from './updateInstaller';
+import { getStore } from './config';
 
 type GithubLatestRelease = {
   tag_name?: string;
@@ -187,6 +188,43 @@ const getHeaderNumber = (response: IncomingMessage, name: string): number => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 };
 
+const getRelayBaseUrl = (): string => {
+  const store = getStore() as any;
+  const raw = String(store?.get?.('set.qqRelayUrl') || 'https://qqmr.muysky.cn').trim();
+  return raw.replace(/\/+$/, '') || 'https://qqmr.muysky.cn';
+};
+
+/** 优先读取中转 /api/downloads 的桌面端 OSS 包信息；失败时返回 null，由 GitHub 源回退。 */
+const checkOssUpdate = async (_requestedMirror: string): Promise<UpdateCheckResult | null> => {
+  try {
+    const baseUrl = getRelayBaseUrl();
+    const response = await requestStream(`${baseUrl}/api/downloads`, CHECK_REQUEST_TIMEOUT);
+    if (response.statusCode !== 200) return null;
+    const text = await readResponseText(response, CHECK_REQUEST_TIMEOUT);
+    const payload = JSON.parse(text) as any;
+    if (!payload || payload.code !== 0) return null;
+    const items = Array.isArray(payload.data?.items) ? payload.data.items : [];
+    const item = items.find((entry: any) => entry && entry.id === 'desktop' && entry.enabled !== false);
+    if (!item || !item.url) return null;
+    const latest = normalizeVersion(String(item.version || ''));
+    if (!latest) return null;
+    const current = app.getVersion();
+    return {
+      current,
+      latest,
+      hasUpdate: compareVersions(latest, current) > 0,
+      notes: String(item.desc || '').trim(),
+      downloadUrl: String(item.url),
+      publishedAt: '',
+      releaseUrl: `${baseUrl}/download`,
+      assetName: String(item.file || ''),
+      size: Number(item.size || 0) || 0
+    };
+  } catch {
+    return null;
+  }
+};
+
 const checkForUpdate = async (requestedMirror: string = 'auto'): Promise<UpdateCheckResponse> => {
   if (checkPromise) {
     return await checkPromise;
@@ -194,6 +232,11 @@ const checkForUpdate = async (requestedMirror: string = 'auto'): Promise<UpdateC
 
   checkPromise = (async (): Promise<UpdateCheckResponse> => {
     try {
+      const ossResult = await checkOssUpdate(requestedMirror);
+      if (ossResult && ossResult.hasUpdate) {
+        lastCheckResult = ossResult;
+        return ossResult;
+      }
       const response = await requestStream(UPDATE_GITHUB_LATEST_RELEASE_API, CHECK_REQUEST_TIMEOUT);
       if (response.statusCode !== 200) {
         throw new Error(`GitHub Releases 接口返回 HTTP ${response.statusCode}`);
@@ -234,8 +277,14 @@ const checkForUpdate = async (requestedMirror: string = 'auto'): Promise<UpdateC
       };
 
       lastCheckResult = result;
+      if (!result.hasUpdate && ossResult) return ossResult;
       return result;
     } catch (error) {
+      const ossResult = await checkOssUpdate(requestedMirror);
+      if (ossResult) {
+        lastCheckResult = ossResult;
+        return ossResult;
+      }
       return {
         error: getErrorMessage(error, '检查更新失败，请稍后重试')
       };
@@ -278,7 +327,8 @@ const resolveDownloadTarget = async (
   request?: UpdateDownloadRequest
 ): Promise<DownloadTarget | { error: string }> => {
   if (request?.downloadUrl) {
-    if (!isAllowedDownloadUrl(request.downloadUrl)) {
+    const trusted = !!lastCheckResult?.downloadUrl && request.downloadUrl === lastCheckResult.downloadUrl;
+    if (!trusted && !isAllowedDownloadUrl(request.downloadUrl)) {
       return { error: '更新包下载地址无效' };
     }
     const version = normalizeVersion(request.version) || lastCheckResult?.latest || '';
