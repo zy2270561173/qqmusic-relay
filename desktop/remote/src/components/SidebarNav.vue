@@ -93,7 +93,12 @@ function select(view: AppView) {
             </span>
             <span class="truncate">{{ item.label }}</span>
             <span
-              v-if="activeView === item.view"
+              v-if="item.view === 'chat' && state.chat.unread > 0"
+              class="ml-auto grid min-w-[18px] place-items-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-[0_2px_8px_rgba(244,63,94,0.35)]"
+              :aria-label="`${state.chat.unread} 条未读聊天消息`"
+            >{{ state.chat.unread > 99 ? '99+' : state.chat.unread }}</span>
+            <span
+              v-if="activeView === item.view && !(item.view === 'chat' && state.chat.unread > 0)"
               class="ml-auto h-1.5 w-1.5 rounded-full bg-[var(--primary)]"
             ></span>
           </button>

@@ -240,11 +240,6 @@ function handleChatClientMessage(client: WebSocket, state: ChatClientState, raw:
 
     const text = typeof message.text === 'string' ? message.text.trim() : '';
     const textLength = Array.from(text).length;
-    if (textLength < 1 || textLength > CHAT_TEXT_MAX_LENGTH) {
-      sendChatError(client, `消息内容需为 1-${CHAT_TEXT_MAX_LENGTH} 字`);
-      return;
-    }
-
     let emoji = '';
     if (message.emoji !== undefined && message.emoji !== null) {
       if (typeof message.emoji !== 'string') {
@@ -252,6 +247,11 @@ function handleChatClientMessage(client: WebSocket, state: ChatClientState, raw:
         return;
       }
       emoji = message.emoji.trim().slice(0, 40);
+    }
+    // 允许单独发表情，不需要附带文字
+    if (textLength > CHAT_TEXT_MAX_LENGTH || (textLength < 1 && !emoji)) {
+      sendChatError(client, emoji ? `消息不能超过 ${CHAT_TEXT_MAX_LENGTH} 字` : `消息内容需为 1-${CHAT_TEXT_MAX_LENGTH} 字`);
+      return;
     }
 
     state.lastMessageAt = now;

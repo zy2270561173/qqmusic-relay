@@ -398,6 +398,7 @@ export const state = reactive({
     emojiLoaded: false,
     pendingEmoji: '',
     lastSentAt: 0,
+    unread: 0,
     identityKey: '',
     connectionText: '连接中…'
   },
@@ -2499,6 +2500,51 @@ function normalizeChatMessage(raw: any): ChatMessage | null {
   return message;
 }
 
+function currentChatName(): string {
+  try {
+    return String(chatIdentity().name || '');
+  } catch {
+    return '';
+  }
+}
+
+function showChatNotification(message: ChatMessage): void {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    if (document.hasFocus() && state.view === 'chat') return;
+    const body = message.text || (message.emoji ? '发送了一个表情' : '新消息');
+    const options: NotificationOptions = {
+      body,
+      tag: 'yunyin-chat',
+      icon: message.avatar || undefined
+    };
+    const notification = new Notification(message.name || '沄音聊天室', options);
+    notification.onclick = () => {
+      try {
+        window.focus();
+        navigate('chat');
+      } catch {
+        /* ignore */
+      }
+      notification.close();
+    };
+  } catch {
+    /* 浏览器通知权限/环境不支持时忽略，不能影响聊天 */
+  }
+}
+
+function requestChatNotificationPermission(): void {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission === 'default') {
+      void Notification.requestPermission();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 function appendChatMessage(raw: any): void {
   const message = normalizeChatMessage(raw);
   if (!message) return;
@@ -2513,6 +2559,12 @@ function appendChatMessage(raw: any): void {
   }
   state.chat.messages.push(message);
   if (state.chat.messages.length > 400) state.chat.messages.splice(0, state.chat.messages.length - 400);
+
+  const self = message.self === true || (!!currentChatName() && message.name === currentChatName());
+  if (!self && (state.view !== 'chat' || document.hidden)) {
+    state.chat.unread = Math.min(99, (state.chat.unread || 0) + 1);
+    showChatNotification(message);
+  }
 }
 
 function handleChatPayload(raw: string): void {
@@ -2618,6 +2670,8 @@ function chatConnect(): void {
 
 function openChat(): void {
   state.chat.active = true;
+  state.chat.unread = 0;
+  requestChatNotificationPermission();
   chatConnect();
   void loadChatEmojis();
 }
@@ -2644,7 +2698,7 @@ function sendChatMessage(text: string, emoji?: string): boolean {
   }
   const value = String(text || '').trim();
   const emojiCode = String(emoji || '').trim();
-  if (!value) {
+  if (!value && !emojiCode) {
     toast('消息内容不能为空', 'error');
     return false;
   }
@@ -3086,6 +3140,7 @@ const remote = {
   startQrLogin,
   chatConnect,
   openChat,
+  requestChatNotificationPermission,
   sendChatMessage,
   loadChatEmojis,
   findChatEmoji,
@@ -3112,6 +3167,16 @@ export function useRemote() {
 }
 
 export default remote;
+
+if (typeof window !== 'undefined') {
+  const clearUnreadWhenVisible = () => {
+    if (state.view === 'chat' && !document.hidden) state.chat.unread = 0;
+  };
+  window.addEventListener('focus', clearUnreadWhenVisible);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) clearUnreadWhenVisible();
+  });
+}
 
 applyAppearance(state.appearance);
 listenSystemTheme(() => applyAppearance(state.appearance));

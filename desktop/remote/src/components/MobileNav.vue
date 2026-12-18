@@ -34,12 +34,16 @@ const activeView = computed(() =>
       @click="remote.navigate(item.view)"
     >
       <span
-        class="grid h-8 w-8 place-items-center rounded-xl transition-all duration-200"
+        class="relative grid h-8 w-8 place-items-center rounded-xl transition-all duration-200"
         :class="activeView === item.view ? 'bg-[var(--primary-soft)]' : 'bg-transparent'"
       >
         <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <use :href="'#' + item.icon"></use>
         </svg>
+        <span
+          v-if="item.view === 'chat' && state.chat.unread > 0"
+          class="absolute -right-1.5 -top-1 grid min-w-[16px] place-items-center rounded-full bg-rose-500 px-1 py-0.5 text-[9px] font-bold leading-none text-white"
+        >{{ state.chat.unread > 99 ? '99+' : state.chat.unread }}</span>
       </span>
       <span>{{ item.label }}</span>
     </button>

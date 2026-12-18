@@ -10,6 +10,9 @@ const state = remote.state;
 const draft = ref('');
 const pendingEmoji = ref('');
 const emojiOpen = ref(false);
+const notificationPermission = ref<string>(
+  typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+);
 const messageList = ref<HTMLElement | null>(null);
 
 const myName = computed(() => {
@@ -39,8 +42,27 @@ async function scrollToBottom() {
 }
 
 function chooseEmoji(emoji: any) {
-  pendingEmoji.value = String(emoji.code || '');
+  const code = String(emoji.code || '');
+  // 未输入文字时，点表情直接发送（表情可以单独成一条消息）
+  if (!draft.value.trim()) {
+    const ok = remote.sendChatMessage('', code);
+    if (ok) {
+      pendingEmoji.value = '';
+      emojiOpen.value = false;
+      return;
+    }
+  }
+  pendingEmoji.value = code;
   emojiOpen.value = false;
+}
+
+async function enableNotifications() {
+  try {
+    if (typeof Notification === 'undefined') return;
+    notificationPermission.value = await Notification.requestPermission();
+  } catch {
+    /* ignore */
+  }
 }
 
 function clearEmoji() {
@@ -93,8 +115,21 @@ onMounted(() => {
             </p>
           </div>
         </div>
-        <button
-          v-if="!state.chat.connected"
+        <div class="flex items-center gap-1.5">
+          <button
+            v-if="notificationPermission !== 'granted' && notificationPermission !== 'unsupported'"
+            type="button"
+            class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/70 bg-white/60 px-3 text-[11px] font-semibold text-zinc-500 transition hover:border-[var(--primary)] hover:text-[var(--primary)] active:scale-95 dark:border-white/10 dark:bg-white/5 dark:text-zinc-400"
+            title="开启浏览器桌面通知"
+            @click="enableNotifications"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <use href="#i-bell"></use>
+            </svg>
+            开启通知
+          </button>
+          <button
+            v-if="!state.chat.connected"
           type="button"
           class="inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/70 bg-white/60 px-3 text-[11px] font-semibold text-zinc-500 transition hover:border-[var(--primary)] hover:text-[var(--primary)] active:scale-95 dark:border-white/10 dark:bg-white/5 dark:text-zinc-400"
           @click="remote.chatConnect()"
@@ -103,7 +138,8 @@ onMounted(() => {
             <use href="#i-refresh"></use>
           </svg>
           重连
-        </button>
+          </button>
+        </div>
       </div>
 
       <div ref="messageList" class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
@@ -169,7 +205,7 @@ onMounted(() => {
 
         <div v-if="pendingEmoji" class="mb-2 flex items-center gap-2 rounded-2xl bg-[var(--primary-soft)] px-3 py-1.5 text-xs text-[var(--primary)]">
           <img v-if="emojiUrl(pendingEmoji)" :src="emojiUrl(pendingEmoji)" alt="" class="h-6 w-6 object-contain" />
-          <span class="flex-1">表情会跟随这条文字一起发送</span>
+          <span class="flex-1">表情可单独发送，也可和文字一起发送</span>
           <button type="button" class="rounded-lg px-1.5 py-0.5 text-[10px] font-semibold hover:bg-white/50" @click="clearEmoji">
             移除
           </button>
@@ -200,7 +236,7 @@ onMounted(() => {
           <button
             type="submit"
             class="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[var(--primary)] text-white transition-all duration-200 hover:brightness-105 active:scale-95 disabled:opacity-50"
-            :disabled="!draft.trim()"
+            :disabled="!draft.trim() && !pendingEmoji"
             aria-label="发送"
             title="发送"
           >
