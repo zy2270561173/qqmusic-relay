@@ -16,11 +16,11 @@ from ..errors import BadRequest, ServiceUnavailable
 from . import settings as settings_service
 
 REGION_HOSTS = {
-    "z0": "https://upload.qiniup.com",
-    "z1": "https://upload-z1.qiniup.com",
-    "z2": "https://upload-z2.qiniup.com",
-    "na0": "https://upload-na0.qiniup.com",
-    "as0": "https://upload-as0.qiniup.com",
+    "z0": "https://up.qiniup.com",
+    "z1": "https://up-z1.qiniup.com",
+    "z2": "https://up-z2.qiniup.com",
+    "na0": "https://up-na0.qiniup.com",
+    "as0": "https://up-as0.qiniup.com",
 }
 REGIONS = set(REGION_HOSTS)
 UPLOAD_TOKEN_TTL = 3600
@@ -96,21 +96,43 @@ async def upload_bytes(key: str, content: bytes, filename: str, content_type: st
         raise BadRequest("上传文件不能超过 512MB")
     token = upload_token(access, secret, bucket, key)
     host = upload_host(region, custom_host)
-    try:
-        async with httpx.AsyncClient(timeout=120) as client:
-            response = await client.post(
-                host + "/",
-                data={"token": token, "key": key},
-                files={"file": (filename or key.rsplit("/", 1)[-1], content, content_type)},
-            )
-    except Exception as exc:  # noqa: BLE001
-        raise ServiceUnavailable(f"七牛云上传请求失败：{exc}") from exc
-    try:
-        payload = response.json()
-    except Exception:  # noqa: BLE001
-        payload = {}
-    if response.status_code not in (200, 201, 614) or not payload.get("key"):
-        message = payload.get("error") or response.text[:300] or f"HTTP {response.status_code}"
+    payload: dict[str, Any] = {}
+    response_status = 0
+    response_text = ""
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=120) as client:
+                response = await client.post(
+                    host.rstrip("/") + "/",
+                    data={"token": token, "key": key},
+                    files={"file": (filename or key.rsplit("/", 1)[-1], content, content_type)},
+                )
+        except Exception as exc:  # noqa: BLE001
+            raise ServiceUnavailable(f"七牛云上传请求失败：{exc}") from exc
+        response_status = response.status_code
+        response_text = response.text[:300]
+        try:
+            payload = response.json()
+        except Exception:  # noqa: BLE001
+            payload = {}
+        error_text = str(payload.get("error") or "")
+        # 七牛会提示 "incorrect region, please use up-z2.qiniup.com"：
+        # 自动切换到正确区域上传，并同步修正区域配置，避免必须手动改配置。
+        import re
+        match = re.search(r"please use (up[a-z0-9-]*\.qiniup\.com)", error_text)
+        if match and attempt == 0:
+            suggested_host = "https://" + match.group(1)
+            host = suggested_host
+            suffix = match.group(1).replace("up-", "").split(".")[0]
+            if match.group(1).startswith("up-") and suffix in REGIONS:
+                try:
+                    await settings_service.set_many({"qiniu_region": suffix})
+                except Exception:
+                    pass
+            continue
+        break
+    if response_status not in (200, 201, 614) or not payload.get("key"):
+        message = payload.get("error") or response_text or f"HTTP {response_status}"
         raise ServiceUnavailable(f"七牛云上传失败：{message}")
     uploaded_key = str(payload.get("key") or key)
     return {
