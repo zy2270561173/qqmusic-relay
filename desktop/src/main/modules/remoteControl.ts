@@ -698,6 +698,7 @@ type SponsorRelayRequestOptions = {
 type RemoteRequestContext = {
   relayCookie: string | null;
   guestIdHeader?: unknown;
+  apiToken?: string;
   ip?: string;
 };
 
@@ -923,10 +924,37 @@ class GuestLimitError extends Error {
   }
 }
 
+const verifiedRelayTokenCache = new Map<string, { ok: boolean; expiresAt: number }>();
+
+async function verifyRelayMemberToken(token: string): Promise<boolean> {
+  const value = String(token || '').trim();
+  if (!value) return false;
+  const cached = verifiedRelayTokenCache.get(value);
+  if (cached && cached.expiresAt > Date.now()) return cached.ok;
+  const base = getSponsorRelayBaseUrl();
+  if (!base) return false;
+  try {
+    const response = await fetch(`${base}/api/me`, {
+      headers: { 'X-API-Token': value },
+      signal: AbortSignal.timeout(SPONSOR_RELAY_TIMEOUT_MS)
+    });
+    const payload: any = await response.json().catch(() => null);
+    const ok = response.ok && payload && (payload.code === 0 || payload.code === 200);
+    verifiedRelayTokenCache.set(value, { ok, expiresAt: Date.now() + 60000 });
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 async function resolveGuestRequestPrivilege(
   guestId: string,
-  relayCookie: string | null
+  relayCookie: string | null,
+  apiToken?: string
 ): Promise<{ privileged: boolean; freeSongs: number }> {
+  if (apiToken && (await verifyRelayMemberToken(apiToken))) {
+    return { privileged: true, freeSongs: DEFAULT_GUEST_FREE_SONGS };
+  }
   const result = await fetchSponsorRelayJson(
     `/api/sponsor/status?guest_id=${encodeURIComponent(guestId)}`,
     { relayCookie }
@@ -957,7 +985,7 @@ async function enqueueRemoteRequestWithQuota(
   if (!validSongs.length) throw new Error('缺少歌曲信息');
   const guestId = resolveRemoteRequestGuestId(body, context.guestIdHeader, context.ip);
   const songCount = validSongs.length;
-  const privilege = await resolveGuestRequestPrivilege(guestId, context.relayCookie);
+  const privilege = await resolveGuestRequestPrivilege(guestId, context.relayCookie, context.apiToken);
   if (privilege.privileged) {
     return enqueueSongs(body, defaultPriority);
   }
@@ -1240,9 +1268,11 @@ function startServer(config: RemoteControlConfig) {
         client.close(1008, '未授权的IP地址');
         return;
       }
+      const rawToken = request.headers['x-api-token'];
       const requestContext: RemoteRequestContext = {
         relayCookie: getWebRelayCookieFromHeader(request.headers.cookie),
         guestIdHeader: request.headers['x-guest-id'],
+        apiToken: Array.isArray(rawToken) ? rawToken[0] : rawToken,
         ip: clientIp
       };
 
@@ -1767,6 +1797,7 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
         {
           relayCookie: getWebRelayCookie(req),
           guestIdHeader: req.get('x-guest-id'),
+          apiToken: req.get('x-api-token'),
           ip: req.ip
         }
       );

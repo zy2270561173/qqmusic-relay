@@ -27,7 +27,9 @@ import java.io.IOException
 class LanRepository private constructor(private val context: Context) {
 
     private val discovery = LanDiscovery()
-    private val client = LanClient()
+    private val client = LanClient {
+        runCatching { ServiceLocator.settings.current.token }.getOrDefault("")
+    }
     private val ws = LanWebSocket()
     private val prefs = context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 

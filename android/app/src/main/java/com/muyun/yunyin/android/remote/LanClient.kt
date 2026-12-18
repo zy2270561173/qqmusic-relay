@@ -29,7 +29,9 @@ import java.util.concurrent.TimeUnit
  * 否则请求会被改写到中转后端域名）。明文 HTTP 已在
  * `res/xml/network_security_config.xml` 放行。
  */
-class LanClient {
+class LanClient(
+    private val tokenProvider: () -> String = { "" }
+) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
@@ -42,6 +44,12 @@ class LanClient {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     private fun base(host: LanHost) = "http://${host.ip}:${host.port}"
+
+    private fun Request.Builder.withMemberToken(): Request.Builder {
+        val token = runCatching { tokenProvider() }.getOrDefault("").trim()
+        if (token.isNotBlank()) header("X-API-Token", token)
+        return this
+    }
 
     // ------------------------------------------------------------------
     // /api/info
@@ -121,7 +129,15 @@ class LanClient {
         return post("${base(host)}/api/request", payload).mapCatching { body ->
             val root = QqJson.obj(body) ?: return@mapCatching songs.size
             val success = root.str("success")
-            if (success == "false") error(root.str("message", "error") ?: "电脑端拒绝了点歌请求")
+            if (success == "false") {
+                val code = root.str("code") ?: ""
+                val fallback = if (code == "guest_limit") {
+                    "未登录只能免费点几首歌，请在 App 登录账号或到网页端赞助后继续"
+                } else {
+                    "电脑端拒绝了点歌请求"
+                }
+                error(root.str("message", "error") ?: fallback)
+            }
             root.int("count") ?: songs.size
         }
     }
@@ -270,14 +286,14 @@ class LanClient {
 
     private suspend fun get(url: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder().url(url).get().build()
+            val request = Request.Builder().url(url).get().withMemberToken().build()
             execute(request)
         }.recoverCatching { throw it.asLanException() }
     }
 
     private suspend fun delete(url: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder().url(url).delete().build()
+            val request = Request.Builder().url(url).delete().withMemberToken().build()
             execute(request)
         }.recoverCatching { throw it.asLanException() }
     }
@@ -287,6 +303,7 @@ class LanClient {
             val request = Request.Builder()
                 .url(url)
                 .post(json.toRequestBody(jsonMedia))
+                .withMemberToken()
                 .build()
             execute(request)
         }.recoverCatching { throw it.asLanException() }
