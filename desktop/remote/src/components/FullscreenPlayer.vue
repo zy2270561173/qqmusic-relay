@@ -11,7 +11,7 @@ import { useRemote } from '@/composables/useRemote';
 
 const remote = useRemote();
 const state = remote.state;
-const panel = ref<'lyrics' | 'eq'>('lyrics');
+const panel = ref<'lyrics' | 'eq' | 'queue'>('lyrics');
 
 const song = computed(() => state.currentSong);
 const title = computed(() => (song.value ? songName(song.value) || '未知歌曲' : '未在播放'));
@@ -20,6 +20,24 @@ const artist = computed(() =>
 );
 const cover = computed(() => (song.value ? songCover(song.value) : ''));
 const source = computed(() => (song.value ? songSource(song.value) : ''));
+
+const currentQueueIndex = computed(() =>
+  state.queue.findIndex((item) => {
+    if (item.current === true) return true;
+    if (!song.value) return false;
+    return (
+      String(item.id) === String(song.value.id) &&
+      (songSource(item) || '') === (songSource(song.value) || '')
+    );
+  })
+);
+
+function isCurrentQueue(index: number): boolean {
+  const item = state.queue[index];
+  if (!item) return false;
+  if (item.current === true) return true;
+  return index === currentQueueIndex.value && currentQueueIndex.value >= 0;
+}
 
 const background = computed(() => state.appearance.background);
 const hasCustomBackground = computed(() => {
@@ -198,15 +216,67 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                   >
                     均衡器
                   </button>
+                  <button
+                    type="button"
+                    class="rounded-xl px-3 py-1.5 text-xs font-semibold transition-all duration-200"
+                    :class="panel === 'queue' ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white'"
+                    @click="panel = 'queue'"
+                  >
+                    队列{{ state.queue.length ? ` ${state.queue.length}` : '' }}
+                  </button>
                 </div>
                 <span class="text-[11px] text-white/40">
-                  {{ state.lyric.lines.length ? `${state.lyric.lines.length} 行` : '' }}
+                  {{ panel === 'lyrics' && state.lyric.lines.length ? `${state.lyric.lines.length} 行` : '' }}
                 </span>
               </div>
               <div class="flex min-h-0 flex-1 flex-col p-3">
                 <LyricsPanel v-if="panel === 'lyrics'" tone="dark" />
-                <div v-else class="p-2 text-white">
+                <div v-else-if="panel === 'eq'" class="p-2 text-white">
                   <EqualizerPanel dark />
+                </div>
+                <div v-else class="min-h-0 flex-1 overflow-y-auto pr-1">
+                  <div v-if="!state.queue.length" class="grid h-full min-h-[160px] place-items-center text-sm text-white/45">
+                    队列为空
+                  </div>
+                  <div v-else class="space-y-2">
+                    <div
+                      v-for="(item, index) in state.queue"
+                      :key="String(item.id) + '-' + index"
+                      class="flex min-w-0 items-center gap-2 rounded-2xl border p-2 transition-all duration-200 md:gap-3"
+                      :class="isCurrentQueue(index)
+                        ? 'border-[var(--primary)]/40 bg-white/15'
+                        : 'border-white/10 bg-white/[0.04] hover:bg-white/10'"
+                    >
+                      <CoverImage
+                        :src="songCover(item)"
+                        :alt="songName(item)"
+                        rounded="rounded-xl"
+                        class="h-10 w-10 shrink-0"
+                      />
+                      <div class="min-w-0 flex-1">
+                        <div class="flex min-w-0 items-center gap-2">
+                          <span class="truncate text-xs font-semibold md:text-sm" :class="isCurrentQueue(index) ? 'text-white' : 'text-white/85'">
+                            {{ songName(item) || '未知歌曲' }}
+                          </span>
+                          <span v-if="isCurrentQueue(index)" class="shrink-0 rounded-full bg-[var(--primary)] px-2 py-0.5 text-[9px] font-bold text-white">当前</span>
+                        </div>
+                        <div class="mt-0.5 truncate text-[10px] text-white/45">
+                          {{ songArtist(item) || '未知歌手' }}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-white/85 transition-all duration-200 hover:bg-white hover:text-zinc-900 active:scale-95"
+                        :title="'直接播放：' + (songName(item) || '')"
+                        aria-label="直接播放"
+                        @click.stop="remote.playQueueItem(index)"
+                      >
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                          <use href="#i-play"></use>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

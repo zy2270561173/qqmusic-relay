@@ -72,6 +72,10 @@ function move(index: number, delta: number) {
   void remote.reorderQueue(index, to);
 }
 
+function play(index: number) {
+  void remote.playQueueItem(index);
+}
+
 function locateCurrent() {
   const index = currentQueueIndex.value;
   if (index < 0) {
@@ -172,6 +176,17 @@ function locateCurrent() {
               </div>
             </div>
             <div class="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                class="grid h-8 w-8 place-items-center rounded-xl text-zinc-500 transition hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] active:scale-95"
+                title="直接播放"
+                aria-label="直接播放"
+                @click.stop="play(index)"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                  <use href="#i-play"></use>
+                </svg>
+              </button>
               <button
                 type="button"
                 class="grid h-7 w-7 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/80 hover:text-[var(--primary)] active:scale-95 disabled:opacity-25 sm:hidden dark:hover:bg-white/10"

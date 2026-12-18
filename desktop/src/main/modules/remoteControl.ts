@@ -1023,6 +1023,12 @@ async function handleRemoteCommand(
     case 'queue-reorder':
       reorderQueueSongs(Number(data.from), Number(data.to));
       break;
+    case 'queue-play': {
+      const index = Number(data.index);
+      if (!Number.isInteger(index) || index < 0) throw new Error('队列下标不合法');
+      requireMainWindow().webContents.send('remote:play-queue-index', { index });
+      break;
+    }
     case 'mv-queue-delete': {
       const index = Number(data.index);
       if (!Number.isInteger(index) || index < 0) throw new Error('MV 队列下标不合法');
@@ -2019,6 +2025,20 @@ function setupRoutes(app: express.Application, config: RemoteControlConfig) {
   app.delete('/api/mv-queue', (_, res) => {
     try {
       requireMainWindow().webContents.send('remote:clear-mv-queue');
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });
+    }
+  });
+
+  // 直接播放队列里的某一首（按当前队列下标）
+  app.post('/api/queue/play', (req, res) => {
+    const index = Number(req.body?.index);
+    if (!Number.isInteger(index) || index < 0) {
+      return res.status(400).json({ error: '队列下标不合法' });
+    }
+    try {
+      requireMainWindow().webContents.send('remote:play-queue-index', { index });
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : '主窗口未初始化' });

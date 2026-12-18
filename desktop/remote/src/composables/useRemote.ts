@@ -1341,6 +1341,26 @@ async function removeQueueItem(index: number): Promise<void> {
   }
 }
 
+async function playQueueItem(index: number): Promise<void> {
+  if (index < 0 || index >= state.queue.length) return;
+  const song = state.queue[index];
+  try {
+    await runWithFallback('queue-play', { index }, () =>
+      api('/api/queue/play', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index })
+      })
+    );
+    // 乐观更新当前行，随后由桌面状态推送校正
+    state.queue = state.queue.map((item, i) => ({ ...item, current: i === index }));
+    if (!state.wsConnected) window.setTimeout(() => void loadQueue(true), 300);
+    toast(`正在播放：${songName(song) || '队列歌曲'}`);
+  } catch (error) {
+    toast((error as Error).message || '播放失败', 'error');
+  }
+}
+
 async function clearQueue(): Promise<void> {
   try {
     await runWithFallback('queue-clear', {}, () => api('/api/queue', { method: 'DELETE' }));
@@ -3037,6 +3057,7 @@ const remote = {
   eqPresetLabel,
   removeQueueItem,
   clearQueue,
+  playQueueItem,
   reorderQueue,
   removeMvQueueItem,
   clearMvQueue,

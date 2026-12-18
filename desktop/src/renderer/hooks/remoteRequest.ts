@@ -286,6 +286,21 @@ export function initRemoteRequest() {
     sendQueueSnapshot();
   });
 
+  // 远程页直接播放队列中的某一首
+  window.electron.ipcRenderer.on('remote:play-queue-index', async (_event: unknown, payload: any) => {
+    const index = Number(payload?.index);
+    if (!Number.isInteger(index) || index < 0) return;
+    const song = playlistStore.playList[index];
+    if (!song) return;
+    try {
+      // isFirstPlay 强制重新解析并播放；即使是当前歌曲也从头开始，符合“直接播放”按钮预期
+      await playlistStore.setPlay({ ...song, isFirstPlay: true });
+      sendQueueSnapshot();
+    } catch (error) {
+      console.error('远程播放队列歌曲失败:', error);
+    }
+  });
+
   // 远程页拖动进度
   window.electron.ipcRenderer.on('remote:seek', (_event: unknown, payload: any) => {
     const position = Number(payload?.position);
